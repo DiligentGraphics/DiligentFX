@@ -4,7 +4,7 @@
 
 Texture3D<float3> g_tex3DCurrentOrderScattering;
 
-RWTexture3D</*format = rgba16f*/float4> g_rwtex3DHighOrderSctr;
+VK_IMAGE_FORMAT("rgba16f") RWTexture3D</*format = rgba16f*/float4> g_rwtex3DHighOrderSctr;
 
 [numthreads(THREAD_GROUP_SIZE, THREAD_GROUP_SIZE, 1)]
 void InitHighOrderScatteringCS(uint3 ThreadId  : SV_DispatchThreadID)

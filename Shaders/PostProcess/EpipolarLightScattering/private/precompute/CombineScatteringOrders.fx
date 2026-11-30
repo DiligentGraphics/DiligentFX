@@ -6,7 +6,7 @@
 Texture3D<float3> g_tex3DSingleSctrLUT;
 Texture3D<float3> g_tex3DHighOrderSctrLUT;
 
-RWTexture3D</*format = rgba16f*/float4> g_rwtex3DMultipleSctr;
+VK_IMAGE_FORMAT("rgba16f") RWTexture3D</*format = rgba16f*/float4> g_rwtex3DMultipleSctr;
 
 [numthreads(THREAD_GROUP_SIZE, THREAD_GROUP_SIZE, 1)]
 void CombineScatteringOrdersCS(uint3 ThreadId  : SV_DispatchThreadID)

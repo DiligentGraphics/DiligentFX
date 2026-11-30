@@ -16,7 +16,7 @@ SamplerState g_tex2DOccludedNetDensityToAtmTop_sampler;
 #include "ScatteringIntegrals.fxh"
 #include "PrecomputeCommon.fxh"
 
-RWTexture3D</*format = rgba16f*/float4> g_rwtex3DSingleScattering;
+VK_IMAGE_FORMAT("rgba16f") RWTexture3D</*format = rgba16f*/float4> g_rwtex3DSingleScattering;
 
 
 // This shader pre-computes the radiance of single scattering at a given point in given
