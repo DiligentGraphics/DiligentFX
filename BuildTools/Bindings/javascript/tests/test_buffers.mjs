@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {pathToFileURL} from "node:url";
 
-const {default: loadBindings, MARSHAL_STATUS} = await import(pathToFileURL(process.argv[2]));
+const moduleURL = pathToFileURL(process.argv[2]);
+const {default: loadBindings, MARSHAL_STATUS} = await import(moduleURL);
+const {createByteAccess} = await import(new URL("./byte_access.mjs", moduleURL));
 const api = await loadBindings();
 const {MARSHAL_STATUS_OK: OK, MARSHAL_STATUS_FAILED: FAILED, MARSHAL_STATUS_PENDING: WRITE_OK} = MARSHAL_STATUS;
 
@@ -261,6 +263,31 @@ test("invalid native spans unwind successful acquisitions and retained reference
     assert.throws(() => empty.MapRead(), RangeError);
     assert.equal(empty.ReaderCount(), 0);
 });
+
+for (const shared of [false, true]) {
+    test(`byte scopes only refresh detached views (shared memory: ${shared})`, t => {
+        const memory = new WebAssembly.Memory({initial: 1, maximum: 2, shared});
+        let refreshes = 0;
+        function getHeap() {
+            ++refreshes;
+            return new Uint8Array(memory.buffer);
+        }
+        const scope = createByteAccess(new Uint8Array(memory.buffer), getHeap, 16, 2, true, () => OK);
+        t.after(() => scope.dispose());
+        scope.writeByte(0, 17);
+        assert.equal(scope.readByte(0), 17);
+        assert.equal(refreshes, 0);
+
+        memory.grow(1);
+        const bytes = new Uint8Array(memory.buffer, 16, 2);
+        bytes[0] = 42;
+        assert.equal(scope.readByte(0), 42);
+        scope.writeByte(1, 99);
+        assert.deepEqual(bytes, new Uint8Array([42, 99]));
+        assert.deepEqual(scope.toUint8Array(), bytes);
+        assert.equal(refreshes, shared ? 0 : 1);
+    });
+}
 
 test("active byte scopes remain usable after real Wasm memory growth", t => {
     const object = buffer(t);

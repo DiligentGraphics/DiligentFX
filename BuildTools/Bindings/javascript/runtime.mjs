@@ -68,6 +68,7 @@ function outputScalar(value, type) {
 }
 
 export function createBindings(wasm, schema, constants = {}) {
+    const getHeap = wasm.__bindingGetHeapU8;
     const api = Object.create(null);
     const states = new WeakMap();
     const types = new Map();
@@ -237,8 +238,9 @@ export function createBindings(wasm, schema, constants = {}) {
         const alignment = spec.record ? wasm[spec.alignment]() >>> 0 : Type.BYTES_PER_ELEMENT;
         // Check the complete range before allocating JS storage or dereferencing
         // any native elements. Division avoids wrapping count * element size.
-        if (address === 0 || address % alignment !== 0 || address > wasm.HEAPU8.byteLength ||
-            length > Math.floor((wasm.HEAPU8.byteLength - address) / size)) {
+        const heapLength = getHeap().byteLength;
+        if (address === 0 || address % alignment !== 0 || address > heapLength ||
+            length > Math.floor((heapLength - address) / size)) {
             throw new RangeError("Native array is outside Wasm memory or misaligned");
         }
         if (spec.record) {
@@ -249,7 +251,7 @@ export function createBindings(wasm, schema, constants = {}) {
         if (spec.interface) {
             const result = new Array(length);
             for (let i = 0; i < length; ++i) {
-                const object = new DataView(wasm.HEAPU8.buffer).getUint32(address + i * 4, true);
+                const object = new DataView(getHeap().buffer).getUint32(address + i * 4, true);
                 result[i] = outputInterface(object, spec.interface, rollback);
             }
             return result;
@@ -257,7 +259,7 @@ export function createBindings(wasm, schema, constants = {}) {
         // Copy bytes into JS-owned storage, never return a view of native memory.
         // This also works when the Wasm heap uses SharedArrayBuffer.
         const result = new Type(length);
-        new Uint8Array(result.buffer).set(wasm.HEAPU8.subarray(address, address + length * size));
+        new Uint8Array(result.buffer).set(getHeap().subarray(address, address + length * size));
         return result;
     }
 
@@ -275,7 +277,7 @@ export function createBindings(wasm, schema, constants = {}) {
             cleanup.push(() => wasm._free(address));
             for (let i = 0; i < length; ++i) {
                 const object = inputInterface(value[i], spec.interface, cleanup);
-                new DataView(wasm.HEAPU8.buffer).setUint32(address + i * 4, object, true);
+                new DataView(getHeap().buffer).setUint32(address + i * 4, object, true);
             }
             return address;
         }
@@ -310,11 +312,12 @@ export function createBindings(wasm, schema, constants = {}) {
         }
         // Copy the selected view, not its entire backing buffer. Obtain the heap
         // after allocation, which may grow Wasm memory.
-        wasm.HEAPU8.set(new Uint8Array(values.buffer, values.byteOffset, size), address);
+        const heap = getHeap();
+        heap.set(new Uint8Array(values.buffer, values.byteOffset, size), address);
         if (spec.type === "bool") {
             // Validate the copied representation before native bool objects are read.
             for (let i = 0; i < length; ++i) {
-                if (wasm.HEAPU8[address + i] > 1) throw new RangeError("Boolean arrays require zero or one");
+                if (heap[address + i] > 1) throw new RangeError("Boolean arrays require zero or one");
             }
         }
         return address;
@@ -329,8 +332,9 @@ export function createBindings(wasm, schema, constants = {}) {
         if (!address) throw new Error("Could not allocate string input storage");
         cleanup.push(() => wasm._free(address));
         // Empty strings still have a terminator and are distinct from null.
-        wasm.HEAPU8.set(bytes, address);
-        wasm.HEAPU8[address + bytes.byteLength] = 0;
+        const heap = getHeap();
+        heap.set(bytes, address);
+        heap[address + bytes.byteLength] = 0;
         return address;
     }
 
@@ -340,7 +344,7 @@ export function createBindings(wasm, schema, constants = {}) {
             if (!spec.nullable) throw new Error("Native function returned a null non-nullable string");
             return null;
         }
-        const heap = wasm.HEAPU8;
+        const heap = getHeap();
         if (address >= heap.byteLength) throw new RangeError("Native string is outside Wasm memory");
         const end = heap.indexOf(0, address);
         if (end === -1) throw new RangeError("Native string has no null terminator in Wasm memory");
@@ -360,17 +364,18 @@ export function createBindings(wasm, schema, constants = {}) {
         let transferred = false;
         wasm._binding_AddRef(object);
         try {
-            wasm.HEAPU8.fill(0, output, output + 4);
+            getHeap().fill(0, output, output + 4);
             const status = wasm[spec.acquire](object, output);
             if (status !== spec.success) return {status, value: null};
             acquired = true;
             const length = byteLength(BigInt.asUintN(64, wasm[spec.size](object)));
-            const address = new DataView(wasm.HEAPU8.buffer).getUint32(output, true);
-            if (length !== 0 && (address === 0 || address > wasm.HEAPU8.byteLength ||
-                                length > wasm.HEAPU8.byteLength - address)) {
+            const heap = getHeap();
+            const address = new DataView(heap.buffer).getUint32(output, true);
+            if (length !== 0 && (address === 0 || address > heap.byteLength ||
+                                length > heap.byteLength - address)) {
                 throw new RangeError("Native byte access is outside Wasm memory");
             }
-            const value = createByteAccess(wasm, address, length, spec.writable, () => {
+            const value = createByteAccess(heap, getHeap, address, length, spec.writable, () => {
                 try { return wasm[spec.release](object); }
                 finally { wasm._binding_Release(object); }
             });
@@ -388,7 +393,7 @@ export function createBindings(wasm, schema, constants = {}) {
     function readOutput(address, spec, rollback = []) {
         // Obtain the current heap after the call: native allocations may grow it.
         if (spec.record) return outputRecord(address, spec.record, rollback);
-        const view = new DataView(wasm.HEAPU8.buffer);
+        const view = new DataView(getHeap().buffer);
         if (spec.interface) return outputInterface(view.getUint32(address, true), spec, rollback);
         if (spec.string) return outputString(view.getUint32(address, true), spec.string);
         const readers = {
@@ -414,14 +419,14 @@ export function createBindings(wasm, schema, constants = {}) {
             const address = wasm._malloc(size) >>> 0;
             if (!address) throw new Error("Could not allocate output array");
             cleanup.push(() => wasm._free(address));
-            wasm.HEAPU8.fill(0, address, address + size);
+            getHeap().fill(0, address, address + size);
             return address;
         }
         const recordSpec = spec.record && schema.records[spec.record];
         const address = (recordSpec ? wasm[recordSpec.create]() : wasm._malloc(8)) >>> 0;
         if (!address) throw new Error("Could not allocate output storage");
         cleanup.push(() => recordSpec ? wasm[recordSpec.destroy](address) : wasm._free(address));
-        if (!recordSpec) wasm.HEAPU8.fill(0, address, address + 8);
+        if (!recordSpec) getHeap().fill(0, address, address + 8);
         return address;
     }
 
@@ -489,7 +494,7 @@ export function createBindings(wasm, schema, constants = {}) {
                 nativeArgs[output.index] = address;
                 if (output.spec.interface && !output.spec.borrowed) cleanup.push(() => {
                     if (!output.consumed) {
-                        const object = new DataView(wasm.HEAPU8.buffer).getUint32(address, true);
+                        const object = new DataView(getHeap().buffer).getUint32(address, true);
                         if (object) wasm._binding_Release(object);
                     }
                 });

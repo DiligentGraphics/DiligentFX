@@ -1,5 +1,4 @@
-// Checked byte operations never expose a view into native memory. Each operation
-// obtains the current heap, so memory growth cannot leave a cached view detached.
+// Checked byte operations never expose a view into native memory.
 
 const ByteArray = Uint8Array;
 const arrayPrototype = Object.getPrototypeOf(ByteArray.prototype);
@@ -43,18 +42,24 @@ export function byteLength(value) {
     return value;
 }
 
-export function createByteAccess(wasm, address, length, writable, release) {
-    let disposed = false;
+export function createByteAccess(view, getHeap, address, length, writable, release) {
     let releaseStatus;
 
     function heap(offset, count) {
-        if (disposed) throw new Error("Byte access has been disposed");
+        if (view === null) {
+            throw new Error("Byte access has been disposed");
+        }
         range(offset, count, length);
-        return wasm.HEAPU8;
+        // Shared memory growth preserves the validated range. Unshared growth
+        // can detach the cached heap view, in which case its byte length is zero.
+        if (view.byteLength === 0) {
+            view = getHeap();
+        }
+        return view;
     }
 
     const access = {
-        get disposed() { return disposed; },
+        get disposed() { return view === null; },
         get byteLength() { heap(0, 0); return length; },
         readByte(index) { return heap(index, 1)[address + index]; },
         copyTo(destination, sourceOffset = 0) {
@@ -70,10 +75,10 @@ export function createByteAccess(wasm, address, length, writable, release) {
             return copy;
         },
         dispose() {
-            if (!disposed) {
+            if (view !== null) {
                 // Release consumes the scope even if the native API reports an
                 // error. Mark it closed first, including during reentrant calls.
-                disposed = true;
+                view = null;
                 releaseStatus = release();
             }
             return releaseStatus;

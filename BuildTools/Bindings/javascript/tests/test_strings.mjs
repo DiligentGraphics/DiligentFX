@@ -164,7 +164,7 @@ test("shared Wasm memory is decoded without exposing or retaining native bytes",
     const heap = new Uint8Array(memory.buffer);
     heap.set(new TextEncoder().encode(text + "\0"), 16);
     let address = 16;
-    const bindings = createBindings({HEAPU8: heap, getText: () => address}, {
+    const bindings = createBindings({__bindingGetHeapU8: () => heap, getText: () => address}, {
         records: {}, interfaces: {}, enums: {},
         functions: {GetText: {export: "getText", parameters: [], result: {string: {nullable: false}}}},
     });

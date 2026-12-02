@@ -4,7 +4,7 @@ import {sceneEntities} from "./import_test_helpers.mjs";
 // Both bindings read these exact files. The JS runners preload them into MEMFS.
 export const assetFiles = ["animated.glb", "obj/triangle.obj", "obj/triangle.mtl"];
 
-export function registerTests({test, assert, api, constants, testData}) {
+export function registerTests({test, assert, api, constants, testData, wasm}) {
     const {RADIENT_STATUS_OK: OK, RADIENT_STATUS_PENDING: PENDING, RADIENT_STATUS_UNSUPPORTED: UNSUPPORTED} = constants.RADIENT_STATUS;
 
     test("GLB loading exposes clips and instantiates hierarchy, meshes, and animation bindings", async t => {
@@ -90,5 +90,25 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.equal(result.value.ppScene, null);
         assert.equal(result.value.RootEntity, constants.InvalidRadientEntityID);
         assert.equal(f.scene.GetRootEntityCount(), 0);
+    });
+
+    test("bindings can copy data into memory grown by the import worker", async t => {
+        const f = createAssetFixture(t, api, assert, constants, testData);
+        const path = "/worker-growth.gltf";
+        const document = {asset: {version: "2.0"}, scenes: [{nodes: [0]}], nodes: [{}], scene: 0};
+        // MEMFS holds the file in JavaScript. Reading and parsing it on the
+        // import worker forces native allocations larger than the original heap.
+        wasm.FS.writeFile(path, JSON.stringify(document) + " ".repeat(wasm.HEAPU8.byteLength));
+        t.after(() => wasm.FS.unlink(path));
+        const asset = await f.ready(f.asset(f.manager.LoadScene({URI: path})));
+        asset.dispose();
+
+        // At a nonzero native address this copy extends past the end of the
+        // last exported heap view unless the bindings see the worker's growth.
+        const bytes = new Uint8Array(wasm.HEAPU8.byteLength);
+        bytes[bytes.length - 1] = 0x79;
+        const blob = f.blob(bytes);
+        const reader = f.keep(f.value(blob.BeginRead()));
+        assert.equal(reader.readByte(bytes.length - 1), 0x79);
     });
 }

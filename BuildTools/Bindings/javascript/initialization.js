@@ -1,4 +1,8 @@
 #preprocess
+// Emscripten refreshes internal HEAPU8 reads when another worker grows memory.
+// Read it inside the linked module so external bindings see the current view.
+Module["__bindingGetHeapU8"] = () => HEAPU8;
+
 // Linked with --pre-js, before workers are created or Wasm memory is allocated.
 Module["__bindingCleanupInitialization"] = () => {
     // A preRun exception does not call abort(). Stop initialization and its
