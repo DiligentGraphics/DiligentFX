@@ -8,7 +8,7 @@ their respective test files; test operations are not moved behind native helpers
 | Java | JavaScript | Shared cases |
 | --- | --- | --- |
 | `ExportsTest.java` | `exports_tests.mjs` | 3: invalid IDs and integer types, interface-ID fields and constant isolation, morph-target limit |
-| `RendererTest.java` | `renderer_tests.mjs` | 3: CPU renderer/view descriptors and retained references, all effect settings/defaults, frame calls and invalid arguments |
+| `RendererTest.java` | `renderer_tests.mjs` | 4: CPU renderer/view descriptors and retained references, effect settings/defaults, grid settings, frame calls and invalid arguments |
 | `DataBlobTest.java` | `data_blob_tests.mjs` | 11: owning copies, zero initialization, empty scopes, API exclusions, invalid ranges, native size rejection, read-only queries, shared access state, resize, retained scopes, cleanup after exceptions |
 | `SceneTest.java` | `scene_tests.mjs` | 6: resource configuration, names/defaults, hierarchy, transforms/reparenting, visibility/flags, retained scenes |
 | `ComponentsTest.java` | `components_tests.mjs` | 3: all camera fields, all light fields, defaults/validation/removal |
@@ -37,7 +37,7 @@ Node runner loads it directly. Browser CTest commands use `--test-data` to pass
 the identical text to the suite. Missing fixtures fail the test rather than use
 fallback values.
 
-The 51 Java cases match their JavaScript counterparts. `AssetFixture.java` and
+The Java cases match their JavaScript counterparts. `AssetFixture.java` and
 `asset_test_helpers.mjs` create the same triangle, retain returned interfaces,
 and poll CPU load status for up to 15 seconds, accepting both `OK` and `PENDING`
 when work is submitted. These tests create no GPU and never wait for uploads.

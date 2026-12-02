@@ -2277,6 +2277,116 @@ TEST(RadientRendererTest, RejectsInvalidDepthOfFieldSettings)
     }
 }
 
+TEST(RadientRendererTest, GridSettings)
+{
+    RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
+    ASSERT_NE(pEngine, nullptr);
+    RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
+    ASSERT_NE(pRenderer, nullptr);
+
+    RadientViewDesc  Desc{};
+    RadientGridDesc& Grid = Desc.Grid;
+    EXPECT_FALSE(Grid.Enabled);
+    EXPECT_EQ(Grid.Flags, RADIENT_GRID_FLAG_PLANE_XZ | RADIENT_GRID_FLAG_AXIS_X | RADIENT_GRID_FLAG_AXIS_Z);
+    EXPECT_EQ(Grid.MajorLineColor, (RadientFloat3{0.4f, 0.4f, 0.4f}));
+    EXPECT_EQ(Grid.MinorLineColor, (RadientFloat3{0.1f, 0.1f, 0.1f}));
+    EXPECT_EQ(Grid.LineWidth, 2.f);
+
+    Grid.Enabled        = True;
+    Grid.Flags          = RADIENT_GRID_FLAG_PLANE_XY | RADIENT_GRID_FLAG_AXIS_Y;
+    Grid.MajorLineColor = {1.f, 0.3f, 0.f};
+    Grid.MinorLineColor = {0.9f, 0.2f, 0.f};
+    Grid.LineWidth      = 1.5f;
+
+    RefCntAutoPtr<IRadientView> pView;
+    ASSERT_EQ(pRenderer->CreateView(Desc, &pView), RADIENT_STATUS_OK);
+    ASSERT_NE(pView, nullptr);
+    EXPECT_EQ(pView->GetDesc().Grid, Grid);
+    EXPECT_EQ(pView->SetGrid(Grid), RADIENT_STATUS_NO_CHANGE);
+
+    Grid.Enabled = False;
+    EXPECT_EQ(pView->SetGrid(Grid), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().Grid, Grid);
+    EXPECT_EQ(pView->SetGrid(Grid), RADIENT_STATUS_NO_CHANGE);
+
+    const auto ExpectInvalid = [&](const RadientGridDesc& Invalid) {
+        EXPECT_EQ(pView->SetGrid(Invalid), RADIENT_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(pView->GetDesc().Grid, Grid);
+
+        RadientViewDesc InvalidDesc{};
+        InvalidDesc.Grid = Invalid;
+        RefCntAutoPtr<IRadientView> pOtherView;
+        EXPECT_EQ(pRenderer->CreateView(InvalidDesc, &pOtherView), RADIENT_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(pOtherView, nullptr);
+    };
+
+    RadientGridDesc Invalid = Grid;
+    Invalid.Enabled         = True;
+    for (Uint32 Bit = Uint32{RADIENT_GRID_FLAG_LAST} << 1u; Bit != 0; Bit <<= 1u)
+    {
+        SCOPED_TRACE(::testing::Message() << "Unknown grid flag " << Bit);
+        Invalid.Flags = Grid.Flags | static_cast<RADIENT_GRID_FLAGS>(Bit);
+        ExpectInvalid(Invalid);
+    }
+    Invalid.Flags = Grid.Flags;
+
+    const Float32 Infinity = std::numeric_limits<Float32>::infinity();
+    const Float32 NaN      = std::numeric_limits<Float32>::quiet_NaN();
+
+    const auto ExpectInvalidFloat = [&](const char* Name, Float32& Component) {
+        SCOPED_TRACE(Name);
+        const Float32 Original = Component;
+        Component              = -1.f;
+        ExpectInvalid(Invalid);
+
+        for (Float32 Value : {Infinity, -Infinity, NaN})
+        {
+            SCOPED_TRACE(Value);
+            Component = Value;
+            ExpectInvalid(Invalid);
+
+            RadientGridDesc DisabledGrid = Invalid;
+            DisabledGrid.Enabled         = False;
+            ExpectInvalid(DisabledGrid);
+        }
+        Component = Original;
+    };
+
+    ExpectInvalidFloat("MajorLineColor.x", Invalid.MajorLineColor.x);
+    ExpectInvalidFloat("MajorLineColor.y", Invalid.MajorLineColor.y);
+    ExpectInvalidFloat("MajorLineColor.z", Invalid.MajorLineColor.z);
+    ExpectInvalidFloat("MinorLineColor.x", Invalid.MinorLineColor.x);
+    ExpectInvalidFloat("MinorLineColor.y", Invalid.MinorLineColor.y);
+    ExpectInvalidFloat("MinorLineColor.z", Invalid.MinorLineColor.z);
+    ExpectInvalidFloat("LineWidth", Invalid.LineWidth);
+
+    Invalid.LineWidth = 0.f;
+    ExpectInvalid(Invalid);
+
+    // A C initializer that omits the trailing Grid field supplies an all-zero grid.
+    const RadientGridDesc ZeroGrid{False, RADIENT_GRID_FLAG_NONE, {}, {}, 0.f};
+    const RadientGridDesc UnusedSettings{
+        False, static_cast<RADIENT_GRID_FLAGS>(1u << 31u), {-1.f, 0.f, 0.f}, {0.f, -2.f, 0.f}, -1.f};
+    for (const RadientGridDesc& DisabledGrid : {UnusedSettings, ZeroGrid})
+    {
+        RadientViewDesc DisabledDesc{};
+        DisabledDesc.Grid = DisabledGrid;
+        RefCntAutoPtr<IRadientView> pOtherView;
+        ASSERT_EQ(pRenderer->CreateView(DisabledDesc, &pOtherView), RADIENT_STATUS_OK);
+        ASSERT_NE(pOtherView, nullptr);
+        EXPECT_EQ(pOtherView->GetDesc().Grid, DisabledGrid);
+
+        EXPECT_EQ(pView->SetGrid(DisabledGrid), RADIENT_STATUS_OK);
+        EXPECT_EQ(pView->GetDesc().Grid, DisabledGrid);
+        EXPECT_EQ(pView->SetGrid(pView->GetDesc().Grid), RADIENT_STATUS_NO_CHANGE);
+
+        RadientGridDesc EnabledGrid = DisabledGrid;
+        EnabledGrid.Enabled         = True;
+        EXPECT_EQ(pView->SetGrid(EnabledGrid), RADIENT_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(pView->GetDesc().Grid, DisabledGrid);
+    }
+}
+
 TEST(RadientRendererTest, RenderHeadlessScene)
 {
     // Builds a minimal material, mesh, scene, renderer, and target to verify

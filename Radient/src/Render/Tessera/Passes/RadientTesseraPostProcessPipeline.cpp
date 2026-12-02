@@ -28,6 +28,7 @@
 
 #include "Assets/RadientAssetStatus.hpp"
 #include "Render/RadientPostFXParameters.hpp"
+#include "Math/RadientMath.hpp"
 
 #include "Utilities/interface/DiligentFXShaderSourceStreamFactory.hpp"
 
@@ -44,6 +45,7 @@ namespace Diligent
 namespace HLSL
 {
 #include "Shaders/Common/public/ShaderDefinitions.fxh"
+#include "Shaders/Common/public/CoordinateGridStructures.fxh"
 #include "Shaders/Radient/public/RadientPostProcessStructures.fxh"
 } // namespace HLSL
 
@@ -268,22 +270,22 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::Prepare(const PrepareInfo& Inf
         m_ResetDepthOfField = true;
     }
 
-    const bool ToneMappingEnabled = ToneMappingMode > TONE_MAPPING_MODE_NONE;
-    if (ToneMappingEnabled)
+    const RADIENT_GRID_FLAGS GridFlags = PostProcessingEnabled && Info.View.Grid.Enabled ? Info.View.Grid.Flags : RADIENT_GRID_FLAG_NONE;
+    if (ToneMappingMode > TONE_MAPPING_MODE_NONE || GridFlags != RADIENT_GRID_FLAG_NONE)
     {
-        if (m_pToneMappingAttribsCB == nullptr)
+        if (m_pPostProcessAttribsCB == nullptr)
         {
             CreateUniformBuffer(pDevice,
                                 sizeof(HLSL::RadientPostProcessAttribs),
                                 "Radient post-process attribs buffer",
-                                m_pToneMappingAttribsCB.GetAddressOfEmpty(),
+                                m_pPostProcessAttribsCB.GetAddressOfEmpty(),
                                 USAGE_DYNAMIC);
-            if (m_pToneMappingAttribsCB == nullptr)
+            if (m_pPostProcessAttribsCB == nullptr)
                 return RADIENT_STATUS_FAILED;
         }
 
         MapHelper<HLSL::RadientPostProcessAttribs> Attribs{pContext,
-                                                           m_pToneMappingAttribsCB,
+                                                           m_pPostProcessAttribsCB,
                                                            MAP_WRITE,
                                                            MAP_FLAG_DISCARD};
         if (!Attribs)
@@ -291,6 +293,15 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::Prepare(const PrepareInfo& Inf
 
         Attribs->ToneMapping   = ToneMappingAttribs;
         Attribs->AverageLogLum = ToneMapping.AverageLogLum;
+        if (GridFlags != RADIENT_GRID_FLAG_NONE)
+        {
+            const RadientGridDesc& Grid = Info.View.Grid;
+
+            Attribs->Grid                = HLSL::CoordinateGridAttribs{};
+            Attribs->Grid.GridMajorColor = float4{RadientMath::ToFloat3(Grid.MajorLineColor), 1.f};
+            Attribs->Grid.GridMinorColor = float4{RadientMath::ToFloat3(Grid.MinorLineColor), 1.f};
+            Attribs->Grid.GridLineWidth  = Grid.LineWidth;
+        }
     }
 
     m_CompositionRequired          = ScreenEffectsEnabled && ColorEffectsEnabled;
@@ -351,6 +362,7 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::Prepare(const PrepareInfo& Inf
         pCurrentColorSRV = pBloomSRV;
 
     ColorPassPrepareInfo FinalPassInfo{Targets};
+    FinalPassInfo.Pipeline.GridFlags            = GridFlags;
     FinalPassInfo.Pipeline.OutputFormat         = OutputFormat;
     FinalPassInfo.Pipeline.ToneMappingMode      = ToneMappingMode;
     FinalPassInfo.Pipeline.ConvertOutputToSRGB  = ConvertOutputToSRGB;
@@ -658,6 +670,15 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::PrepareColorPass(IRenderDevice
         Pass.pBoundSSAOSRV  = PrepareInfo.pSSAOSRV;
     }
 
+    if (Pipeline.GridFlags != RADIENT_GRID_FLAG_NONE)
+    {
+        // Depth alternates each frame even when the targets keep the same size and version.
+        IShaderResourceVariable* pDepthVar = Pass.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_GridDepth");
+        if (pDepthVar == nullptr || Targets.GetDepthSRV() == nullptr)
+            return RADIENT_STATUS_INVALID_OPERATION;
+        pDepthVar->Set(Targets.GetDepthSRV());
+    }
+
     return RADIENT_STATUS_OK;
 }
 
@@ -672,6 +693,17 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::CreatePipelineState(IRenderDev
     Macros.Add("CONVERT_OUTPUT_TO_SRGB", Desc.ConvertOutputToSRGB);
     Macros.Add("ENABLE_SSAO", Desc.SSAOEnabled);
     Macros.Add("ENABLE_SSR", Desc.SSREnabled);
+    const bool GridEnabled = Desc.GridFlags != RADIENT_GRID_FLAG_NONE;
+    Macros.Add("ENABLE_GRID", GridEnabled);
+    if (GridEnabled)
+    {
+        Macros.Add("COORDINATE_GRID_PLANE_XY", (Desc.GridFlags & RADIENT_GRID_FLAG_PLANE_XY) != 0);
+        Macros.Add("COORDINATE_GRID_PLANE_XZ", (Desc.GridFlags & RADIENT_GRID_FLAG_PLANE_XZ) != 0);
+        Macros.Add("COORDINATE_GRID_PLANE_YZ", (Desc.GridFlags & RADIENT_GRID_FLAG_PLANE_YZ) != 0);
+        Macros.Add("COORDINATE_GRID_AXIS_X", (Desc.GridFlags & RADIENT_GRID_FLAG_AXIS_X) != 0);
+        Macros.Add("COORDINATE_GRID_AXIS_Y", (Desc.GridFlags & RADIENT_GRID_FLAG_AXIS_Y) != 0);
+        Macros.Add("COORDINATE_GRID_AXIS_Z", (Desc.GridFlags & RADIENT_GRID_FLAG_AXIS_Z) != 0);
+    }
 
     ShaderCreateInfo ShaderCI;
     ShaderCI.SourceLanguage             = SHADER_SOURCE_LANGUAGE_HLSL;
@@ -694,8 +726,8 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::CreatePipelineState(IRenderDev
     if (pVS == nullptr || pPS == nullptr)
         return RADIENT_STATUS_FAILED;
 
-    const bool                              ToneMappingEnabled   = Desc.ToneMappingMode > TONE_MAPPING_MODE_NONE;
-    const bool                              FrameAttribsRequired = ToneMappingEnabled || Desc.SSREnabled;
+    const bool                              PostProcessAttribsRequired = Desc.ToneMappingMode > TONE_MAPPING_MODE_NONE || GridEnabled;
+    const bool                              FrameAttribsRequired       = PostProcessAttribsRequired || Desc.SSREnabled;
     std::vector<ShaderResourceVariableDesc> Variables;
     Variables.push_back({SHADER_TYPE_PIXEL, "g_ColorBuffer", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
     if (Desc.SSAOEnabled)
@@ -709,7 +741,9 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::CreatePipelineState(IRenderDev
         Variables.push_back({SHADER_TYPE_PIXEL, "g_BaseColor", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
         Variables.push_back({SHADER_TYPE_PIXEL, "g_PreintegratedGGX", SHADER_RESOURCE_VARIABLE_TYPE_STATIC});
     }
-    if (ToneMappingEnabled)
+    if (GridEnabled)
+        Variables.push_back({SHADER_TYPE_PIXEL, "g_GridDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU});
+    if (PostProcessAttribsRequired)
         Variables.push_back({SHADER_TYPE_PIXEL, "cbRadientPostProcessAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC});
     if (FrameAttribsRequired)
         Variables.push_back({SHADER_TYPE_PIXEL, "cbFrameAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC});
@@ -750,13 +784,13 @@ RADIENT_STATUS RadientTesseraPostProcessPipeline::CreatePipelineState(IRenderDev
         pFrameAttribsVar->Set(Desc.pFrameAttribsCB);
     }
 
-    if (ToneMappingEnabled)
+    if (PostProcessAttribsRequired)
     {
         IShaderResourceVariable* const pPostProcessAttribsVar =
             Pass.pPSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, "cbRadientPostProcessAttribs");
-        if (pPostProcessAttribsVar == nullptr || m_pToneMappingAttribsCB == nullptr)
+        if (pPostProcessAttribsVar == nullptr || m_pPostProcessAttribsCB == nullptr)
             return RADIENT_STATUS_INVALID_OPERATION;
-        pPostProcessAttribsVar->Set(m_pToneMappingAttribsCB);
+        pPostProcessAttribsVar->Set(m_pPostProcessAttribsCB);
     }
 
     if (Desc.SSREnabled)

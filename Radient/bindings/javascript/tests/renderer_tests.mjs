@@ -90,6 +90,27 @@ export function registerTests({test, assert, api, constants, testData}) {
         }
     });
 
+    test("grid settings round-trip and preserve native defaults", t => {
+        const {view, snapshot} = fixture(t);
+        const flags = constants.RADIENT_GRID_FLAGS;
+        const defaults = snapshot().Grid;
+        assert.equal(defaults.Enabled, false);
+        assert.equal(defaults.Flags, flags.RADIENT_GRID_FLAG_PLANE_XZ | flags.RADIENT_GRID_FLAG_AXIS_X | flags.RADIENT_GRID_FLAG_AXIS_Z);
+        assert.equal(view.SetGrid({Enabled: true}), OK);
+        assert.deepEqual(snapshot().Grid, {...defaults, Enabled: true});
+
+        const grid = {
+            Enabled: true,
+            Flags: flags.RADIENT_GRID_FLAG_PLANE_XY | flags.RADIENT_GRID_FLAG_AXIS_Y,
+            MajorLineColor: data.vector("renderer.gridMajorColor"),
+            MinorLineColor: data.vector("renderer.gridMinorColor"),
+            LineWidth: data.number("renderer.gridLineWidth"),
+        };
+        assert.equal(view.SetGrid(grid), OK);
+        assert.deepEqual(snapshot().Grid, grid);
+        assert.equal(view.SetGrid(grid), NO_CHANGE);
+    });
+
     test("frame calls marshal times and view references without a GPU", t => {
         const {renderer, view} = fixture(t);
         assert.ok(renderer.BeginFrame({

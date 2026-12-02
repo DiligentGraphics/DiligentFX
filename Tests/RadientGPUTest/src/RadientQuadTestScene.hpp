@@ -55,6 +55,7 @@ struct QuadSetup
     Uint32                                 TexCoordSet       = 0;
     RADIENT_MATERIAL_SURFACE_MODE          SurfaceMode       = RADIENT_MATERIAL_SURFACE_MODE_MASKED;
     Float32                                AlphaCutoff       = 0.25f;
+    Float32                                Depth             = 0.f;
     Bool                                   DoubleSided       = True;
     bool                                   BackFacing        = false;
     bool                                   UseVertexColor    = false;

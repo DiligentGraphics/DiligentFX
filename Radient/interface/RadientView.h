@@ -141,6 +141,42 @@ DILIGENT_TYPED_ENUM(RADIENT_SKYBOX_SOURCE, Uint8)
     RADIENT_SKYBOX_SOURCE_COUNT
 };
 
+/// Bitmask selecting the world-space planes and axes drawn when RadientGridDesc::Enabled is true.
+/// Plane and axis flags can be combined independently.
+DILIGENT_TYPED_ENUM(RADIENT_GRID_FLAGS, Uint32)
+{
+    /// Draws no grid planes or axes.
+    RADIENT_GRID_FLAG_NONE     = 0u,
+
+    /// Draws grid lines on the world XY plane (Z = 0).
+    RADIENT_GRID_FLAG_PLANE_XY = 1u << 0u,
+
+    /// Draws grid lines on the world XZ plane (Y = 0).
+    RADIENT_GRID_FLAG_PLANE_XZ = 1u << 1u,
+
+    /// Draws grid lines on the world YZ plane (X = 0).
+    RADIENT_GRID_FLAG_PLANE_YZ = 1u << 2u,
+
+    /// Draws the world X axis.
+    RADIENT_GRID_FLAG_AXIS_X   = 1u << 3u,
+
+    /// Draws the world Y axis.
+    RADIENT_GRID_FLAG_AXIS_Y   = 1u << 4u,
+
+    /// Draws the world Z axis.
+    RADIENT_GRID_FLAG_AXIS_Z   = 1u << 5u,
+
+    /// Draws the XZ plane and the X and Z axes.
+    RADIENT_GRID_FLAGS_DEFAULT = RADIENT_GRID_FLAG_PLANE_XZ | RADIENT_GRID_FLAG_AXIS_X | RADIENT_GRID_FLAG_AXIS_Z,
+
+    /// Highest individual flag bit, for iterating over grid flags.
+    RADIENT_GRID_FLAG_LAST     = RADIENT_GRID_FLAG_AXIS_Z,
+
+    /// Selects all three planes and all three axes.
+    RADIENT_GRID_FLAGS_ALL     = (RADIENT_GRID_FLAG_LAST << 1u) - 1u
+};
+DEFINE_FLAG_ENUM_OPERATORS(RADIENT_GRID_FLAGS)
+
 // clang-format on
 
 /// Custom AgX tone mapping parameters.
@@ -528,6 +564,40 @@ struct RadientEnvironmentDesc
 };
 typedef struct RadientEnvironmentDesc RadientEnvironmentDesc;
 
+/// World-space coordinate grid drawn through the origin. Grid spacing adapts to the view.
+struct RadientGridDesc
+{
+    /// Enables the grid for this view. While disabled, flags and finite line settings are stored as supplied.
+    Bool Enabled DEFAULT_INITIALIZER(False);
+
+    /// Selects the planes and axes to render.
+    RADIENT_GRID_FLAGS Flags DEFAULT_INITIALIZER(RADIENT_GRID_FLAGS_DEFAULT);
+
+    /// Linear RGB color of the major grid lines. Components must always be finite. When enabled, they must also be nonnegative.
+    RadientFloat3 MajorLineColor DEFAULT_INITIALIZER({0.4f, 0.4f, 0.4f});
+
+    /// Linear RGB color of the subdivisions between major grid lines. Components must always be finite. When enabled, they must also be nonnegative.
+    RadientFloat3 MinorLineColor DEFAULT_INITIALIZER({0.1f, 0.1f, 0.1f});
+
+    /// Width of grid lines in render-target pixels. Must always be finite. When enabled, it must also be positive.
+    Float32 LineWidth DEFAULT_INITIALIZER(2.f);
+
+#if DILIGENT_CPP_INTERFACE
+    constexpr bool operator==(const RadientGridDesc& Rhs) const
+    {
+        return Enabled == Rhs.Enabled && Flags == Rhs.Flags &&
+            MajorLineColor == Rhs.MajorLineColor && MinorLineColor == Rhs.MinorLineColor &&
+            LineWidth == Rhs.LineWidth;
+    }
+
+    constexpr bool operator!=(const RadientGridDesc& Rhs) const
+    {
+        return !(*this == Rhs);
+    }
+#endif
+};
+typedef struct RadientGridDesc RadientGridDesc;
+
 /// View description.
 ///
 /// A view describes one persistent way to render a scene: which scene is
@@ -580,6 +650,9 @@ struct RadientViewDesc
 
     /// Depth-of-field settings.
     RadientDepthOfFieldDesc DepthOfField DEFAULT_INITIALIZER({});
+
+    /// Coordinate grid settings.
+    RadientGridDesc Grid DEFAULT_INITIALIZER({});
 };
 typedef struct RadientViewDesc RadientViewDesc;
 
@@ -663,6 +736,10 @@ DILIGENT_BEGIN_INTERFACE(IRadientView, IObject)
     /// Sets depth-of-field settings.
     VIRTUAL RADIENT_STATUS METHOD(SetDepthOfField)(THIS_
                                                    const RadientDepthOfFieldDesc REF DepthOfField) PURE;
+
+    /// Replaces the coordinate grid settings for this view.
+    VIRTUAL RADIENT_STATUS METHOD(SetGrid)(THIS_
+                                           const RadientGridDesc REF Grid) PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -685,6 +762,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientView_SetSSAO(This, ...)           CALL_IFACE_METHOD(RadientView, SetSSAO,         This, __VA_ARGS__)
 #    define IRadientView_SetSSR(This, ...)            CALL_IFACE_METHOD(RadientView, SetSSR,          This, __VA_ARGS__)
 #    define IRadientView_SetDepthOfField(This, ...)   CALL_IFACE_METHOD(RadientView, SetDepthOfField, This, __VA_ARGS__)
+#    define IRadientView_SetGrid(This, ...)           CALL_IFACE_METHOD(RadientView, SetGrid,         This, __VA_ARGS__)
 
 #endif
 

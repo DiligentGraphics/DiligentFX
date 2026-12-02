@@ -3,6 +3,7 @@
 
 #ifndef __cplusplus
 #   include "ToneMappingStructures.fxh"
+#   include "CoordinateGridStructures.fxh"
 #endif
 
 struct RadientPostProcessAttribs
@@ -13,6 +14,8 @@ struct RadientPostProcessAttribs
     float Padding0      DEFAULT_VALUE(0.f);
     float Padding1      DEFAULT_VALUE(0.f);
     float Padding2      DEFAULT_VALUE(0.f);
+
+    CoordinateGridAttribs Grid;
 };
 #ifdef CHECK_STRUCT_ALIGNMENT
     CHECK_STRUCT_ALIGNMENT(RadientPostProcessAttribs);

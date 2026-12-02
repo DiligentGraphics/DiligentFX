@@ -295,6 +295,7 @@ void RadientQuadTestScene::Initialize(const QuadSetups& Setups, Bool EnableAsync
 
         RadientEntityDesc EntityDesc;
         EntityDesc.Transform.Position.x = static_cast<float>(Index) - 1.5f;
+        EntityDesc.Transform.Position.z = Setup.Depth;
         RadientEntityID Entity          = InvalidRadientEntityID;
         ASSERT_EQ(pSceneWriter->CreateEntity(EntityDesc, Entity), RADIENT_STATUS_OK);
         ASSERT_EQ(pSceneWriter->SetMesh(Entity, {pMesh}), RADIENT_STATUS_OK);

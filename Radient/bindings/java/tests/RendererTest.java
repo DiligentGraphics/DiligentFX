@@ -109,6 +109,25 @@ public final class RendererTest {
             }
         });
 
+        run("grid settings round-trip and preserve native defaults", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                RadientGridDesc grid = new RadientGridDesc();
+                descriptorEqual(grid, f.snapshot().Grid);
+                equal(false, grid.Enabled);
+                equal(RADIENT_GRID_FLAGS.RADIENT_GRID_FLAG_PLANE_XZ | RADIENT_GRID_FLAGS.RADIENT_GRID_FLAG_AXIS_X |
+                    RADIENT_GRID_FLAGS.RADIENT_GRID_FLAG_AXIS_Z, grid.Flags);
+                grid.Enabled = true;
+                ok(f.view.SetGrid(grid));
+                descriptorEqual(grid, f.snapshot().Grid);
+
+                grid.Flags = RADIENT_GRID_FLAGS.RADIENT_GRID_FLAG_PLANE_XY | RADIENT_GRID_FLAGS.RADIENT_GRID_FLAG_AXIS_Y;
+                grid.MajorLineColor = Fixtures.vector3("renderer.gridMajorColor");
+                grid.MinorLineColor = Fixtures.vector3("renderer.gridMinorColor");
+                grid.LineWidth = Fixtures.number("renderer.gridLineWidth");
+                effect(grid, f.view::SetGrid, () -> descriptorEqual(grid, f.snapshot().Grid));
+            }
+        });
+
         run("frame calls marshal times and view references without a GPU", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientFrameAttribs frame = new RadientFrameAttribs();

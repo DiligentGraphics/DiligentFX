@@ -37,6 +37,7 @@ void RadientViewHeader_C_TestMacros(IRadientView* pView)
     RadientSSAODesc                 SSAO                 = {0};
     RadientSSRDesc                  SSR                  = {0};
     RadientDepthOfFieldDesc         DepthOfField         = {0};
+    RadientGridDesc                 Grid                 = {0};
     RADIENT_STATUS                  Status               = RADIENT_STATUS_OK;
 
     Status = IRadientView_SetScene(pView, 0);
@@ -52,6 +53,7 @@ void RadientViewHeader_C_TestMacros(IRadientView* pView)
     Status = IRadientView_SetSSAO(pView, &SSAO);
     Status = IRadientView_SetSSR(pView, &SSR);
     Status = IRadientView_SetDepthOfField(pView, &DepthOfField);
+    Status = IRadientView_SetGrid(pView, &Grid);
 
     (void)pDesc;
     (void)Status;

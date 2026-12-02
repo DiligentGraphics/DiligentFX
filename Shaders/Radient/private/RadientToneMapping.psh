@@ -7,14 +7,14 @@
 #include "PBR_Shading.fxh"
 #include "RadientPostProcessStructures.fxh"
 
-#if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE
+#if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE || ENABLE_GRID
 cbuffer cbRadientPostProcessAttribs
 {
     RadientPostProcessAttribs g_Attribs;
 }
 #endif
 
-#if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE || ENABLE_SSR
+#if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE || ENABLE_SSR || ENABLE_GRID
 cbuffer cbFrameAttribs
 {
     PBRFrameAttribs g_Frame;
@@ -33,6 +33,33 @@ Texture2D    g_MaterialData;
 Texture2D    g_BaseColor;
 Texture2D    g_PreintegratedGGX;
 SamplerState g_PreintegratedGGX_sampler;
+#endif
+
+#if ENABLE_GRID
+#   include "CoordinateGrid.fxh"
+Texture2D<float> g_GridDepth;
+
+float4 GetGridColor(FullScreenTriangleVSOutput VSOut)
+{
+    int2 Pixel = int2(VSOut.f4PixelPos.xy);
+    float MinDepth = g_GridDepth.Load(int3(Pixel, 0));
+    float MaxDepth = MinDepth;
+    if (g_Frame.Camera.f2Jitter.x != 0.0 || g_Frame.Camera.f2Jitter.y != 0.0)
+    {
+        // TAA has resolved the color already. Allow for jittered depth at silhouettes.
+        int2 LastPixel = int2(g_Frame.Camera.f4ViewportSize.xy) - 1;
+        for (int Y = -1; Y <= 1; ++Y)
+        {
+            for (int X = -1; X <= 1; ++X)
+            {
+                float Depth = g_GridDepth.Load(int3(clamp(Pixel + int2(X, Y), int2(0, 0), LastPixel), 0));
+                MinDepth = min(MinDepth, Depth);
+                MaxDepth = max(MaxDepth, Depth);
+            }
+        }
+    }
+    return ComputeCoordinateGrid(VSOut.f2NormalizedXY + g_Frame.Camera.f2Jitter, g_Frame.Camera, MinDepth, MaxDepth, g_Attribs.Grid);
+}
 #endif
 
 void main(in  FullScreenTriangleVSOutput VSOut,
@@ -75,6 +102,12 @@ void main(in  FullScreenTriangleVSOutput VSOut,
 #if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE
     const float AverageLogLum = g_Attribs.AverageLogLum * exp2(-g_Frame.Camera.fExposure);
     Color.rgb = ToneMap(Color.rgb, g_Attribs.ToneMapping, AverageLogLum);
+#endif
+
+#if ENABLE_GRID
+    // Grid colors are display-linear. Composite after tone mapping, before output encoding.
+    const float4 Grid = GetGridColor(VSOut);
+    Color = lerp(Color, float4(Grid.rgb, 1.0), saturate(Grid.a));
 #endif
 
 #if CONVERT_OUTPUT_TO_SRGB

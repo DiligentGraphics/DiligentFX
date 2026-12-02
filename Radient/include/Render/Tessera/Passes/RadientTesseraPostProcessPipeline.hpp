@@ -82,18 +82,20 @@ public:
 private:
     struct ColorPassPipelineDesc
     {
-        TEXTURE_FORMAT OutputFormat         = TEX_FORMAT_UNKNOWN;
-        Int32          ToneMappingMode      = -1;
-        bool           ConvertOutputToSRGB  = false;
-        bool           SSAOEnabled          = false;
-        bool           SSREnabled           = false;
-        IBuffer*       pFrameAttribsCB      = nullptr;
-        ITextureView*  pPreintegratedGGXSRV = nullptr;
+        TEXTURE_FORMAT     OutputFormat         = TEX_FORMAT_UNKNOWN;
+        Int32              ToneMappingMode      = -1;
+        RADIENT_GRID_FLAGS GridFlags            = RADIENT_GRID_FLAG_NONE;
+        bool               ConvertOutputToSRGB  = false;
+        bool               SSAOEnabled          = false;
+        bool               SSREnabled           = false;
+        IBuffer*           pFrameAttribsCB      = nullptr;
+        ITextureView*      pPreintegratedGGXSRV = nullptr;
 
         bool operator==(const ColorPassPipelineDesc& Rhs) const noexcept
         {
             return OutputFormat == Rhs.OutputFormat &&
                 ToneMappingMode == Rhs.ToneMappingMode &&
+                GridFlags == Rhs.GridFlags &&
                 ConvertOutputToSRGB == Rhs.ConvertOutputToSRGB &&
                 SSAOEnabled == Rhs.SSAOEnabled &&
                 SSREnabled == Rhs.SSREnabled &&
@@ -145,7 +147,7 @@ private:
                                            ITextureView*    pOutputRTV);
 
 private:
-    RefCntAutoPtr<IBuffer>      m_pToneMappingAttribsCB;
+    RefCntAutoPtr<IBuffer>      m_pPostProcessAttribsCB;
     RefCntAutoPtr<IBuffer>      m_pFrameAttribsCB;
     RefCntAutoPtr<ITextureView> m_pPreintegratedGGXSRV;
     RefCntAutoPtr<ITexture>     m_pComposedColor;

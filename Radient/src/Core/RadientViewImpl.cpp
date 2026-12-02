@@ -135,6 +135,24 @@ bool IsValidDepthOfField(const RadientDepthOfFieldDesc& DepthOfField)
         DepthOfField.BokehKernelRingDensity <= 7;
 }
 
+bool IsValidGrid(const RadientGridDesc& Grid)
+{
+    // Even disabled settings must compare equal when resubmitted to SetGrid().
+    if (!Grid.Enabled)
+    {
+        return RadientMath::IsFinite(Grid.MajorLineColor) &&
+            RadientMath::IsFinite(Grid.MinorLineColor) &&
+            RadientMath::IsFinite(Grid.LineWidth);
+    }
+    else
+    {
+        return (Grid.Flags & ~RADIENT_GRID_FLAGS_ALL) == RADIENT_GRID_FLAG_NONE &&
+            RadientMath::IsFiniteNonNegative(Grid.MajorLineColor) &&
+            RadientMath::IsFiniteNonNegative(Grid.MinorLineColor) &&
+            RadientMath::IsFinitePositive(Grid.LineWidth);
+    }
+}
+
 } // namespace
 
 RadientViewImpl::RadientViewImpl(IReferenceCounters*    pRefCounters,
@@ -167,7 +185,8 @@ RefCntAutoPtr<IRadientView> RadientViewImpl::Create(const RadientViewDesc& Desc,
         !IsValidTemporalAntiAliasing(Desc.TemporalAntiAliasing) ||
         !IsValidSSAO(Desc.SSAO) ||
         !IsValidSSR(Desc.SSR) ||
-        !IsValidDepthOfField(Desc.DepthOfField))
+        !IsValidDepthOfField(Desc.DepthOfField) ||
+        !IsValidGrid(Desc.Grid))
         return {};
 
     return RefCntAutoPtr<RadientViewImpl>{MakeNewRCObj<RadientViewImpl>()(Desc, RendererID)};
@@ -335,6 +354,18 @@ RADIENT_STATUS RadientViewImpl::SetDepthOfField(const RadientDepthOfFieldDesc& D
         return RADIENT_STATUS_NO_CHANGE;
 
     m_Desc.DepthOfField = DepthOfField;
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientViewImpl::SetGrid(const RadientGridDesc& Grid)
+{
+    if (!IsValidGrid(Grid))
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    if (m_Desc.Grid == Grid)
+        return RADIENT_STATUS_NO_CHANGE;
+
+    m_Desc.Grid = Grid;
     return RADIENT_STATUS_OK;
 }
 
