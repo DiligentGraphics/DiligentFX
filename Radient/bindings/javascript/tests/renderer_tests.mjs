@@ -29,7 +29,7 @@ export function registerTests({test, assert, api, constants, testData}) {
             }
             return desc;
         }
-        return {engine, renderer, target, scene, view, snapshot};
+        return {engine, renderer, target, scene, view, snapshot, value};
     }
 
     test("renderer and view descriptors retain interfaces and copy settings", t => {
@@ -109,6 +109,48 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.equal(view.SetGrid(grid), OK);
         assert.deepEqual(snapshot().Grid, grid);
         assert.equal(view.SetGrid(grid), NO_CHANGE);
+    });
+
+    test("outline settings and entity selections round-trip through the view", t => {
+        const {engine, scene, view, snapshot, value} = fixture(t);
+        const defaults = snapshot().SelectionOutline;
+        assert.equal(defaults.Enabled, false);
+        assert.equal(defaults.Width, 4);
+        const outline = {...defaults, Enabled: true, Width: 2.5,
+            OccludedColor: {x: 0.25, y: 0.125, z: 0.5, w: 0.75}};
+        assert.equal(view.SetSelectionOutline(outline), OK);
+        assert.deepEqual(snapshot().SelectionOutline, outline);
+        assert.equal(view.SetSelectionOutline(outline), NO_CHANGE);
+        assert.equal(view.SetSelectionOutline({...outline, Width: -1}), INVALID_ARGUMENT);
+
+        const writer = value(engine.CreateSceneWriter(scene));
+        const first = writer.CreateEntity({});
+        const second = writer.CreateEntity({});
+        assert.equal(first.status, OK);
+        assert.equal(second.status, OK);
+        const entities = new BigUint64Array([second.value, first.value, second.value]);
+        assert.equal(view.SetSelectedEntities(entities, entities.length), OK);
+        entities.fill(constants.InvalidRadientEntityID);
+        assert.equal(view.GetSelectedEntityCount(), 2);
+        assert.equal(view.SetSelectedEntities(entities, entities.length), INVALID_ARGUMENT);
+
+        const limited = view.GetSelectedEntities(1);
+        assert.equal(limited.status, OK);
+        assert.equal(limited.value.NumEntitiesWritten, 1);
+        assert.ok(limited.value.pEntities instanceof BigUint64Array);
+        assert.deepEqual(Array.from(limited.value.pEntities), [first.value]);
+        const selected = view.GetSelectedEntities(3);
+        assert.equal(selected.status, OK);
+        assert.equal(selected.value.NumEntitiesWritten, 2);
+        assert.equal(view.SetSelectedEntities(null, 0), OK);
+        assert.equal(view.GetSelectedEntityCount(), 0);
+        const empty = view.GetSelectedEntities(1);
+        assert.equal(empty.status, OK);
+        assert.equal(empty.value.NumEntitiesWritten, 0);
+        assert.ok(empty.value.pEntities instanceof BigUint64Array);
+        assert.deepEqual(Array.from(empty.value.pEntities), []);
+        assert.ok(selected.value.pEntities instanceof BigUint64Array);
+        assert.deepEqual(Array.from(selected.value.pEntities), [first.value, second.value]);
     });
 
     test("frame calls marshal times and view references without a GPU", t => {

@@ -96,7 +96,17 @@
       "methods": {
         "GetDesc": {"result": {"lifetime": "object"}},
         "SetScene": {"parameters": {"pScene": {"nullable": true}}},
-        "SetRenderTarget": {"parameters": {"pRenderTarget": {"nullable": true}}}
+        "SetRenderTarget": {"parameters": {"pRenderTarget": {"nullable": true}}},
+        "SetSelectedEntities": {
+          "parameters": {
+            "pEntities": {"nullable": true, "length": "EntityCount"}
+          }
+        },
+        "GetSelectedEntities": {
+          "parameters": {
+            "pEntities": {"nullable": true, "length": "Capacity", "written": "NumEntitiesWritten"}
+          }
+        }
       }
     },
     "Diligent::RadientRenderAttribs": {

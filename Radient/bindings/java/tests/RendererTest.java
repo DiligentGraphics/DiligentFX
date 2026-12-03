@@ -1,6 +1,7 @@
 // Copyright 2026 Diligent Graphics LLC. Licensed under the Apache License, Version 2.0.
 package diligent.radient.tests;
 
+import java.util.Arrays;
 import java.util.function.ToIntFunction;
 import static diligent.radient.Radient.*;
 import static diligent.radient.Radient.RADIENT_STATUS.*;
@@ -125,6 +126,53 @@ public final class RendererTest {
                 grid.MinorLineColor = Fixtures.vector3("renderer.gridMinorColor");
                 grid.LineWidth = Fixtures.number("renderer.gridLineWidth");
                 effect(grid, f.view::SetGrid, () -> descriptorEqual(grid, f.snapshot().Grid));
+            }
+        });
+
+        run("outline settings and entity selections round-trip through the view", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                RadientSelectionOutlineDesc outline = new RadientSelectionOutlineDesc();
+                descriptorEqual(outline, f.snapshot().SelectionOutline);
+                equal(false, outline.Enabled);
+                equal(4.f, outline.Width);
+                outline.Enabled = true;
+                outline.Width = 2.5f;
+                outline.OccludedColor.x = 0.25f;
+                outline.OccludedColor.y = 0.125f;
+                outline.OccludedColor.z = 0.5f;
+                outline.OccludedColor.w = 0.75f;
+                effect(outline, f.view::SetSelectionOutline, () -> descriptorEqual(outline, f.snapshot().SelectionOutline));
+                outline.Width = -1;
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, f.view.SetSelectionOutline(outline));
+
+                var createdWriter = f.engine.CreateSceneWriter(f.scene);
+                try (var writer = createdWriter.ppWriter) {
+                    ok(createdWriter.returnValue);
+                    var first = writer.CreateEntity(new RadientEntityDesc());
+                    var second = writer.CreateEntity(new RadientEntityDesc());
+                    ok(first.returnValue);
+                    ok(second.returnValue);
+                    long[] entities = {second.Entity, first.Entity, second.Entity};
+                    ok(f.view.SetSelectedEntities(entities, entities.length));
+                    Arrays.fill(entities, InvalidRadientEntityID);
+                    equal(2L, f.view.GetSelectedEntityCount());
+                    equal(RADIENT_STATUS_INVALID_ARGUMENT, f.view.SetSelectedEntities(entities, entities.length));
+
+                    var limited = f.view.GetSelectedEntities(1);
+                    ok(limited.returnValue);
+                    equal(1L, limited.NumEntitiesWritten);
+                    equal(new long[]{first.Entity}, limited.pEntities);
+                    var selected = f.view.GetSelectedEntities(3);
+                    ok(selected.returnValue);
+                    equal(2L, selected.NumEntitiesWritten);
+                    ok(f.view.SetSelectedEntities(null, 0));
+                    equal(0L, f.view.GetSelectedEntityCount());
+                    var empty = f.view.GetSelectedEntities(1);
+                    ok(empty.returnValue);
+                    equal(0L, empty.NumEntitiesWritten);
+                    equal(new long[0], empty.pEntities);
+                    equal(new long[]{first.Entity, second.Entity}, selected.pEntities);
+                }
             }
         });
 

@@ -97,6 +97,8 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.equal(value(scene.GetLocalTransform(child)).Position.x, data.vector("scene.childPosition").x);
         assert.equal(typeof revisions.Transforms, "bigint");
         assert.ok(scene.GetSceneRevisions().Transforms > revisions.Transforms);
+        assert.equal(revisions.Hierarchy, 2n);
+        assert.equal(scene.GetSceneRevisions().Hierarchy, revisions.Hierarchy);
         assert.equal(scene.GetCachedWorldMatrix(child).status, OUT_OF_DATE);
         assert.equal(writer.CommitChanges(), OK);
         const expected = data.numbers("scene.worldMatrix");
@@ -107,6 +109,7 @@ export function registerTests({test, assert, api, constants, testData}) {
         snapshot.Data[12] = 999;
         assert.deepEqual(Array.from(value(scene.GetWorldMatrix(child)).Data), expected);
         assert.equal(writer.SetParent(child, invalid), OK); // Native default: keep world transform.
+        assert.equal(scene.GetSceneRevisions().Hierarchy, revisions.Hierarchy + 1n);
         assert.equal(value(scene.GetParent(child)), invalid);
         assert.deepEqual(Array.from(value(scene.GetWorldMatrix(child)).Data), expected);
         assert.equal(writer.SetParent(child, parent, false), OK);

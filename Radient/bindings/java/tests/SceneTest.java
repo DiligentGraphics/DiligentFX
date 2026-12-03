@@ -150,6 +150,8 @@ public final class SceneTest {
                 ok(local.returnValue);
                 equal(Fixtures.vector3("scene.childPosition").x, local.Transform.Position.x);
                 check(f.scene.GetSceneRevisions().Transforms > before.Transforms);
+                equal(2L, before.Hierarchy);
+                equal(before.Hierarchy, f.scene.GetSceneRevisions().Hierarchy);
                 equal(RADIENT_STATUS_OUT_OF_DATE, f.scene.GetCachedWorldMatrix(child).returnValue);
                 ok(f.writer.CommitChanges());
                 float[] expected = Fixtures.floats("scene.worldMatrix");
@@ -162,6 +164,7 @@ public final class SceneTest {
                 equal(expected, cached.Matrix.Data);
                 // Java requires the explicit equivalent of JS's native default.
                 ok(f.writer.SetParent(child, InvalidRadientEntityID, true));
+                equal(before.Hierarchy + 1, f.scene.GetSceneRevisions().Hierarchy);
                 var parentResult = f.scene.GetParent(child);
                 ok(parentResult.returnValue);
                 equal(InvalidRadientEntityID, parentResult.Parent);
