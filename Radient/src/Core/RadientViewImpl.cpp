@@ -32,6 +32,7 @@
 
 #include "PBR_Renderer.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace Diligent
@@ -153,6 +154,15 @@ bool IsValidGrid(const RadientGridDesc& Grid)
     }
 }
 
+bool IsValidSelectionOutline(const RadientSelectionOutlineDesc& Outline)
+{
+    return RadientMath::IsFiniteNonNegative(Outline.Width) &&
+        RadientMath::IsFiniteNonNegative(Outline.VisibleColor) &&
+        Outline.VisibleColor.w <= 1.f &&
+        RadientMath::IsFiniteNonNegative(Outline.OccludedColor) &&
+        Outline.OccludedColor.w <= 1.f;
+}
+
 } // namespace
 
 RadientViewImpl::RadientViewImpl(IReferenceCounters*    pRefCounters,
@@ -186,7 +196,8 @@ RefCntAutoPtr<IRadientView> RadientViewImpl::Create(const RadientViewDesc& Desc,
         !IsValidSSAO(Desc.SSAO) ||
         !IsValidSSR(Desc.SSR) ||
         !IsValidDepthOfField(Desc.DepthOfField) ||
-        !IsValidGrid(Desc.Grid))
+        !IsValidGrid(Desc.Grid) ||
+        !IsValidSelectionOutline(Desc.SelectionOutline))
         return {};
 
     return RefCntAutoPtr<RadientViewImpl>{MakeNewRCObj<RadientViewImpl>()(Desc, RendererID)};
@@ -204,6 +215,7 @@ RADIENT_STATUS RadientViewImpl::SetScene(IRadientScene* pScene)
 
     m_pScene      = pScene;
     m_Desc.pScene = m_pScene;
+    m_SelectedEntities.clear();
     return RADIENT_STATUS_OK;
 }
 
@@ -366,6 +378,62 @@ RADIENT_STATUS RadientViewImpl::SetGrid(const RadientGridDesc& Grid)
         return RADIENT_STATUS_NO_CHANGE;
 
     m_Desc.Grid = Grid;
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientViewImpl::SetSelectionOutline(const RadientSelectionOutlineDesc& Outline)
+{
+    if (!IsValidSelectionOutline(Outline))
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    if (m_Desc.SelectionOutline == Outline)
+        return RADIENT_STATUS_NO_CHANGE;
+
+    m_Desc.SelectionOutline = Outline;
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientViewImpl::SetSelectedEntities(const RadientEntityID* pEntities, Uint32 EntityCount)
+{
+    std::vector<RadientEntityID> Entities;
+    if (EntityCount != 0)
+    {
+        if (pEntities == nullptr || m_pScene == nullptr)
+            return RADIENT_STATUS_INVALID_ARGUMENT;
+
+        Entities.assign(pEntities, pEntities + EntityCount);
+        std::sort(Entities.begin(), Entities.end());
+        Entities.erase(std::unique(Entities.begin(), Entities.end()), Entities.end());
+
+        for (RadientEntityID Entity : Entities)
+        {
+            if (m_pScene->IsEntityAlive(Entity) != RADIENT_STATUS_OK)
+                return RADIENT_STATUS_INVALID_ARGUMENT;
+        }
+    }
+
+    if (m_SelectedEntities == Entities)
+        return RADIENT_STATUS_NO_CHANGE;
+
+    m_SelectedEntities = std::move(Entities);
+    return RADIENT_STATUS_OK;
+}
+
+Uint32 RadientViewImpl::GetSelectedEntityCount() const
+{
+    return static_cast<Uint32>(m_SelectedEntities.size());
+}
+
+RADIENT_STATUS RadientViewImpl::GetSelectedEntities(Uint32 Capacity, RadientEntityID* pEntities, Uint32& NumEntitiesWritten) const
+{
+    NumEntitiesWritten = 0;
+    if (pEntities == nullptr && Capacity != 0)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    NumEntitiesWritten = std::min(Capacity, GetSelectedEntityCount());
+    if (NumEntitiesWritten != 0)
+        std::copy_n(m_SelectedEntities.begin(), NumEntitiesWritten, pEntities);
+
     return RADIENT_STATUS_OK;
 }
 

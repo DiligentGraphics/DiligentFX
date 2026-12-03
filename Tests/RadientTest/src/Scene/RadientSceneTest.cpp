@@ -2387,6 +2387,137 @@ TEST(RadientRendererTest, GridSettings)
     }
 }
 
+TEST(RadientRendererTest, SelectionOutlineSettings)
+{
+    RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
+    ASSERT_NE(pEngine, nullptr);
+    RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
+    ASSERT_NE(pRenderer, nullptr);
+
+    RadientViewDesc Desc{};
+    EXPECT_FALSE(Desc.SelectionOutline.Enabled);
+    Desc.SelectionOutline.Enabled = True;
+
+    RefCntAutoPtr<IRadientView> pView;
+    ASSERT_EQ(pRenderer->CreateView(Desc, &pView), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().SelectionOutline, Desc.SelectionOutline);
+    EXPECT_EQ(pView->SetSelectionOutline(Desc.SelectionOutline), RADIENT_STATUS_NO_CHANGE);
+
+    // Zero width and alpha are valid ways to suppress a stroke.
+    Desc.SelectionOutline.Width           = 0.f;
+    Desc.SelectionOutline.OccludedColor.w = 0.f;
+    EXPECT_EQ(pView->SetSelectionOutline(Desc.SelectionOutline), RADIENT_STATUS_OK);
+
+    const auto ExpectInvalid = [&](const RadientSelectionOutlineDesc& Outline) {
+        EXPECT_EQ(pView->SetSelectionOutline(Outline), RADIENT_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(pView->GetDesc().SelectionOutline, Desc.SelectionOutline);
+
+        RadientViewDesc InvalidDesc  = Desc;
+        InvalidDesc.SelectionOutline = Outline;
+        RefCntAutoPtr<IRadientView> pInvalidView;
+        EXPECT_EQ(pRenderer->CreateView(InvalidDesc, &pInvalidView), RADIENT_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(pInvalidView, nullptr);
+    };
+
+    for (float Width : {-1.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+    {
+        RadientSelectionOutlineDesc Invalid = Desc.SelectionOutline;
+        Invalid.Width                       = Width;
+        ExpectInvalid(Invalid);
+    }
+
+    RadientSelectionOutlineDesc Invalid = Desc.SelectionOutline;
+    Invalid.Enabled                     = False;
+    Invalid.VisibleColor.x              = -1.f;
+    ExpectInvalid(Invalid);
+
+    Invalid                 = Desc.SelectionOutline;
+    Invalid.OccludedColor.y = std::numeric_limits<float>::quiet_NaN();
+    ExpectInvalid(Invalid);
+
+    Invalid                = Desc.SelectionOutline;
+    Invalid.VisibleColor.w = 1.01f;
+    ExpectInvalid(Invalid);
+}
+
+TEST(RadientRendererTest, SelectedEntities)
+{
+    RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
+    ASSERT_NE(pEngine, nullptr);
+    RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
+    ASSERT_NE(pRenderer, nullptr);
+    RefCntAutoPtr<IRadientScene> pScene = CreateTestScene(*pEngine);
+    ASSERT_NE(pScene, nullptr);
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = CreateTestSceneWriter(*pEngine, pScene);
+    ASSERT_NE(pWriter, nullptr);
+
+    RadientEntityID First   = InvalidRadientEntityID;
+    RadientEntityID Second  = InvalidRadientEntityID;
+    RadientEntityID Removed = InvalidRadientEntityID;
+    ASSERT_EQ(pWriter->CreateEntity({}, First), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CreateEntity({}, Second), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CreateEntity({}, Removed), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->DestroyEntity(Removed), RADIENT_STATUS_OK);
+
+    RefCntAutoPtr<IRadientView> pView;
+    ASSERT_EQ(pRenderer->CreateView({}, &pView), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->SetSelectedEntities(&First, 1), RADIENT_STATUS_INVALID_ARGUMENT);
+    ASSERT_EQ(pView->SetScene(pScene), RADIENT_STATUS_OK);
+
+    RadientEntityID Entities[] = {Second, First, Second};
+    EXPECT_EQ(pView->SetSelectedEntities(Entities, 3), RADIENT_STATUS_OK);
+    Entities[0] = InvalidRadientEntityID;
+
+    EXPECT_EQ(pView->GetSelectedEntityCount(), 2u);
+    RadientEntityID Selected[] = {InvalidRadientEntityID, InvalidRadientEntityID, InvalidRadientEntityID};
+    Uint32          NumWritten = 0;
+    EXPECT_EQ(pView->GetSelectedEntities(1, Selected, NumWritten), RADIENT_STATUS_OK);
+    EXPECT_EQ(NumWritten, 1u);
+    EXPECT_EQ(Selected[0], First);
+    EXPECT_EQ(Selected[1], InvalidRadientEntityID);
+
+    EXPECT_EQ(pView->GetSelectedEntities(3, Selected, NumWritten), RADIENT_STATUS_OK);
+    EXPECT_EQ(NumWritten, 2u);
+    EXPECT_EQ(Selected[0], First);
+    EXPECT_EQ(Selected[1], Second);
+    EXPECT_EQ(Selected[2], InvalidRadientEntityID);
+
+    EXPECT_EQ(pView->GetSelectedEntities(1, nullptr, NumWritten), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(NumWritten, 0u);
+    NumWritten = 2;
+    EXPECT_EQ(pView->GetSelectedEntities(0, nullptr, NumWritten), RADIENT_STATUS_OK);
+    EXPECT_EQ(NumWritten, 0u);
+
+    const RadientEntityID SameEntities[]    = {First, Second};
+    const RadientEntityID InvalidEntities[] = {First, InvalidRadientEntityID};
+    EXPECT_EQ(pView->SetSelectedEntities(SameEntities, 2), RADIENT_STATUS_NO_CHANGE);
+    EXPECT_EQ(pView->SetSelectedEntities(nullptr, 1), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pView->SetSelectedEntities(InvalidEntities, 2), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pView->SetSelectedEntities(&Removed, 1), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pView->SetScene(pScene), RADIENT_STATUS_NO_CHANGE);
+    EXPECT_EQ(pView->GetSelectedEntityCount(), 2u);
+    Selected[0] = InvalidRadientEntityID;
+    Selected[1] = InvalidRadientEntityID;
+    EXPECT_EQ(pView->GetSelectedEntities(2, Selected, NumWritten), RADIENT_STATUS_OK);
+    EXPECT_EQ(NumWritten, 2u);
+    EXPECT_EQ(Selected[0], First);
+    EXPECT_EQ(Selected[1], Second);
+
+    EXPECT_EQ(pView->SetSelectedEntities(nullptr, 0), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->SetSelectedEntities(nullptr, 0), RADIENT_STATUS_NO_CHANGE);
+    EXPECT_EQ(pView->GetSelectedEntityCount(), 0u);
+    EXPECT_EQ(pView->GetSelectedEntities(2, Selected, NumWritten), RADIENT_STATUS_OK);
+    EXPECT_EQ(NumWritten, 0u);
+    EXPECT_EQ(Selected[0], First);
+    EXPECT_EQ(Selected[1], Second);
+
+    RefCntAutoPtr<IRadientScene> pOtherScene = CreateTestScene(*pEngine);
+    ASSERT_NE(pOtherScene, nullptr);
+    ASSERT_EQ(pView->SetSelectedEntities(&First, 1), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->SetScene(pOtherScene), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetSelectedEntityCount(), 0u);
+}
+
 TEST(RadientRendererTest, RenderHeadlessScene)
 {
     // Builds a minimal material, mesh, scene, renderer, and target to verify

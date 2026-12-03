@@ -33,6 +33,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Diligent
 {
@@ -90,6 +91,16 @@ public:
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE SetGrid(const RadientGridDesc& Grid) override final;
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE SetSelectionOutline(const RadientSelectionOutlineDesc& Outline) override final;
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE SetSelectedEntities(const RadientEntityID* pEntities, Uint32 EntityCount) override final;
+
+    virtual Uint32 DILIGENT_CALL_TYPE GetSelectedEntityCount() const override final;
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetSelectedEntities(Uint32           Capacity,
+                                                                  RadientEntityID* pEntities,
+                                                                  Uint32&          NumEntitiesWritten) const override final;
+
     // Lazily creates the view-owned IBL cubemaps and refreshes their contents
     // when the environment changes.
     RADIENT_STATUS Prepare(PBR_Renderer&   Renderer,
@@ -130,6 +141,8 @@ private:
 
     RefCntWeakPtr<IRadientTextureAsset> m_WeakPreparedEnvironmentMap;
     Bool                                m_PreparedEnvironmentMapRow0IsNegativeY = False;
+
+    std::vector<RadientEntityID> m_SelectedEntities;
 };
 
 } // namespace Diligent

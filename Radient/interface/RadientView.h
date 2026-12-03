@@ -598,6 +598,38 @@ struct RadientGridDesc
 };
 typedef struct RadientGridDesc RadientGridDesc;
 
+/// Screen-space outline for the view's selection.
+struct RadientSelectionOutlineDesc
+{
+    /// Enables the outline for this view.
+    Bool Enabled DEFAULT_INITIALIZER(False);
+
+    /// Width in output pixels. Must be finite and nonnegative. Zero suppresses the outline.
+    Float32 Width DEFAULT_INITIALIZER(4.f);
+
+    /// Display-linear RGBA color for visible surfaces. RGB must be finite and
+    /// nonnegative, and alpha must be in [0, 1].
+    RadientFloat4 VisibleColor DEFAULT_INITIALIZER({1.f, 0.675f, 0.25f, 1.f});
+
+    /// Display-linear RGBA color for occluded surfaces. The same constraints
+    /// as VisibleColor apply. Zero alpha suppresses the occluded outline.
+    RadientFloat4 OccludedColor DEFAULT_INITIALIZER({0.375f, 0.375f, 0.125f, 0.5f});
+
+#if DILIGENT_CPP_INTERFACE
+    constexpr bool operator==(const RadientSelectionOutlineDesc& Rhs) const
+    {
+        return Enabled == Rhs.Enabled && Width == Rhs.Width &&
+            VisibleColor == Rhs.VisibleColor && OccludedColor == Rhs.OccludedColor;
+    }
+
+    constexpr bool operator!=(const RadientSelectionOutlineDesc& Rhs) const
+    {
+        return !(*this == Rhs);
+    }
+#endif
+};
+typedef struct RadientSelectionOutlineDesc RadientSelectionOutlineDesc;
+
 /// View description.
 ///
 /// A view describes one persistent way to render a scene: which scene is
@@ -653,6 +685,9 @@ struct RadientViewDesc
 
     /// Coordinate grid settings.
     RadientGridDesc Grid DEFAULT_INITIALIZER({});
+
+    /// Selection outline settings.
+    RadientSelectionOutlineDesc SelectionOutline DEFAULT_INITIALIZER({});
 };
 typedef struct RadientViewDesc RadientViewDesc;
 
@@ -681,7 +716,7 @@ DILIGENT_BEGIN_INTERFACE(IRadientView, IObject)
 
     /// Sets the scene rendered by the view. The view remains associated with
     /// its creating renderer. See IRadientScene for scene-renderer lifetime
-    /// restrictions.
+    /// restrictions. Changing the scene clears the view's selection.
     VIRTUAL RADIENT_STATUS METHOD(SetScene)(THIS_
                                             IRadientScene* pScene) PURE;
 
@@ -740,6 +775,36 @@ DILIGENT_BEGIN_INTERFACE(IRadientView, IObject)
     /// Replaces the coordinate grid settings for this view.
     VIRTUAL RADIENT_STATUS METHOD(SetGrid)(THIS_
                                            const RadientGridDesc REF Grid) PURE;
+
+    /// Replaces the selection outline settings for this view.
+    /// Color and width constraints apply even while the outline is disabled.
+    VIRTUAL RADIENT_STATUS METHOD(SetSelectionOutline)(THIS_
+                                                        const RadientSelectionOutlineDesc REF Outline) PURE;
+
+    /// Replaces the explicit selection with a copy of the supplied entity IDs.
+    /// Each ID must identify a live entity in this view's scene. A zero count
+    /// clears the selection. Duplicate IDs and input order have no effect.
+    /// Returns RADIENT_STATUS_INVALID_ARGUMENT for a nonzero count without an
+    /// array or scene, or for an ID that does not identify a live entity.
+    /// Invalid input leaves the previous selection in place.
+    VIRTUAL RADIENT_STATUS METHOD(SetSelectedEntities)(THIS_
+                                                        const RadientEntityID* pEntities,
+                                                        Uint32                 EntityCount) PURE;
+
+    /// Returns the number of entity IDs in the explicit selection.
+    VIRTUAL Uint32 METHOD(GetSelectedEntityCount)(THIS) CONST PURE;
+
+    /// Copies up to Capacity selected entity IDs to pEntities in ascending ID
+    /// order. NumEntitiesWritten is the smaller of Capacity and the selected
+    /// entity count. Use GetSelectedEntityCount() to size the output array.
+    /// Zero Capacity succeeds with zero IDs written and allows a null pEntities.
+    /// A null pEntities with nonzero Capacity returns RADIENT_STATUS_INVALID_ARGUMENT
+    /// and sets NumEntitiesWritten to zero. A stored ID may refer to an entity
+    /// destroyed since the selection was set.
+    VIRTUAL RADIENT_STATUS METHOD(GetSelectedEntities)(THIS_
+                                                        Uint32           Capacity,
+                                                        RadientEntityID* pEntities,
+                                                        Uint32 REF       NumEntitiesWritten) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 
