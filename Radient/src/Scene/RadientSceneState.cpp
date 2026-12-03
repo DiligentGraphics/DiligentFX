@@ -566,7 +566,7 @@ RADIENT_STATUS RadientSceneState::CreateEntity(const RadientEntityDesc& Desc, Ra
     }
 
     MarkDirty(E, DIRTY_FLAGS_REQUIRING_PROPAGATION);
-    Touch(CHANGE_FLAG_TRANSFORMS | CHANGE_FLAG_VISIBILITY);
+    Touch(CHANGE_FLAG_TRANSFORMS | CHANGE_FLAG_VISIBILITY | CHANGE_FLAG_HIERARCHY);
     return RADIENT_STATUS_OK;
 }
 
@@ -580,7 +580,7 @@ RADIENT_STATUS RadientSceneState::DestroyEntity(RadientEntityID Entity)
     const CHANGE_FLAGS ChangeFlags = DestroyEntitySubtree(E);
     if (m_DirtyEntities.empty())
         m_DirtyFlags = DIRTY_FLAG_NONE;
-    Touch(ChangeFlags);
+    Touch(ChangeFlags | CHANGE_FLAG_HIERARCHY);
     return RADIENT_STATUS_OK;
 }
 
@@ -699,7 +699,7 @@ RADIENT_STATUS RadientSceneState::SetParent(RadientEntityID Entity, RadientEntit
 
     m_CoreStorages.get<LocalTransformComponent>(E).Transform = LocalTransform;
     MarkDirty(E, DIRTY_FLAGS_REQUIRING_PROPAGATION);
-    Touch(CHANGE_FLAG_TRANSFORMS | CHANGE_FLAG_VISIBILITY);
+    Touch(CHANGE_FLAG_TRANSFORMS | CHANGE_FLAG_VISIBILITY | CHANGE_FLAG_HIERARCHY);
     return RADIENT_STATUS_OK;
 }
 
@@ -1803,6 +1803,9 @@ void RadientSceneState::Touch(CHANGE_FLAGS ChangeFlags)
 
     if ((ChangeFlags & CHANGE_FLAG_CUSTOM_COMPONENTS) != CHANGE_FLAG_NONE)
         ++m_SceneRevisions.CustomComponents;
+
+    if ((ChangeFlags & CHANGE_FLAG_HIERARCHY) != CHANGE_FLAG_NONE)
+        ++m_SceneRevisions.Hierarchy;
 }
 
 } // namespace Diligent

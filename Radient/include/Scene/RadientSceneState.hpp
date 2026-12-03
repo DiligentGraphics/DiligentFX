@@ -259,7 +259,10 @@ private:
         CHANGE_FLAG_CAMERAS = 1u << 4u,
 
         // Custom component data changed.
-        CHANGE_FLAG_CUSTOM_COMPONENTS = 1u << 5u
+        CHANGE_FLAG_CUSTOM_COMPONENTS = 1u << 5u,
+
+        // An entity was created, destroyed, or reparented.
+        CHANGE_FLAG_HIERARCHY = 1u << 6u
     };
     DECLARE_FRIEND_FLAG_ENUM_OPERATORS(CHANGE_FLAGS);
 

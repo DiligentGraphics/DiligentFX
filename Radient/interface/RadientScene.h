@@ -124,6 +124,9 @@ struct RadientSceneRevisions
     /// Custom component data changed.
     RadientRevision CustomComponents DEFAULT_INITIALIZER(0);
 
+    /// Advances once per entity creation, subtree destruction, or reparenting.
+    RadientRevision Hierarchy DEFAULT_INITIALIZER(0);
+
 #if DILIGENT_CPP_INTERFACE
     constexpr bool operator==(const RadientSceneRevisions& Rhs) const
     {
@@ -132,7 +135,8 @@ struct RadientSceneRevisions
             Transforms == Rhs.Transforms &&
             Visibility == Rhs.Visibility &&
             Cameras == Rhs.Cameras &&
-            CustomComponents == Rhs.CustomComponents;
+            CustomComponents == Rhs.CustomComponents &&
+            Hierarchy == Rhs.Hierarchy;
     }
 
     constexpr bool operator!=(const RadientSceneRevisions& Rhs) const

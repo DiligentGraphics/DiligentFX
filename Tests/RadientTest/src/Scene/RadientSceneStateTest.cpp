@@ -85,6 +85,7 @@ void ExpectSceneRevisionDelta(const RadientSceneRevisions& Before,
     EXPECT_EQ(After.Visibility, Before.Visibility + Delta.Visibility);
     EXPECT_EQ(After.Cameras, Before.Cameras + Delta.Cameras);
     EXPECT_EQ(After.CustomComponents, Before.CustomComponents + Delta.CustomComponents);
+    EXPECT_EQ(After.Hierarchy, Before.Hierarchy + Delta.Hierarchy);
 }
 
 std::vector<RadientEntityID> CreateLinearChain(RadientSceneState& State, Uint32 NodeCount)
@@ -3291,10 +3292,12 @@ TEST(RadientSceneStateTest, TracksSceneRevisions)
     EXPECT_EQ(State.SetLocalTransform(Entity, MakeTranslation(1.f, 2.f, 3.f)), RADIENT_STATUS_OK);
     // Local transform changes bump transform revisions only.
     ExpectSceneRevisions(State.GetSceneRevisions(), 0, 0, 2, 1);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 1u);
 
     EXPECT_EQ(State.SetEntityOwnVisibility(Entity, False), RADIENT_STATUS_OK);
     // Own visibility changes bump visibility revisions only.
     ExpectSceneRevisions(State.GetSceneRevisions(), 0, 0, 2, 2);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 1u);
 
     TestMeshComponent Mesh = MakeMeshComponent("mesh://revision-test", 1);
     EXPECT_EQ(State.SetMesh(Entity, Mesh), RADIENT_STATUS_OK);
@@ -3379,22 +3382,34 @@ TEST(RadientSceneStateTest, HierarchyChangesUpdateSceneRevisions)
     // derived data, but subtree destruction only touches component categories
     // that were actually present in the removed subtree.
     RadientSceneState State;
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 0u);
 
     RadientEntityID Parent = InvalidRadientEntityID;
     RadientEntityID Child  = InvalidRadientEntityID;
     ASSERT_EQ(State.CreateEntity({}, Parent), RADIENT_STATUS_OK);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 1u);
     ASSERT_EQ(State.CreateEntity({}, Child), RADIENT_STATUS_OK);
     // Two independent roots each add transform and visibility state.
     ExpectSceneRevisions(State.GetSceneRevisions(), 0, 0, 2, 2);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 2u);
 
     EXPECT_EQ(State.SetParent(Child, Parent, False), RADIENT_STATUS_OK);
     // Reparenting dirties child transform and visibility inheritance.
     ExpectSceneRevisions(State.GetSceneRevisions(), 0, 0, 3, 3);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 3u);
+
+    EXPECT_EQ(State.SetParent(Child, Parent, False), RADIENT_STATUS_NO_CHANGE);
+    EXPECT_EQ(State.SetParent(Parent, Child, False), RADIENT_STATUS_INVALID_OPERATION);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 3u);
 
     EXPECT_EQ(State.DestroyEntity(Parent), RADIENT_STATUS_OK);
     // Destroying the transform-only subtree does not invalidate drawables,
     // lights, cameras, environment, or custom components.
     ExpectSceneRevisions(State.GetSceneRevisions(), 0, 0, 4, 4);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 4u);
+
+    EXPECT_EQ(State.DestroyEntity(Child), RADIENT_STATUS_NOT_FOUND);
+    EXPECT_EQ(State.GetSceneRevisions().Hierarchy, 4u);
 }
 
 TEST(RadientSceneStateTest, DestroyEntityTouchesOnlyRemovedSubtreeComponentRevisions)
@@ -3430,6 +3445,7 @@ TEST(RadientSceneStateTest, DestroyEntityTouchesDrawableRevisionWhenDrawableIsRe
     ExpectedDelta.Drawables  = 1;
     ExpectedDelta.Transforms = 1;
     ExpectedDelta.Visibility = 1;
+    ExpectedDelta.Hierarchy  = 1;
     ExpectSceneRevisionDelta(BeforeDestroy, State.GetSceneRevisions(), ExpectedDelta);
 }
 
@@ -3452,6 +3468,7 @@ TEST(RadientSceneStateTest, DestroyEntityTouchesDrawableRevisionWhenDrawableComp
         ExpectedDelta.Drawables  = 1;
         ExpectedDelta.Transforms = 1;
         ExpectedDelta.Visibility = 1;
+        ExpectedDelta.Hierarchy  = 1;
         ExpectSceneRevisionDelta(BeforeDestroy, State.GetSceneRevisions(), ExpectedDelta);
     };
 
@@ -3496,6 +3513,7 @@ TEST(RadientSceneStateTest, DestroyEntityTouchesLightRevisionWhenLightIsRemoved)
     ExpectedDelta.Lights     = 1;
     ExpectedDelta.Transforms = 1;
     ExpectedDelta.Visibility = 1;
+    ExpectedDelta.Hierarchy  = 1;
     ExpectSceneRevisionDelta(BeforeDestroy, State.GetSceneRevisions(), ExpectedDelta);
 }
 
@@ -3516,6 +3534,7 @@ TEST(RadientSceneStateTest, DestroyEntityTouchesCameraRevisionWhenCameraIsRemove
     ExpectedDelta.Transforms = 1;
     ExpectedDelta.Visibility = 1;
     ExpectedDelta.Cameras    = 1;
+    ExpectedDelta.Hierarchy  = 1;
     ExpectSceneRevisionDelta(BeforeDestroy, State.GetSceneRevisions(), ExpectedDelta);
 }
 
@@ -3538,6 +3557,7 @@ TEST(RadientSceneStateTest, DestroyEntityTouchesCustomRevisionWhenCustomComponen
     ExpectedDelta.Transforms       = 1;
     ExpectedDelta.Visibility       = 1;
     ExpectedDelta.CustomComponents = 1;
+    ExpectedDelta.Hierarchy        = 1;
     ExpectSceneRevisionDelta(BeforeDestroy, State.GetSceneRevisions(), ExpectedDelta);
 }
 
