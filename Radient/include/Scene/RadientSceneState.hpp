@@ -186,8 +186,11 @@ public:
 
     // Visit each live root and its descendants. Return false from the visitor
     // to skip a subtree, for example when it was already visited.
-    template <typename VisitorType>
-    void VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots, VisitorType&& Visitor) const;
+    // The optional missing-root visitor receives the index of each absent root.
+    template <typename VisitorType, typename MissingRootVisitorType = std::nullptr_t>
+    void VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots,
+                             VisitorType&&                    Visitor,
+                             MissingRootVisitorType&&         VisitMissingRoot = nullptr) const;
 
     // Callback receives RenderableMesh by value, but its members reference registry-owned component data.
     template <typename CallbackType>
@@ -538,15 +541,21 @@ inline RadientSceneState::RenderableLight RadientSceneState::MakeRenderableLight
         EffectiveVisible.Visible};
 }
 
-template <typename VisitorType>
-void RadientSceneState::VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots, VisitorType&& Visitor) const
+template <typename VisitorType, typename MissingRootVisitorType>
+void RadientSceneState::VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots,
+                                            VisitorType&&                    Visitor,
+                                            MissingRootVisitorType&&         VisitMissingRoot) const
 {
     absl::InlinedVector<entt::entity, 16> Stack;
-    for (RadientEntityID Root : Roots)
+    for (size_t RootIndex = 0; RootIndex < Roots.size(); ++RootIndex)
     {
-        const entt::entity RootEntity = FindEntity(Root);
+        const entt::entity RootEntity = FindEntity(Roots[RootIndex]);
         if (RootEntity == entt::null)
+        {
+            if constexpr (!std::is_same_v<std::decay_t<MissingRootVisitorType>, std::nullptr_t>)
+                VisitMissingRoot(RootIndex);
             continue;
+        }
 
         Stack.push_back(RootEntity);
         while (!Stack.empty())

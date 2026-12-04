@@ -1352,9 +1352,11 @@ TEST(RadientSceneStateTest, VisitEntitySubtreesSkipsMissingRoots)
     State.VisitEntitySubtrees({}, Visit);
     EXPECT_TRUE(Visited.empty());
 
-    const RadientEntityID Roots[] = {SecondRoot, Deleted, InvalidRadientEntityID, FirstRoot};
-    State.VisitEntitySubtrees(Roots, Visit);
+    const RadientEntityID Roots[] = {Deleted, SecondRoot, InvalidRadientEntityID, FirstRoot, Deleted};
+    std::vector<size_t>   MissingRoots;
+    State.VisitEntitySubtrees(Roots, Visit, [&](size_t RootIndex) { MissingRoots.push_back(RootIndex); });
     EXPECT_EQ(Visited, (std::vector<RadientEntityID>{SecondRoot, SecondChild, FirstRoot, FirstChild}));
+    EXPECT_EQ(MissingRoots, (std::vector<size_t>{0, 2, 4}));
 }
 
 TEST(RadientSceneStateTest, VisitEntitySubtreesPrunesOnlyTheCurrentBranch)
