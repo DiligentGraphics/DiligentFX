@@ -26,6 +26,8 @@
 
 #pragma once
 
+#include "absl/types/span.h"
+
 #include "BasicMath.hpp"
 #include "RadientImportedDocument.hpp"
 #include "RadientMeshImportServices.h"
@@ -64,11 +66,10 @@ RADIENT_STATUS ConvertMaterialDefinition(
 /// \p Definition must describe the schema returned by ConvertMaterialDefinition().
 /// The function does not commit \p Writer.
 RADIENT_STATUS PopulateMaterial(
-    const GLTF::Material&            Material,
-    IRadientTextureAsset* const*     ppTextures,
-    Uint32                           TextureCount,
-    IRadientMaterialDefinitionAsset& Definition,
-    IRadientMaterialWriter&          Writer);
+    const GLTF::Material&                   Material,
+    absl::Span<IRadientTextureAsset* const> Textures,
+    IRadientMaterialDefinitionAsset&        Definition,
+    IRadientMaterialWriter&                 Writer);
 
 struct MeshVertexDataResult
 {

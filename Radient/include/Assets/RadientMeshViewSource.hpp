@@ -26,6 +26,8 @@
 
 #pragma once
 
+#include "absl/types/span.h"
+
 #include "DebugUtilities.hpp"
 #include "RadientAssets.h"
 #include "RadientMeshImportServices.h"
@@ -74,8 +76,7 @@ public:
                           Uint32                           ElementCount);
 
     RadientMeshViewSource(const RadientMeshViewCreateInfo& CI,
-                          const Uint32*                    pGeometryElementCounts,
-                          Uint32                           GeometryCount);
+                          absl::Span<const Uint32>         GeometryElementCounts);
 
     RadientMeshViewSource(RadientMeshViewSource&& Rhs) noexcept;
 

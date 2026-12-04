@@ -155,14 +155,13 @@ RADIENT_STATUS SetParameter(IRadientMaterialDefinitionAsset& Definition,
     return FindStatus == RADIENT_STATUS_OK ? Writer.SetParameter(Handle, Value) : FindStatus;
 }
 
-IRadientTextureAsset* GetTexture(const GLTF::Material&        Material,
-                                 Uint32                       TextureAttribId,
-                                 IRadientTextureAsset* const* ppTextures,
-                                 Uint32                       TextureCount) noexcept
+IRadientTextureAsset* GetTexture(const GLTF::Material&                   Material,
+                                 Uint32                                  TextureAttribId,
+                                 absl::Span<IRadientTextureAsset* const> Textures) noexcept
 {
     const int TextureId = Material.GetTextureId(TextureAttribId);
-    return ppTextures != nullptr && TextureId >= 0 && static_cast<Uint32>(TextureId) < TextureCount ?
-        ppTextures[TextureId] :
+    return TextureId >= 0 && static_cast<size_t>(TextureId) < Textures.size() ?
+        Textures[TextureId] :
         nullptr;
 }
 
@@ -244,15 +243,11 @@ RADIENT_STATUS ConvertMaterialDefinition(
 }
 
 RADIENT_STATUS PopulateMaterial(
-    const GLTF::Material&            Material,
-    IRadientTextureAsset* const*     ppTextures,
-    Uint32                           TextureCount,
-    IRadientMaterialDefinitionAsset& Definition,
-    IRadientMaterialWriter&          Writer)
+    const GLTF::Material&                   Material,
+    absl::Span<IRadientTextureAsset* const> Textures,
+    IRadientMaterialDefinitionAsset&        Definition,
+    IRadientMaterialWriter&                 Writer)
 {
-    if (ppTextures == nullptr && TextureCount != 0)
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-
     RADIENT_SURFACE_SHADING_MODEL ExpectedShadingModel;
     switch (Material.Attribs.Workflow)
     {
@@ -424,7 +419,7 @@ RADIENT_STATUS PopulateMaterial(
             continue;
 
         IRadientTextureAsset* pTexture =
-            GetTexture(Material, Semantic.TextureAttribId, ppTextures, TextureCount);
+            GetTexture(Material, Semantic.TextureAttribId, Textures);
         Status = SetTextureBindingParameters(Material, Semantic, pTexture, Definition, Writer);
         if (RADIENT_FAILED(Status))
             return Status;

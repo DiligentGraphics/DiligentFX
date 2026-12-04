@@ -185,8 +185,7 @@ MeshSources MakeCustomLayoutMeshSources()
     // layout instead of overwriting it with the default Radient layout.
     const std::array<GLTF::VertexAttributeDesc, 1> PaddedPosition{
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_FLOAT32, 3, Uint32{16}}};
-    EXPECT_EQ(Sources.pVertexSource->SetVertexAttributes(PaddedPosition.data(), static_cast<Uint32>(PaddedPosition.size())),
-              RADIENT_STATUS_OK);
+    EXPECT_EQ(Sources.pVertexSource->SetVertexAttributes(PaddedPosition), RADIENT_STATUS_OK);
 
     return Sources;
 }
@@ -412,7 +411,7 @@ TEST(RadientMeshAssetManagerTest, ReflectsSparseVertexBufferSlotsWithoutGPUResou
     // no GPU pool is available: the sole active slot is reflected as buffer 0.
     MeshSources                     Sources = MakeMeshSources();
     const GLTF::VertexAttributeDesc Position{GLTF::PositionAttributeName, 3, VT_FLOAT32, 3};
-    ASSERT_EQ(Sources.pVertexSource->SetVertexAttributes(&Position, 1), RADIENT_STATUS_OK);
+    ASSERT_EQ(Sources.pVertexSource->SetVertexAttributes({&Position, 1}), RADIENT_STATUS_OK);
     RadientMeshPrimitiveCreateInfo   Primitive;
     const RadientMeshViewCreateInfo  View = MakeMeshView(Primitive);
     RefCntAutoPtr<IRadientMeshAsset> pMesh;
@@ -1328,7 +1327,7 @@ TEST(RadientMeshAssetManagerTest, MeshViewCopiesCreateInfoBeforeAsyncTaskRuns)
         MeshSources                     Sources  = MakeMeshSources();
         const std::string               Semantic = "POSITION";
         const GLTF::VertexAttributeDesc Attribute{Semantic.c_str(), 0, VT_FLOAT32, 3};
-        ASSERT_EQ(Sources.pVertexSource->SetVertexAttributes(&Attribute, 1), RADIENT_STATUS_OK);
+        ASSERT_EQ(Sources.pVertexSource->SetVertexAttributes({&Attribute, 1}), RADIENT_STATUS_OK);
         EXPECT_EQ(CreateMeshGeometryData(*pMeshManager, *pThreadPool, std::move(Sources), Geometry),
                   RADIENT_STATUS_PENDING);
     }

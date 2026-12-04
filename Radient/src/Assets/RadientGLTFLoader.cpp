@@ -1031,11 +1031,10 @@ RadientImport::TextureAssetList LoadTextures(IRadientAssetManager&              
     return Textures;
 }
 
-RADIENT_STATUS CreateImportedMaterial(IRadientAssetManager&        AssetManager,
-                                      const GLTF::Material&        Material,
-                                      IRadientTextureAsset* const* ppTextures,
-                                      Uint32                       TextureCount,
-                                      IRadientMaterialAsset**      ppMaterial)
+RADIENT_STATUS CreateImportedMaterial(IRadientAssetManager&                   AssetManager,
+                                      const GLTF::Material&                   Material,
+                                      absl::Span<IRadientTextureAsset* const> Textures,
+                                      IRadientMaterialAsset**                 ppMaterial)
 {
     if (ppMaterial == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
@@ -1065,7 +1064,7 @@ RADIENT_STATUS CreateImportedMaterial(IRadientAssetManager&        AssetManager,
         return Status;
 
     Status = RadientGLTFConverter::PopulateMaterial(
-        Material, ppTextures, TextureCount, *pDefinition, *pWriter);
+        Material, Textures, *pDefinition, *pWriter);
     if (Status != RADIENT_STATUS_OK)
         return Status;
 
@@ -1099,8 +1098,7 @@ RadientImport::MaterialAssetList LoadMaterials(IRadientAssetManager&            
         const RADIENT_STATUS Status =
             CreateImportedMaterial(AssetManager,
                                    Material,
-                                   RawTextures.empty() ? nullptr : RawTextures.data(),
-                                   static_cast<Uint32>(RawTextures.size()),
+                                   RawTextures,
                                    Materials[MaterialIndex].GetAddressOfEmpty());
         if (RADIENT_FAILED(Status) || Materials[MaterialIndex] == nullptr)
         {

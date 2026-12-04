@@ -272,23 +272,22 @@ std::string RadientMeshVertexSource::MakeCacheKey() const
     return std::string{"mesh-vertex:"} + Hasher.Digest().ToString();
 }
 
-RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(const GLTF::VertexAttributeDesc* pDstAttributes,
-                                                            Uint32                           NumDstAttributes)
+RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(absl::Span<const GLTF::VertexAttributeDesc> DestinationAttributes)
 {
     if (RADIENT_FAILED(m_Status))
         return m_Status;
 
-    if (pDstAttributes == nullptr || NumDstAttributes == 0)
+    if (DestinationAttributes.empty())
     {
         LOG_ERROR_MESSAGE("Destination vertex attributes must not be empty.");
         m_Status = RADIENT_STATUS_INVALID_ARGUMENT;
         return m_Status;
     }
 
-    std::vector<GLTF::VertexAttributeDesc> DstAttributes{pDstAttributes, pDstAttributes + NumDstAttributes};
+    std::vector<GLTF::VertexAttributeDesc> DstAttributes{DestinationAttributes.begin(), DestinationAttributes.end()};
 
     Uint32 MaxBufferId = 0;
-    for (Uint32 AttribIndex = 0; AttribIndex < NumDstAttributes; ++AttribIndex)
+    for (size_t AttribIndex = 0; AttribIndex < DstAttributes.size(); ++AttribIndex)
     {
         const GLTF::VertexAttributeDesc& DstAttrib = DstAttributes[AttribIndex];
         if (DstAttrib.Name == nullptr || DstAttrib.Name[0] == '\0' ||
@@ -306,7 +305,7 @@ RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(const GLTF::VertexAt
             return m_Status;
         }
 
-        for (Uint32 PrevAttribIndex = 0; PrevAttribIndex < AttribIndex; ++PrevAttribIndex)
+        for (size_t PrevAttribIndex = 0; PrevAttribIndex < AttribIndex; ++PrevAttribIndex)
         {
             if (std::strcmp(DstAttrib.Name, DstAttributes[PrevAttribIndex].Name) == 0)
             {

@@ -272,7 +272,7 @@ RefCntAutoPtr<IRadientMaterialAsset> CreateStandardMaterialAsset(
     if (Status != RADIENT_STATUS_OK)
         return {};
 
-    Status = RadientGLTFConverter::PopulateMaterial(Material, nullptr, 0, *pDefinition, *pWriter);
+    Status = RadientGLTFConverter::PopulateMaterial(Material, {}, *pDefinition, *pWriter);
     EXPECT_EQ(Status, RADIENT_STATUS_OK);
     if (Status != RADIENT_STATUS_OK)
         return {};

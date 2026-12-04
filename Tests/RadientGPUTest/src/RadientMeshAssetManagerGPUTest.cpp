@@ -323,7 +323,7 @@ TEST(RadientMeshAssetManagerGPUTest, RejectsOversizedVertexStreamsBeforeAllocati
         if (OversizedBuffer < Attributes.size())
             Attributes[OversizedBuffer].RelativeOffset = GPU_UPLOAD_MAX_BUFFER_SIZE;
         std::unique_ptr<RadientMeshVertexSource> pSource{new RadientMeshVertexSource{VertexData}};
-        EXPECT_EQ(pSource->SetVertexAttributes(Attributes.data(), static_cast<Uint32>(Attributes.size())), RADIENT_STATUS_OK);
+        EXPECT_EQ(pSource->SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
         return pSource;
     };
 

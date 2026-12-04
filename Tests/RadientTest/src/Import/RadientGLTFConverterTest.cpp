@@ -235,8 +235,7 @@ GLTF::Material MakeExtendedGLTFMaterial(bool AddTextures)
 
 RefCntAutoPtr<IRadientMaterialAsset> ConvertMaterial(
     const GLTF::Material&                        Material,
-    IRadientTextureAsset* const*                 ppTextures,
-    Uint32                                       TextureCount,
+    absl::Span<IRadientTextureAsset* const>      Textures,
     RadientStandardMaterialDefinitionCreateInfo& DefinitionCI)
 {
     RADIENT_STATUS Status = RadientGLTFConverter::ConvertMaterialDefinition(Material, DefinitionCI);
@@ -264,7 +263,7 @@ RefCntAutoPtr<IRadientMaterialAsset> ConvertMaterial(
         return {};
 
     Status = RadientGLTFConverter::PopulateMaterial(
-        Material, ppTextures, TextureCount, *pDefinition, *pWriter);
+        Material, Textures, *pDefinition, *pWriter);
     EXPECT_EQ(Status, RADIENT_STATUS_OK);
     if (Status != RADIENT_STATUS_OK)
         return {};
@@ -874,8 +873,7 @@ void ExpectCreateMeshVertexDataPacksAttribute(const AttributeData& Attribute, Va
 
     RadientMeshVertexSource&                     Source        = static_cast<ConvertedVertexData*>(Result.pVertexData.RawPtr())->Source;
     const std::vector<GLTF::VertexAttributeDesc> DstAttributes = MakeDestinationLayout(Attribute.Name.c_str());
-    ASSERT_EQ(Source.SetVertexAttributes(DstAttributes.data(), static_cast<Uint32>(DstAttributes.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(DstAttributes), RADIENT_STATUS_OK);
 
     const Uint32             BufferIndex = Attribute.Name == GLTF::PositionAttributeName ? 0u : 1u;
     const std::vector<Uint8> Buffer      = PackAttributeBuffer(Source, BufferIndex);
@@ -939,7 +937,7 @@ TEST(RadientGLTFConverterTest, ConvertsExtendedMaterialDefinitionAndValues)
 
     RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
     RefCntAutoPtr<IRadientMaterialAsset>        pMaterial =
-        ConvertMaterial(Material, Textures, 1, DefinitionCI);
+        ConvertMaterial(Material, Textures, DefinitionCI);
     ASSERT_NE(pMaterial, nullptr);
 
     EXPECT_EQ(DefinitionCI.ShadingModel, RADIENT_SURFACE_SHADING_MODEL_METALLIC_ROUGHNESS);
@@ -986,7 +984,7 @@ TEST(RadientGLTFConverterTest, DeclaresShaderRequiredTextureParameters)
 
     RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
     RefCntAutoPtr<IRadientMaterialAsset>        pMaterial =
-        ConvertMaterial(Material, nullptr, 0, DefinitionCI);
+        ConvertMaterial(Material, {}, DefinitionCI);
     ASSERT_NE(pMaterial, nullptr);
 
     for (size_t TextureIndex = 0; TextureIndex < StandardMaterialTextureTestInfos.size(); ++TextureIndex)
@@ -1014,7 +1012,7 @@ TEST(RadientGLTFConverterTest, DeclaresShaderRequiredExtensionTextureParameters)
 
     RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
     RefCntAutoPtr<IRadientMaterialAsset>        pMaterial =
-        ConvertMaterial(Material, nullptr, 0, DefinitionCI);
+        ConvertMaterial(Material, {}, DefinitionCI);
     ASSERT_NE(pMaterial, nullptr);
 
     for (const StandardMaterialTextureTestInfo& TextureInfo : StandardMaterialTextureTestInfos)
@@ -1044,7 +1042,7 @@ TEST(RadientGLTFConverterTest, ConvertsTextureBindingParametersForAllSupportedSe
 
     RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
     RefCntAutoPtr<IRadientMaterialAsset>        pMaterial =
-        ConvertMaterial(Material, nullptr, 0, DefinitionCI);
+        ConvertMaterial(Material, {}, DefinitionCI);
     ASSERT_NE(pMaterial, nullptr);
 
     for (const StandardMaterialTextureTestInfo& TextureInfo : StandardMaterialTextureTestInfos)
@@ -1088,7 +1086,7 @@ TEST(RadientGLTFConverterTest, ConvertsUnlitMaterialDefinitionAndValues)
 
     RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
     RefCntAutoPtr<IRadientMaterialAsset>        pMaterial =
-        ConvertMaterial(Material, Textures, 1, DefinitionCI);
+        ConvertMaterial(Material, Textures, DefinitionCI);
     ASSERT_NE(pMaterial, nullptr);
 
     EXPECT_EQ(DefinitionCI.ShadingModel, RADIENT_SURFACE_SHADING_MODEL_UNLIT);
@@ -1146,7 +1144,7 @@ TEST(RadientGLTFConverterTest, ConvertsSpecularGlossinessMaterialDefinitionAndVa
 
     RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
     RefCntAutoPtr<IRadientMaterialAsset>        pMaterial =
-        ConvertMaterial(Material, Textures, static_cast<Uint32>(std::size(Textures)), DefinitionCI);
+        ConvertMaterial(Material, Textures, DefinitionCI);
     ASSERT_NE(pMaterial, nullptr);
 
     EXPECT_EQ(DefinitionCI.ShadingModel, RADIENT_SURFACE_SHADING_MODEL_SPECULAR_GLOSSINESS);
@@ -2329,7 +2327,7 @@ TEST(RadientGLTFConverterTest, ImportsStandardMaterialAnimationPointerProperties
     for (const GLTF::Material& Material : Model.Materials)
     {
         RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
-        Scene.Materials.push_back(ConvertMaterial(Material, Textures, 1, DefinitionCI));
+        Scene.Materials.push_back(ConvertMaterial(Material, Textures, DefinitionCI));
         ASSERT_NE(Scene.Materials.back(), nullptr);
     }
 
@@ -2429,7 +2427,7 @@ TEST(RadientGLTFConverterTest, TextureTransformPointersAnimateIndependentCompone
         Model.Materials.push_back(GLTF::LoadMaterial(*pDocument, 0));
         RadientImport::ImportedDocument             Scene;
         RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
-        Scene.Materials.push_back(ConvertMaterial(Model.Materials[0], nullptr, 0, DefinitionCI));
+        Scene.Materials.push_back(ConvertMaterial(Model.Materials[0], {}, DefinitionCI));
         ASSERT_NE(Scene.Materials[0], nullptr);
         IRadientMaterialAsset& Material = *Scene.Materials[0];
         Model.Animations.resize(1);
@@ -2520,7 +2518,7 @@ TEST(RadientGLTFConverterTest, MaterialPointerPreservesNormalizedCubicValuesAndT
                                     &Model.Materials[0], "/pbrMetallicRoughness/roughnessFactor", 0);
     RadientImport::ImportedDocument             Scene;
     RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
-    Scene.Materials.push_back(ConvertMaterial(Model.Materials[0], nullptr, 0, DefinitionCI));
+    Scene.Materials.push_back(ConvertMaterial(Model.Materials[0], {}, DefinitionCI));
     ASSERT_NE(Scene.Materials[0], nullptr);
     ASSERT_EQ(RadientGLTFConverter::ExtractSceneGraph(Model, Scene, pAssetManager), RADIENT_STATUS_OK);
     ASSERT_EQ(Scene.Animations.size(), 1u);
@@ -2562,7 +2560,7 @@ TEST(RadientGLTFConverterTest, SharedEmissivePointerSamplerSeparatesAndReusesFix
     for (const GLTF::Material& Material : Model.Materials)
     {
         RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
-        Scene.Materials.push_back(ConvertMaterial(Material, nullptr, 0, DefinitionCI));
+        Scene.Materials.push_back(ConvertMaterial(Material, {}, DefinitionCI));
         ASSERT_NE(Scene.Materials.back(), nullptr);
     }
 
@@ -2662,7 +2660,7 @@ TEST(RadientGLTFConverterTest, IORAnimationPreservesAuthoredCompatibilityMode)
         Model.Materials.push_back(GLTF::LoadMaterial(*pDocument, 0));
         RadientImport::ImportedDocument             Scene;
         RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
-        Scene.Materials.push_back(ConvertMaterial(Model.Materials[0], nullptr, 0, DefinitionCI));
+        Scene.Materials.push_back(ConvertMaterial(Model.Materials[0], {}, DefinitionCI));
         ASSERT_NE(Scene.Materials[0], nullptr);
         IRadientMaterialAsset& Material = *Scene.Materials[0];
         EXPECT_FLOAT_EQ(GetMaterialParameter<Float32>(Material, RadientStandardMaterialIORName), Case.InitialIOR);
@@ -2785,8 +2783,8 @@ TEST(RadientGLTFConverterTest, InvalidMaterialPointersRetainValidMaterialAndNode
         RadientImport::ImportedDocument             Scene;
         RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
         Scene.Materials.push_back(Case.MissingMaterial ? RefCntAutoPtr<IRadientMaterialAsset>{} :
-                                                         ConvertMaterial(Model.Materials[0], nullptr, 0, DefinitionCI));
-        Scene.Materials.push_back(ConvertMaterial(Model.Materials[1], nullptr, 0, DefinitionCI));
+                                                         ConvertMaterial(Model.Materials[0], {}, DefinitionCI));
+        Scene.Materials.push_back(ConvertMaterial(Model.Materials[1], {}, DefinitionCI));
         ASSERT_EQ(RadientGLTFConverter::ExtractSceneGraph(Model, Scene, pAssetManager, pDocument.get()), RADIENT_STATUS_OK);
         ASSERT_EQ(Scene.Animations.size(), 1u);
         const RadientAnimationClipDesc& Clip = Scene.Animations[0].pClip->GetDesc();

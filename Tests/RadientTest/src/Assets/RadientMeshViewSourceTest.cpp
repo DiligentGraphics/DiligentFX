@@ -251,8 +251,7 @@ TEST(RadientMeshViewSourceTest, GeometryIndicesSelectValidationRanges)
 
     RadientMeshViewSource View{
         MakeViewCI(Primitives.data(), static_cast<Uint32>(Primitives.size()), GeometryIndices.data()),
-        GeometryElementCounts.data(),
-        static_cast<Uint32>(GeometryElementCounts.size())};
+        GeometryElementCounts};
 
     ASSERT_EQ(View.GetStatus(), RADIENT_STATUS_OK);
     EXPECT_EQ(View.GetGeometryIndex(0), 0u);
@@ -264,16 +263,14 @@ TEST(RadientMeshViewSourceTest, GeometryIndicesSelectValidationRanges)
     std::array<Uint32, 2> WrongGeometryForRange{0, 0};
     RadientMeshViewSource InvalidRangeView{
         MakeViewCI(Primitives.data(), static_cast<Uint32>(Primitives.size()), WrongGeometryForRange.data()),
-        GeometryElementCounts.data(),
-        static_cast<Uint32>(GeometryElementCounts.size())};
+        GeometryElementCounts};
     EXPECT_EQ(InvalidRangeView.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
 
     // Geometry indices must reference one of the source geometries.
     std::array<Uint32, 2> OutOfRangeGeometry{0, 2};
     RadientMeshViewSource InvalidGeometryView{
         MakeViewCI(Primitives.data(), static_cast<Uint32>(Primitives.size()), OutOfRangeGeometry.data()),
-        GeometryElementCounts.data(),
-        static_cast<Uint32>(GeometryElementCounts.size())};
+        GeometryElementCounts};
     EXPECT_EQ(InvalidGeometryView.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
 }
 
@@ -291,12 +288,10 @@ TEST(RadientMeshViewSourceTest, CacheKeyIncludesGeometrySourcesAndIndices)
 
     RadientMeshViewSource View0{
         MakeViewCI(&Primitive, 1, Geometry0.data()),
-        GeometryElementCounts.data(),
-        static_cast<Uint32>(GeometryElementCounts.size())};
+        GeometryElementCounts};
     RadientMeshViewSource View1{
         MakeViewCI(&Primitive, 1, Geometry1.data()),
-        GeometryElementCounts.data(),
-        static_cast<Uint32>(GeometryElementCounts.size())};
+        GeometryElementCounts};
 
     const std::string CacheKey = View0.MakeCacheKey(GeometryKeys);
     ASSERT_FALSE(CacheKey.empty());

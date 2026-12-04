@@ -73,11 +73,9 @@ void HashMaterial(XXH128State& Hasher, IRadientMaterialAsset* pMaterial)
 }
 
 bool ValidateMeshViewCreateInfo(const RadientMeshViewCreateInfo& CI,
-                                const Uint32*                    pGeometryElementCounts,
-                                Uint32                           GeometryCount)
+                                absl::Span<const Uint32>         GeometryElementCounts)
 {
-    if (GeometryCount == 0 ||
-        pGeometryElementCounts == nullptr ||
+    if (GeometryElementCounts.empty() ||
         CI.PrimitiveCount == 0 ||
         CI.pPrimitives == nullptr)
     {
@@ -87,10 +85,10 @@ bool ValidateMeshViewCreateInfo(const RadientMeshViewCreateInfo& CI,
     for (Uint32 PrimitiveIndex = 0; PrimitiveIndex < CI.PrimitiveCount; ++PrimitiveIndex)
     {
         const Uint32 GeometryIndex = CI.pGeometryIndices != nullptr ? CI.pGeometryIndices[PrimitiveIndex] : 0;
-        if (GeometryIndex >= GeometryCount)
+        if (GeometryIndex >= GeometryElementCounts.size())
             return false;
 
-        const Uint32                          ElementCount = pGeometryElementCounts[GeometryIndex];
+        const Uint32                          ElementCount = GeometryElementCounts[GeometryIndex];
         const RadientMeshPrimitiveCreateInfo& PrimitiveCI  = CI.pPrimitives[PrimitiveIndex];
         if (ElementCount == 0 ||
             PrimitiveCI.ElementCount == 0 ||
@@ -149,15 +147,14 @@ RadientMeshViewGeometryRemap BuildMeshViewGeometryRemap(const Uint32* pGeometryI
 
 RadientMeshViewSource::RadientMeshViewSource(const RadientMeshViewCreateInfo& CI,
                                              Uint32                           ElementCount) :
-    RadientMeshViewSource{CI, &ElementCount, 1}
+    RadientMeshViewSource{CI, {&ElementCount, 1}}
 {
 }
 
 RadientMeshViewSource::RadientMeshViewSource(const RadientMeshViewCreateInfo& CI,
-                                             const Uint32*                    pGeometryElementCounts,
-                                             Uint32                           GeometryCount)
+                                             absl::Span<const Uint32>         GeometryElementCounts)
 {
-    if (!ValidateMeshViewCreateInfo(CI, pGeometryElementCounts, GeometryCount))
+    if (!ValidateMeshViewCreateInfo(CI, GeometryElementCounts))
     {
         m_Status = RADIENT_STATUS_INVALID_ARGUMENT;
         return;

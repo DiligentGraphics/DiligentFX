@@ -26,6 +26,8 @@
 
 #pragma once
 
+#include "absl/types/span.h"
+
 #include "Core/RadientDataBlobReadAccess.hpp"
 #include "DebugUtilities.hpp"
 #include "GLTFLoader.hpp"
@@ -67,7 +69,7 @@ public:
         return m_Status;
     }
 
-    RADIENT_STATUS SetVertexAttributes(const GLTF::VertexAttributeDesc* pDstAttributes, Uint32 NumDstAttributes);
+    RADIENT_STATUS SetVertexAttributes(absl::Span<const GLTF::VertexAttributeDesc> DestinationAttributes);
 
     bool HasVertexAttributes() const
     {

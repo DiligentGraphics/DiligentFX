@@ -1388,8 +1388,7 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMeshVertexData(IThreadPool&       
             if (!Source.HasVertexAttributes())
             {
                 const RADIENT_STATUS Status =
-                    Source.SetVertexAttributes(RadientDefaultVertexAttributes.data(),
-                                               static_cast<Uint32>(RadientDefaultVertexAttributes.size()));
+                    Source.SetVertexAttributes(RadientDefaultVertexAttributes);
                 if (RADIENT_FAILED(Status))
                     return Status;
             }
@@ -1623,8 +1622,7 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMeshView(IThreadPool&             
 
                 RadientMeshViewSource MeshView{
                     CanonicalStableViewCI.GetCreateInfo(),
-                    GeometryElementCounts.data(),
-                    static_cast<Uint32>(GeometryElementCounts.size()),
+                    GeometryElementCounts,
                 };
                 if (RADIENT_FAILED(MeshView.GetStatus()))
                     return FailMesh(MeshView.GetStatus());

@@ -193,9 +193,7 @@ PackedDefaultAttribute PackDefaultAttribute(GLTF::VertexAttributeDesc DstAttrib)
     if (Result.Source->GetStatus() != RADIENT_STATUS_OK)
         return Result;
 
-    EXPECT_EQ(Result.Source->SetVertexAttributes(RadientDefaultVertexAttributes.data(),
-                                                 static_cast<Uint32>(RadientDefaultVertexAttributes.size())),
-              RADIENT_STATUS_OK);
+    EXPECT_EQ(Result.Source->SetVertexAttributes(RadientDefaultVertexAttributes), RADIENT_STATUS_OK);
     Result.BufferIndex = DstAttrib.BufferId;
 
     if (Result.BufferIndex >= Result.Source->GetVertexBufferCount())
@@ -281,47 +279,41 @@ TEST(RadientMeshVertexSourceTest, RejectsInvalidVertexLayout)
 TEST(RadientMeshVertexSourceTest, RejectsInvalidVertexAttributes)
 {
     auto ExpectInvalidAttributes =
-        [](const GLTF::VertexAttributeDesc* pDstAttributes, Uint32 NumDstAttributes, const char* ExpectedError) //
+        [](absl::Span<const GLTF::VertexAttributeDesc> Attributes, const char* ExpectedError) //
     {
         RadientMeshVertexSource Source{MakeVertexMeshData(DefaultPositions).GetVertexData()};
         ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
         Testing::TestingEnvironment::ErrorScope ExpectedErrors{ExpectedError};
-        EXPECT_EQ(Source.SetVertexAttributes(pDstAttributes, NumDstAttributes), RADIENT_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_INVALID_ARGUMENT);
         EXPECT_EQ(Source.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
     };
 
-    ExpectInvalidAttributes(nullptr, 1, "Destination vertex attributes must not be empty");
-    ExpectInvalidAttributes(RadientDefaultVertexAttributes.data(), 0, "Destination vertex attributes must not be empty");
+    ExpectInvalidAttributes({}, "Destination vertex attributes must not be empty");
 
     const std::array<GLTF::VertexAttributeDesc, 1> MissingPosition{
         GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 0, VT_FLOAT32, 4}};
-    ExpectInvalidAttributes(MissingPosition.data(), static_cast<Uint32>(MissingPosition.size()),
-                            "Destination vertex layout must include source-backed POSITION attribute");
+    ExpectInvalidAttributes(MissingPosition, "Destination vertex layout must include source-backed POSITION attribute");
 
     const std::array<GLTF::VertexAttributeDesc, 1> UnsupportedDstType{
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_UINT8, 3}};
-    ExpectInvalidAttributes(UnsupportedDstType.data(), static_cast<Uint32>(UnsupportedDstType.size()),
-                            "Invalid destination vertex attribute at index 0");
+    ExpectInvalidAttributes(UnsupportedDstType, "Invalid destination vertex attribute at index 0");
 
     const GLTF::VertexAttributeDesc EmptySemantic{"", 0, VT_FLOAT32, 3};
-    ExpectInvalidAttributes(&EmptySemantic, 1, "Invalid destination vertex attribute at index 0");
+    ExpectInvalidAttributes({&EmptySemantic, 1}, "Invalid destination vertex attribute at index 0");
 
     const std::array<GLTF::VertexAttributeDesc, 1> TooManyComponents{
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_FLOAT32, 5}};
-    ExpectInvalidAttributes(TooManyComponents.data(), static_cast<Uint32>(TooManyComponents.size()),
-                            "Invalid destination vertex attribute at index 0");
+    ExpectInvalidAttributes(TooManyComponents, "Invalid destination vertex attribute at index 0");
 
     const std::array<GLTF::VertexAttributeDesc, 2> DuplicateDestinationAttributes{
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_FLOAT32, 3, Uint32{0}},
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 1, VT_FLOAT32, 3, Uint32{0}}};
-    ExpectInvalidAttributes(DuplicateDestinationAttributes.data(), static_cast<Uint32>(DuplicateDestinationAttributes.size()),
-                            "Duplicate destination vertex attribute 'POSITION'");
+    ExpectInvalidAttributes(DuplicateDestinationAttributes, "Duplicate destination vertex attribute 'POSITION'");
 
     const std::array<GLTF::VertexAttributeDesc, 2> OverlappingSameBuffer{
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_FLOAT32, 3, Uint32{0}},
         GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 0, VT_FLOAT32, 4, Uint32{0}}};
-    ExpectInvalidAttributes(OverlappingSameBuffer.data(), static_cast<Uint32>(OverlappingSameBuffer.size()),
-                            "overlap in vertex buffer");
+    ExpectInvalidAttributes(OverlappingSameBuffer, "overlap in vertex buffer");
 }
 
 TEST(RadientMeshVertexSourceTest, RejectsStoredStrideMatchingAutomaticSentinel)
@@ -333,7 +325,7 @@ TEST(RadientMeshVertexSourceTest, RejectsStoredStrideMatchingAutomaticSentinel)
     const GLTF::VertexAttributeDesc Position{
         "POSITION", 0, VT_FLOAT32, 3, RADIENT_VERTEX_AUTO_STRIDE - Uint32{12}};
     Testing::TestingEnvironment::ErrorScope ExpectedErrors{"Invalid vertex buffer"};
-    EXPECT_EQ(Source.SetVertexAttributes(&Position, 1), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Source.SetVertexAttributes({&Position, 1}), RADIENT_STATUS_INVALID_ARGUMENT);
 }
 
 TEST(RadientMeshVertexSourceTest, PacksStridedSourceAttributes)
@@ -368,7 +360,7 @@ TEST(RadientMeshVertexSourceTest, PacksStridedSourceAttributes)
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_FLOAT32, 3},
         GLTF::VertexAttributeDesc{GLTF::Texcoord0AttributeName, 0, VT_FLOAT32, 2},
         GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 1, VT_FLOAT32, 4}};
-    ASSERT_EQ(Source.SetVertexAttributes(Attributes.data(), static_cast<Uint32>(Attributes.size())), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
 
     ASSERT_EQ(Source.GetVertexBufferCount(), 2u);
     EXPECT_EQ(Source.GetActiveVertexBufferMask(), 1u | 2u);
@@ -459,8 +451,7 @@ TEST(RadientMeshVertexSourceTest, RetainsReferencedAttributeStorageAndCopiesMeta
     const std::array<GLTF::VertexAttributeDesc, 2> Attributes{
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_FLOAT32, 3},
         GLTF::VertexAttributeDesc{GLTF::Texcoord0AttributeName, 0, VT_FLOAT32, 2}};
-    ASSERT_EQ(Source->SetVertexAttributes(Attributes.data(), static_cast<Uint32>(Attributes.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(Source->SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
 
     std::vector<Uint8> Buffer0(Source->GetVertexBufferDataSize(0));
     ASSERT_EQ(Source->PackVertexData(0,
@@ -481,9 +472,7 @@ TEST(RadientMeshVertexSourceTest, RejectsInvalidPackDestination)
               RADIENT_STATUS_INVALID_ARGUMENT);
 
     RadientMeshVertexSource Source{MakeVertexMeshData(DefaultPositions).GetVertexData()};
-    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes.data(),
-                                         static_cast<Uint32>(RadientDefaultVertexAttributes.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes), RADIENT_STATUS_OK);
 
     std::vector<Uint8> Buffer0(Source.GetVertexBufferDataSize(0));
     EXPECT_EQ(Source.PackVertexData(0, RadientMeshVertexSource::PackDestination{nullptr, Source.GetVertexBufferDataSize(0)}),
@@ -558,7 +547,7 @@ TEST(RadientMeshVertexSourceTest, PacksFloat32Joints)
     // Merge the separate source attributes into one renderer-selected buffer.
     const std::array<GLTF::VertexAttributeDesc, 2> Destination{{{"POSITION", 0, VT_FLOAT32, 3, Uint32{0}},
                                                                 {"JOINTS_0", 0, VT_FLOAT32, 4, Uint32{16}}}};
-    ASSERT_EQ(Source.SetVertexAttributes(Destination.data(), static_cast<Uint32>(Destination.size())), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(Destination), RADIENT_STATUS_OK);
     ASSERT_EQ(Source.GetVertexStride(0), 32u);
     std::vector<Uint8> Packed(Source.GetVertexBufferDataSize(0));
     ASSERT_EQ(Source.PackVertexData(0, {Packed.data(), static_cast<Uint32>(Packed.size())}), RADIENT_STATUS_OK);
@@ -605,9 +594,7 @@ TEST(RadientMeshVertexSourceTest, StagesOnlyPresentAttributeBuffers)
 
     RadientMeshVertexSource Source{MeshData.GetVertexData()};
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
-    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes.data(),
-                                         static_cast<Uint32>(RadientDefaultVertexAttributes.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes), RADIENT_STATUS_OK);
 
     EXPECT_NE(Source.GetVertexAttribFlags() & PBR_Renderer::PSO_FLAG_USE_VERTEX_COLORS,
               PBR_Renderer::PSO_FLAG_NONE);
@@ -650,9 +637,7 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksSeparateStreamsAndCombin
 
     RadientMeshVertexSource Source{MeshData.GetVertexData()};
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
-    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes.data(),
-                                         static_cast<Uint32>(RadientDefaultVertexAttributes.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes), RADIENT_STATUS_OK);
     ASSERT_EQ(Source.GetVertexBufferCount(), 7u);
     EXPECT_EQ(Source.GetActiveVertexBufferMask(), 0x7Fu);
 
@@ -713,7 +698,7 @@ TEST(RadientMeshVertexSourceTest, PacksCustomVertexAttributeLayout)
 
     RadientMeshVertexSource Source{MeshData.GetVertexData()};
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
-    ASSERT_EQ(Source.SetVertexAttributes(Attributes.data(), static_cast<Uint32>(Attributes.size())), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
 
     ASSERT_EQ(Source.GetVertexBufferCount(), 4u);
     EXPECT_EQ(Source.GetActiveVertexBufferMask(), 1u | 8u);
@@ -753,12 +738,9 @@ TEST(RadientMeshVertexSourceTest, CacheKeyIncludesDestinationVertexLayout)
 
     EXPECT_TRUE(TightSource.MakeCacheKey().empty());
 
-    ASSERT_EQ(TightSource.SetVertexAttributes(TightPosition.data(), static_cast<Uint32>(TightPosition.size())),
-              RADIENT_STATUS_OK);
-    ASSERT_EQ(SameTightSource.SetVertexAttributes(TightPosition.data(), static_cast<Uint32>(TightPosition.size())),
-              RADIENT_STATUS_OK);
-    ASSERT_EQ(PaddedSource.SetVertexAttributes(PaddedPosition.data(), static_cast<Uint32>(PaddedPosition.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(TightSource.SetVertexAttributes(TightPosition), RADIENT_STATUS_OK);
+    ASSERT_EQ(SameTightSource.SetVertexAttributes(TightPosition), RADIENT_STATUS_OK);
+    ASSERT_EQ(PaddedSource.SetVertexAttributes(PaddedPosition), RADIENT_STATUS_OK);
 
     EXPECT_EQ(TightSource.MakeCacheKey(), SameTightSource.MakeCacheKey());
     EXPECT_NE(TightSource.MakeCacheKey(), PaddedSource.MakeCacheKey());
@@ -778,7 +760,7 @@ TEST(RadientMeshVertexSourceTest, CacheKeyIncludesZeroFilledAttributeMetadata)
     auto GetKey = [&Expected](const std::array<GLTF::VertexAttributeDesc, 3>& Layout) //
     {
         RadientMeshVertexSource Source{MakeVertexMeshData(DefaultPositions).GetVertexData()};
-        EXPECT_EQ(Source.SetVertexAttributes(Layout.data(), static_cast<Uint32>(Layout.size())), RADIENT_STATUS_OK);
+        EXPECT_EQ(Source.SetVertexAttributes(Layout), RADIENT_STATUS_OK);
         std::vector<Uint8> Packed(Source.GetVertexBufferDataSize(2));
         EXPECT_EQ(Source.PackVertexData(2, {Packed.data(), static_cast<Uint32>(Packed.size())}), RADIENT_STATUS_OK);
         EXPECT_EQ(Packed, Expected);
@@ -825,13 +807,10 @@ TEST(RadientMeshVertexSourceTest, CacheKeyIgnoresUnusedMeshInputs)
     RadientMeshVertexSource SourceWithUnusedHalf{MeshDataWithUnusedHalf.GetVertexData()};
     ASSERT_EQ(SourceWithUnusedHalf.GetStatus(), RADIENT_STATUS_OK);
 
-    ASSERT_EQ(Source.SetVertexAttributes(PositionOnly.data(), static_cast<Uint32>(PositionOnly.size())),
-              RADIENT_STATUS_OK);
-    ASSERT_EQ(SourceWithUnusedColor.SetVertexAttributes(PositionOnly.data(), static_cast<Uint32>(PositionOnly.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(PositionOnly), RADIENT_STATUS_OK);
+    ASSERT_EQ(SourceWithUnusedColor.SetVertexAttributes(PositionOnly), RADIENT_STATUS_OK);
 
-    ASSERT_EQ(SourceWithUnusedHalf.SetVertexAttributes(PositionOnly.data(), static_cast<Uint32>(PositionOnly.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(SourceWithUnusedHalf.SetVertexAttributes(PositionOnly), RADIENT_STATUS_OK);
 
     EXPECT_EQ(Source.MakeCacheKey(), SourceWithUnusedColor.MakeCacheKey());
     EXPECT_EQ(Source.MakeCacheKey(), SourceWithUnusedHalf.MakeCacheKey());
@@ -853,10 +832,8 @@ TEST(RadientMeshVertexSourceTest, CacheKeyIgnoresUnusedMeshInputs)
     RadientMeshVertexSource RedInactiveDefaultSource{MeshData.GetVertexData()};
     RadientMeshVertexSource GreenInactiveDefaultSource{MeshData.GetVertexData()};
 
-    ASSERT_EQ(RedInactiveDefaultSource.SetVertexAttributes(RedInactiveDefaultColor.data(), static_cast<Uint32>(RedInactiveDefaultColor.size())),
-              RADIENT_STATUS_OK);
-    ASSERT_EQ(GreenInactiveDefaultSource.SetVertexAttributes(GreenInactiveDefaultColor.data(), static_cast<Uint32>(GreenInactiveDefaultColor.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(RedInactiveDefaultSource.SetVertexAttributes(RedInactiveDefaultColor), RADIENT_STATUS_OK);
+    ASSERT_EQ(GreenInactiveDefaultSource.SetVertexAttributes(GreenInactiveDefaultColor), RADIENT_STATUS_OK);
 
     EXPECT_EQ(RedInactiveDefaultSource.MakeCacheKey(), GreenInactiveDefaultSource.MakeCacheKey());
 }
@@ -872,8 +849,7 @@ TEST(RadientMeshVertexSourceTest, CopiesDestinationVertexAttributeDescriptors)
 
     RadientMeshVertexSource Source{MakeVertexMeshData(DefaultPositions).GetVertexData()};
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
-    ASSERT_EQ(Source.SetVertexAttributes(Attributes.data(), static_cast<Uint32>(Attributes.size())),
-              RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
 
     const std::string CacheKey = Source.MakeCacheKey();
     ASSERT_FALSE(CacheKey.empty());
@@ -911,7 +887,7 @@ TEST(RadientMeshVertexSourceTest, ReflectsStoredVertexLayout)
             {"TEXCOORD_1", 1, VT_FLOAT32, 2},
             {ZeroName.c_str(), 2, VT_FLOAT32, 2},
             {"_INACTIVE_TRAILING", 3, VT_FLOAT32, 1}};
-        ASSERT_EQ(Source.SetVertexAttributes(Attributes, 6), RADIENT_STATUS_OK);
+        ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
         PositionName.assign("MODIFIED");
         ZeroName.assign("MODIFIED");
     }
@@ -951,12 +927,12 @@ TEST(RadientMeshVertexSourceTest, RefreshesStoredVertexLayout)
     const GLTF::VertexAttributeDesc InitialAttributes[]{
         {"POSITION", 2, VT_FLOAT32, 3, Uint32{8}},
         {"NORMAL", 2, VT_FLOAT32, 3}};
-    ASSERT_EQ(Source.SetVertexAttributes(InitialAttributes, 2), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(InitialAttributes), RADIENT_STATUS_OK);
     ASSERT_EQ(Source.GetVertexLayout().AttributeCount, 2u);
     ASSERT_EQ(Source.GetVertexLayout().pBuffers[0].ByteStride, 32u);
 
     const GLTF::VertexAttributeDesc Position{"POSITION", 0, VT_FLOAT32, 3};
-    ASSERT_EQ(Source.SetVertexAttributes(&Position, 1), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes({&Position, 1}), RADIENT_STATUS_OK);
     const RadientVertexLayoutDesc Layout = Source.GetVertexLayout();
     ASSERT_EQ(Layout.BufferCount, 1u);
     ASSERT_EQ(Layout.AttributeCount, 1u);
@@ -977,7 +953,7 @@ TEST(RadientMeshVertexSourceTest, PacksUnsortedExplicitVertexAttributeOffsets)
 
     RadientMeshVertexSource Source{MeshData.GetVertexData()};
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
-    ASSERT_EQ(Source.SetVertexAttributes(Attributes.data(), static_cast<Uint32>(Attributes.size())), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
 
     ASSERT_EQ(Source.GetVertexBufferCount(), 1u);
     EXPECT_EQ(Source.GetActiveVertexBufferMask(), 1u);
@@ -1032,7 +1008,7 @@ TEST(RadientMeshVertexSourceTest, CopiesLayoutMetadataAndRetainsInterleavedBlob)
         Buffers[1].ByteStride = 1;
         Data[1]               = {};
     }
-    ASSERT_EQ(Source->SetVertexAttributes(Destination.data(), 2), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source->SetVertexAttributes(Destination), RADIENT_STATUS_OK);
     std::vector<Uint8> Packed(56);
     ASSERT_EQ(Source->PackVertexData(0, {Packed.data(), 56}), RADIENT_STATUS_OK);
     EXPECT_EQ(Packed, Expected);
@@ -1040,7 +1016,7 @@ TEST(RadientMeshVertexSourceTest, CopiesLayoutMetadataAndRetainsInterleavedBlob)
     auto Separate = MakeVertexMeshData(DefaultPositions);
     Separate.Add("TEXCOORD_0", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 2, False, DefaultTexCoords0);
     RadientMeshVertexSource Repacked{Separate.GetVertexData()};
-    ASSERT_EQ(Repacked.SetVertexAttributes(Destination.data(), 2), RADIENT_STATUS_OK);
+    ASSERT_EQ(Repacked.SetVertexAttributes(Destination), RADIENT_STATUS_OK);
     ASSERT_EQ(Repacked.PackVertexData(0, {Packed.data(), 56}), RADIENT_STATUS_OK);
     // Padding differs between copying and repacking, but has no vertex-data meaning.
     EXPECT_EQ(Source->MakeCacheKey(), Repacked.MakeCacheKey());
@@ -1062,7 +1038,7 @@ TEST(RadientMeshVertexSourceTest, CopiesLayoutMetadataAndRetainsInterleavedBlob)
     CI.ppVertexBuffers = &Data;
     CI.VertexCount     = 2;
     RadientMeshVertexSource ZeroPadded{CI};
-    ASSERT_EQ(ZeroPadded.SetVertexAttributes(Destination.data(), 2), RADIENT_STATUS_OK);
+    ASSERT_EQ(ZeroPadded.SetVertexAttributes(Destination), RADIENT_STATUS_OK);
     EXPECT_EQ(ZeroPadded.MakeCacheKey(), Repacked.MakeCacheKey());
 
     auto ChangedPositions = DefaultPositions;
@@ -1070,7 +1046,7 @@ TEST(RadientMeshVertexSourceTest, CopiesLayoutMetadataAndRetainsInterleavedBlob)
     auto ChangedData      = MakeVertexMeshData(ChangedPositions);
     ChangedData.Add("TEXCOORD_0", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 2, False, DefaultTexCoords0);
     RadientMeshVertexSource Changed{ChangedData.GetVertexData()};
-    ASSERT_EQ(Changed.SetVertexAttributes(Destination.data(), 2), RADIENT_STATUS_OK);
+    ASSERT_EQ(Changed.SetVertexAttributes(Destination), RADIENT_STATUS_OK);
     EXPECT_NE(Changed.MakeCacheKey(), Repacked.MakeCacheKey());
 }
 
@@ -1094,7 +1070,7 @@ TEST(RadientMeshVertexSourceTest, ConvertsSupportedComponentTypesFromUnalignedBu
         RadientMeshVertexSource Source{CI};
         ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
         const GLTF::VertexAttributeDesc Destination{"POSITION", 0, VT_FLOAT32, 3};
-        ASSERT_EQ(Source.SetVertexAttributes(&Destination, 1), RADIENT_STATUS_OK);
+        ASSERT_EQ(Source.SetVertexAttributes({&Destination, 1}), RADIENT_STATUS_OK);
         std::array<float, 6> Packed{};
         ASSERT_EQ(Source.PackVertexData(0, {Packed.data(), sizeof(Packed)}), RADIENT_STATUS_OK);
         for (Uint32 Component = 0; Component < Packed.size(); ++Component)
@@ -1131,7 +1107,7 @@ TEST(RadientMeshVertexSourceTest, RejectsFloat16ToFloat32Conversion)
             {"POSITION", 0, VT_FLOAT32, 3},
             {"NORMAL", 0, VT_FLOAT32, 3}};
         Testing::TestingEnvironment::ErrorScope ExpectedErrors{"Unsupported vertex attribute conversion for"};
-        EXPECT_EQ(Source.SetVertexAttributes(Destination, 2), RADIENT_STATUS_INVALID_ARGUMENT);
+        EXPECT_EQ(Source.SetVertexAttributes(Destination), RADIENT_STATUS_INVALID_ARGUMENT);
         EXPECT_EQ(Source.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
         EXPECT_TRUE(Source.MakeCacheKey().empty());
     }
@@ -1153,7 +1129,7 @@ TEST(RadientMeshVertexSourceTest, RepackagesSourceWithOmittedFinalPadding)
     RadientMeshVertexSource Source{CI};
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
     const GLTF::VertexAttributeDesc Destination{"POSITION", 0, VT_FLOAT32, 3};
-    ASSERT_EQ(Source.SetVertexAttributes(&Destination, 1), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes({&Destination, 1}), RADIENT_STATUS_OK);
     std::array<RadientFloat3, 2> Packed{};
     ASSERT_EQ(Source.PackVertexData(0, {Packed.data(), sizeof(Packed)}), RADIENT_STATUS_OK);
     EXPECT_EQ(std::memcmp(Packed.data(), DefaultPositions.data(), sizeof(Packed)), 0);
@@ -1171,7 +1147,7 @@ TEST(RadientMeshVertexSourceTest, PacksAdditionalSemanticsIntoIndependentBuffers
         {"POSITION", 0, VT_FLOAT32, 3},
         {"TEXCOORD_1", 1, VT_FLOAT32, 3},
         {"_CUSTOM", 1, VT_FLOAT32, 2}};
-    ASSERT_EQ(Source.SetVertexAttributes(Destination, 3), RADIENT_STATUS_OK);
+    ASSERT_EQ(Source.SetVertexAttributes(Destination), RADIENT_STATUS_OK);
     EXPECT_NE(Source.GetVertexAttribFlags() & PBR_Renderer::PSO_FLAG_USE_TEXCOORD1, PBR_Renderer::PSO_FLAG_NONE);
     // Buffer 0 is compatible; buffer 1 changes both component counts and packing.
     std::array<RadientFloat3, 2> Positions{};
@@ -1278,7 +1254,7 @@ TEST(RadientMeshVertexSourceTest, QueriesSharedBlobSizeUnderReadAccessAndIgnores
         const GLTF::VertexAttributeDesc Destination[]{
             {"POSITION", 0, VT_FLOAT32, 3},
             {"NORMAL", 1, VT_FLOAT32, 3}};
-        ASSERT_EQ(Source.SetVertexAttributes(Destination, 2), RADIENT_STATUS_OK);
+        ASSERT_EQ(Source.SetVertexAttributes(Destination), RADIENT_STATUS_OK);
         std::array<RadientFloat3, 2> Packed{};
         ASSERT_EQ(Source.PackVertexData(1, {Packed.data(), sizeof(Packed)}), RADIENT_STATUS_OK);
         EXPECT_EQ(std::memcmp(Packed.data(), DefaultPositions.data(), sizeof(Packed)), 0);
