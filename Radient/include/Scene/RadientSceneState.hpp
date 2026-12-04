@@ -37,6 +37,8 @@
 #include "entt/entity/storage.hpp"
 
 #include "Utilities/RadientAbseilFlatHashMap.hpp"
+#include "Utilities/RadientAbseilInlinedVector.hpp"
+#include "absl/types/span.h"
 
 #include <cstddef>
 #include <functional>
@@ -181,6 +183,11 @@ public:
 
     const RadientSceneRevisions&    GetSceneRevisions() const;
     const RenderableChangeLogState& GetRenderableChangeLogState() const;
+
+    // Visit each live root and its descendants. Return false from the visitor
+    // to skip a subtree, for example when it was already visited.
+    template <typename VisitorType>
+    void VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots, VisitorType&& Visitor) const;
 
     // Callback receives RenderableMesh by value, but its members reference registry-owned component data.
     template <typename CallbackType>
@@ -529,6 +536,30 @@ inline RadientSceneState::RenderableLight RadientSceneState::MakeRenderableLight
         Light,
         WorldTransform.Matrix,
         EffectiveVisible.Visible};
+}
+
+template <typename VisitorType>
+void RadientSceneState::VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots, VisitorType&& Visitor) const
+{
+    absl::InlinedVector<entt::entity, 16> Stack;
+    for (RadientEntityID Root : Roots)
+    {
+        const entt::entity RootEntity = FindEntity(Root);
+        if (RootEntity == entt::null)
+            continue;
+
+        Stack.push_back(RootEntity);
+        while (!Stack.empty())
+        {
+            const entt::entity Entity = Stack.back();
+            Stack.pop_back();
+            if (!Visitor(m_CoreStorages.get<EntityComponent>(Entity).ID))
+                continue;
+
+            const auto& Children = m_CoreStorages.get<HierarchyComponent>(Entity).Children;
+            Stack.insert(Stack.end(), Children.rbegin(), Children.rend());
+        }
+    }
 }
 
 template <typename CallbackType>

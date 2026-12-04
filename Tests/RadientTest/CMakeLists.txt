@@ -35,6 +35,7 @@ PRIVATE
     EnTT
     absl::flat_hash_map
     absl::inlined_vector
+    absl::span
 )
 
 if (MSVC)

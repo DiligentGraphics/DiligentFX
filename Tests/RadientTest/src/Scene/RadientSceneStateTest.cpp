@@ -1321,6 +1321,85 @@ TEST(RadientSceneStateTest, GetChildCountAndChildren)
     EXPECT_EQ(Children[0], Child2);
 }
 
+TEST(RadientSceneStateTest, VisitEntitySubtreesSkipsMissingRoots)
+{
+    RadientSceneState State;
+    RadientEntityID   Deleted = InvalidRadientEntityID;
+    ASSERT_EQ(State.CreateEntity({}, Deleted), RADIENT_STATUS_OK);
+    ASSERT_EQ(State.DestroyEntity(Deleted), RADIENT_STATUS_OK);
+
+    RadientEntityID FirstRoot  = InvalidRadientEntityID;
+    RadientEntityID SecondRoot = InvalidRadientEntityID;
+    RadientEntityID Omitted    = InvalidRadientEntityID;
+    ASSERT_EQ(State.CreateEntity({}, FirstRoot), RADIENT_STATUS_OK);
+    ASSERT_EQ(State.CreateEntity({}, SecondRoot), RADIENT_STATUS_OK);
+    ASSERT_EQ(State.CreateEntity({}, Omitted), RADIENT_STATUS_OK);
+
+    RadientEntityDesc ChildDesc;
+    ChildDesc.Parent           = FirstRoot;
+    RadientEntityID FirstChild = InvalidRadientEntityID;
+    ASSERT_EQ(State.CreateEntity(ChildDesc, FirstChild), RADIENT_STATUS_OK);
+    ChildDesc.Parent            = SecondRoot;
+    RadientEntityID SecondChild = InvalidRadientEntityID;
+    ASSERT_EQ(State.CreateEntity(ChildDesc, SecondChild), RADIENT_STATUS_OK);
+
+    std::vector<RadientEntityID> Visited;
+    const auto                   Visit = [&](RadientEntityID Entity) {
+        Visited.push_back(Entity);
+        return true;
+    };
+
+    State.VisitEntitySubtrees({}, Visit);
+    EXPECT_TRUE(Visited.empty());
+
+    const RadientEntityID Roots[] = {SecondRoot, Deleted, InvalidRadientEntityID, FirstRoot};
+    State.VisitEntitySubtrees(Roots, Visit);
+    EXPECT_EQ(Visited, (std::vector<RadientEntityID>{SecondRoot, SecondChild, FirstRoot, FirstChild}));
+}
+
+TEST(RadientSceneStateTest, VisitEntitySubtreesPrunesOnlyTheCurrentBranch)
+{
+    RadientSceneState                  State;
+    const std::vector<RadientEntityID> Chain = CreateLinearChain(State, 4);
+    RadientEntityDesc                  ChildDesc;
+    ChildDesc.Parent        = Chain[0];
+    RadientEntityID Sibling = InvalidRadientEntityID;
+    ASSERT_EQ(State.CreateEntity(ChildDesc, Sibling), RADIENT_STATUS_OK);
+
+    std::vector<RadientEntityID> Visited;
+    // The pruned entity still reaches the visitor, and a descendant can be
+    // reached later when supplied as an explicit root.
+    State.VisitEntitySubtrees(absl::MakeConstSpan(Chain).first(3), [&](RadientEntityID Entity) {
+        Visited.push_back(Entity);
+        return Entity != Chain[1];
+    });
+    EXPECT_EQ(Visited, (std::vector<RadientEntityID>{Chain[0], Chain[1], Sibling, Chain[1], Chain[2], Chain[3]}));
+}
+
+TEST(RadientSceneStateTest, VisitEntitySubtreesHandlesDeepAndWideTrees)
+{
+    RadientSceneState            State;
+    std::vector<RadientEntityID> Expected = CreateLinearChain(State, 1000);
+    const RadientEntityID        Root     = Expected.front();
+
+    RadientEntityDesc ChildDesc;
+    ChildDesc.Parent = Root;
+    // Leave more pending siblings on the traversal stack than fit inline.
+    for (Uint32 Index = 0; Index < 32; ++Index)
+    {
+        RadientEntityID Child = InvalidRadientEntityID;
+        ASSERT_EQ(State.CreateEntity(ChildDesc, Child), RADIENT_STATUS_OK);
+        Expected.push_back(Child);
+    }
+
+    std::vector<RadientEntityID> Visited;
+    State.VisitEntitySubtrees({&Root, 1}, [&](RadientEntityID Entity) {
+        Visited.push_back(Entity);
+        return true;
+    });
+    EXPECT_EQ(Visited, Expected);
+}
+
 TEST(RadientSceneStateTest, GetLocalTransform)
 {
     // Validates local transform creation, mutation, no-change detection, and
