@@ -34,6 +34,7 @@ PRIVATE
     Radient
     EnTT
     absl::flat_hash_map
+    absl::flat_hash_set
     absl::inlined_vector
     absl::span
 )

@@ -31,6 +31,8 @@
 #include "RefCntAutoPtr.hpp"
 #include "UniqueIdentifier.hpp"
 
+#include "Utilities/RadientAbseilFlatHashSet.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -101,6 +103,25 @@ public:
                                                                   RadientEntityID* pEntities,
                                                                   Uint32&          NumEntitiesWritten) const override final;
 
+    using SelectedEntitySet = absl::flat_hash_set<RadientEntityID>;
+    struct ResolvedSelection
+    {
+        // Borrowed until the next rebuild, selection change, or scene change.
+        const SelectedEntitySet* pEntities = nullptr;
+
+        // True if this call rebuilt the resolved selection, even if the result was empty.
+        // False on a cache hit or when resolution was skipped.
+        bool Rebuilt = false;
+    };
+
+    ResolvedSelection ResolveSelection()
+    {
+        if (m_SelectedEntities.empty() || !IsSelectionOutlineActive())
+            return {};
+
+        return ResolveActiveSelection();
+    }
+
     // Lazily creates the view-owned IBL cubemaps and refreshes their contents
     // when the environment changes.
     RADIENT_STATUS Prepare(PBR_Renderer&   Renderer,
@@ -112,6 +133,17 @@ public:
     ITextureView*        GetPrefilteredSheenEnvMapSRV() const noexcept;
 
 private:
+    struct SelectionCache;
+
+    bool IsSelectionOutlineActive() const noexcept
+    {
+        const RadientSelectionOutlineDesc& Outline = m_Desc.SelectionOutline;
+        return Outline.Enabled && Outline.Width != 0 &&
+            (Outline.VisibleColor.w != 0 || Outline.OccludedColor.w != 0);
+    }
+
+    ResolvedSelection ResolveActiveSelection();
+
     RADIENT_STATUS CreateIBLResources(PBR_Renderer&   Renderer,
                                       IDeviceContext* pContext);
 
@@ -142,7 +174,8 @@ private:
     RefCntWeakPtr<IRadientTextureAsset> m_WeakPreparedEnvironmentMap;
     Bool                                m_PreparedEnvironmentMapRow0IsNegativeY = False;
 
-    std::vector<RadientEntityID> m_SelectedEntities;
+    std::vector<RadientEntityID>    m_SelectedEntities;
+    std::unique_ptr<SelectionCache> m_pSelectionCache;
 };
 
 } // namespace Diligent

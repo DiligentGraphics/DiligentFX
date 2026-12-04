@@ -159,6 +159,7 @@ set(INCLUDE
     include/Scene/Components/RadientMorphComponentStorage.hpp
     include/Utilities/RadientAbseilBTreeMap.hpp
     include/Utilities/RadientAbseilFlatHashMap.hpp
+    include/Utilities/RadientAbseilFlatHashSet.hpp
     include/Utilities/RadientAbseilInlinedVector.hpp
 )
 
@@ -227,6 +228,7 @@ PRIVATE
     EnTT
     absl::btree
     absl::flat_hash_map
+    absl::flat_hash_set
     absl::inlined_vector
     absl::span
 )

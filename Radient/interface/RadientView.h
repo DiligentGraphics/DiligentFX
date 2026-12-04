@@ -784,6 +784,8 @@ DILIGENT_BEGIN_INTERFACE(IRadientView, IObject)
     /// Replaces the explicit selection with a copy of the supplied entity IDs.
     /// Each ID must identify a live entity in this view's scene. A zero count
     /// clears the selection. Duplicate IDs and input order have no effect.
+    /// When the view resolves its selection for outlining, it removes IDs of
+    /// destroyed entities. Until then, the getters include those IDs.
     /// Returns RADIENT_STATUS_INVALID_ARGUMENT for a nonzero count without an
     /// array or scene, or for an ID that does not identify a live entity.
     /// Invalid input leaves the previous selection in place.
@@ -791,16 +793,15 @@ DILIGENT_BEGIN_INTERFACE(IRadientView, IObject)
                                                         const RadientEntityID* pEntities,
                                                         Uint32                 EntityCount) PURE;
 
-    /// Returns the number of entity IDs in the explicit selection.
+    /// Returns the number of entity IDs in the stored explicit selection.
     VIRTUAL Uint32 METHOD(GetSelectedEntityCount)(THIS) CONST PURE;
 
-    /// Copies up to Capacity selected entity IDs to pEntities in ascending ID
+    /// Copies up to Capacity stored entity IDs to pEntities in ascending ID
     /// order. NumEntitiesWritten is the smaller of Capacity and the selected
     /// entity count. Use GetSelectedEntityCount() to size the output array.
     /// Zero Capacity succeeds with zero IDs written and allows a null pEntities.
     /// A null pEntities with nonzero Capacity returns RADIENT_STATUS_INVALID_ARGUMENT
-    /// and sets NumEntitiesWritten to zero. A stored ID may refer to an entity
-    /// destroyed since the selection was set.
+    /// and sets NumEntitiesWritten to zero.
     VIRTUAL RADIENT_STATUS METHOD(GetSelectedEntities)(THIS_
                                                         Uint32           Capacity,
                                                         RadientEntityID* pEntities,
