@@ -35,6 +35,7 @@
 #include "UniqueIdentifier.hpp"
 
 #include "Utilities/RadientAbseilBTreeMap.hpp"
+#include "absl/types/span.h"
 
 #include <array>
 #include <vector>
@@ -54,6 +55,14 @@ class RadientTesseraGeometryPass
 public:
     explicit RadientTesseraGeometryPass(bool EnableAsyncPipelineCompilation = true) noexcept;
 
+    struct DrawableFilter
+    {
+        // Each word covers 64 consecutive drawable IDs, least significant bit first.
+        // IDs beyond the mask are treated as unmarked.
+        absl::Span<const Uint64> Mask;
+        bool                     IncludeMarked = true;
+    };
+
     // Returns OK after synchronizing batches, or OUT_OF_DATE if preparation is skipped.
     // The owner may acknowledge pending drawable changes only after OK.
     RADIENT_STATUS Prepare(RadientTesseraGeometryRenderer&    Renderer,
@@ -63,6 +72,8 @@ public:
                            const RadientFrameRenderTargets&   Targets,
                            PBR_Renderer::DebugViewType        DebugView,
                            bool                               EnableIBL);
+
+    // A null filter draws all eligible items.
     RADIENT_STATUS Execute(RadientTesseraGeometryRenderer&    Renderer,
                            IRenderDevice*                     pDevice,
                            IDeviceContext*                    pContext,
@@ -70,7 +81,8 @@ public:
                            PBR_Renderer::ALPHA_MODE           AlphaMode,
                            const RadientTesseraDrawableCache& DrawableCache,
                            const RadientFrameRenderTargets&   Targets,
-                           RadientTesseraFrameHistory&        FrameHistory);
+                           RadientTesseraFrameHistory&        FrameHistory,
+                           const DrawableFilter*              pFilter = nullptr);
 
 private:
     static constexpr Uint32 InvalidBatchItemIndex = ~Uint32{0};

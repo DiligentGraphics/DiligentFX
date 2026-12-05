@@ -205,7 +205,8 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                                                    PBR_Renderer::ALPHA_MODE           AlphaMode,
                                                    const RadientTesseraDrawableCache& DrawableCache,
                                                    const RadientFrameRenderTargets&   Targets,
-                                                   RadientTesseraFrameHistory&        FrameHistory)
+                                                   RadientTesseraFrameHistory&        FrameHistory,
+                                                   const DrawableFilter*              pFilter)
 {
     if (pDevice == nullptr || pContext == nullptr)
         return RADIENT_STATUS_OK;
@@ -323,15 +324,13 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
 
         // Pipeline and SRB readiness are shared by the whole batch, so each
         // potentially expensive query is made once instead of once per drawable.
-        const RADIENT_STATUS PipelineStatus = GetPipelineStatus(Batch.pPSO);
+        RADIENT_STATUS BatchStatus = GetPipelineStatus(Batch.pPSO);
+        if (BatchStatus == RADIENT_STATUS_OK && Batch.MaterialSRB.GetSRB() == nullptr)
+            BatchStatus = RADIENT_STATUS_PENDING;
 
-        Result = CombineDependencyStatus(Result, PipelineStatus);
-        if (PipelineStatus != RADIENT_STATUS_OK)
-            continue;
-
-        if (Batch.MaterialSRB.GetSRB() == nullptr)
+        if (BatchStatus != RADIENT_STATUS_OK && pFilter == nullptr)
         {
-            Result = CombineDependencyStatus(Result, RADIENT_STATUS_PENDING);
+            Result = CombineDependencyStatus(Result, BatchStatus);
             continue;
         }
 
@@ -346,6 +345,24 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                 Drawable.ElementCount == 0)
             {
                 continue;
+            }
+
+            if (pFilter != nullptr)
+            {
+                constexpr Uint32 BitsPerWord = std::numeric_limits<Uint64>::digits;
+                const Uint32     WordIndex   = Drawable.DrawableID / BitsPerWord;
+                const Uint64     Bit         = Uint64{1} << (Drawable.DrawableID % BitsPerWord);
+                const bool       IsMarked    = WordIndex < pFilter->Mask.size() && (pFilter->Mask[WordIndex] & Bit) != 0;
+                if (IsMarked != pFilter->IncludeMarked)
+                    continue;
+
+                // A blocked batch matters once an eligible drawable matches.
+                // The rest of the batch shares the same status.
+                if (BatchStatus != RADIENT_STATUS_OK)
+                {
+                    Result = CombineDependencyStatus(Result, BatchStatus);
+                    break;
+                }
             }
 
             const RadientTesseraSkinAttachment* pSkinAttachment = nullptr;
@@ -451,10 +468,10 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                     // unsigned offset: BaseVertex - FirstLocation is -FirstElement.
                     AttribsData.MorphTargetVertexOffset = Drawable.BaseVertex - Drawable.FirstLocation;
                 }
-                AttribsData.ActiveMorphTargetCount           = MorphData.GetActiveTargetCount(false);
-                AttribsData.pActiveMorphTargets              = MorphData.GetShaderAttribs(GeometryIndex, false);
-                AttribsData.PrevActiveMorphTargetCount       = MorphData.GetActiveTargetCount(UsePreviousDeformationData);
-                AttribsData.pPrevActiveMorphTargets          = MorphData.GetShaderAttribs(GeometryIndex, UsePreviousDeformationData);
+                AttribsData.ActiveMorphTargetCount     = MorphData.GetActiveTargetCount(false);
+                AttribsData.pActiveMorphTargets        = MorphData.GetShaderAttribs(GeometryIndex, false);
+                AttribsData.PrevActiveMorphTargetCount = MorphData.GetActiveTargetCount(UsePreviousDeformationData);
+                AttribsData.pPrevActiveMorphTargets    = MorphData.GetShaderAttribs(GeometryIndex, UsePreviousDeformationData);
             }
 
             void* const pPrimitiveAttribsEnd =
