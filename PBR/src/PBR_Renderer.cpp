@@ -2209,9 +2209,10 @@ void PBR_Renderer::CreatePSO(PsoHashMapType&             PsoHashMap,
         (AsyncCompile ? SHADER_COMPILE_FLAG_ASYNCHRONOUS : SHADER_COMPILE_FLAG_NONE) |
         (m_Settings.PackMatrixRowMajor ? SHADER_COMPILE_FLAG_PACK_MATRIX_ROW_MAJOR : SHADER_COMPILE_FLAG_NONE);
 
+    // User-defined flags customize the pixel shader through GetPSMainSource().
     RefCntAutoPtr<IShader>& pVS = m_VertexShaders[{
         RenderPassType::Main, // Vertex shaders are the same for all render passes
-        PSOFlags,
+        PSOFlags & ~PSO_FLAG_ALL_USER_DEFINED,
         ALPHA_MODE_OPAQUE,
         // Cull mode is irrelevant for the shader, but we need different keys when GL point size is used,
         // so we use the cull mode to differentiate between the two.
