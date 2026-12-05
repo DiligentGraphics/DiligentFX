@@ -146,27 +146,20 @@ void WriteCameraShaderAttribs(IRenderDevice*                   pDevice,
     CameraAttribs.f2Jitter        = CameraState.Jitter;
 }
 
-PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Renderer::PSO_FLAGS)
+PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Renderer::PSO_FLAGS Flags)
 {
-    static_assert(RadientFrameRenderTargets::GBUFFER_TARGET_COUNT == 6,
-                  "Update the Tessera PBR pixel shader outputs when the G-buffer layout changes");
-
     PBR_Renderer::CreateInfo::PSMainSourceInfo Source;
-    std::stringstream                          Output;
-    Output << "struct PSOutput\n"
-           << "{\n"
-           << "    float4 Color      : SV_Target" << RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR << ";\n"
-           << "    float4 MotionVec  : SV_Target" << RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR << ";\n"
-           << "    float4 Normal     : SV_Target" << RadientFrameRenderTargets::GBUFFER_TARGET_NORMAL << ";\n"
-           << "    float4 BaseColor  : SV_Target" << RadientFrameRenderTargets::GBUFFER_TARGET_BASE_COLOR << ";\n"
-           << "    float4 Material   : SV_Target" << RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL << ";\n"
-           << "    float4 IBL        : SV_Target" << RadientFrameRenderTargets::GBUFFER_TARGET_IBL << ";\n"
-           << "};\n";
-    Source.OutputStruct = Output.str();
+    if ((Flags & RadientTesseraGeometryRenderer::AllOutputFlags) == 0)
+    {
+        Source.OutputStruct = "#define PSOutput void\n";
+        Source.Footer       = "    return;\n";
+        return Source;
+    }
 
-    Source.Footer = R"(
-    PSOutput PSOut;
-
+    std::stringstream Declarations;
+    std::stringstream Footer;
+    Declarations << "struct PSOutput\n{\n";
+    Footer << R"(
     float3 Normal       = float3(0.0, 0.0, 0.0);
     float2 MaterialData = float2(0.0, 0.0);
     float3 IBL          = float3(0.0, 0.0, 0.0);
@@ -195,15 +188,28 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
     IBL           *= Transmittance;
     BaseColor.rgb *= Transmittance;
 #endif
-
-    PSOut.Color     = OutColor;
-    PSOut.MotionVec = float4(MotionVector, 0.0, 1.0);
-    PSOut.Normal    = float4(Normal, 1.0);
-    PSOut.BaseColor = float4(BaseColor.rgb * BaseColor.a, BaseColor.a);
-    PSOut.Material  = float4(MaterialData * BaseColor.a, 0.0, BaseColor.a);
-    PSOut.IBL       = float4(IBL * BaseColor.a, BaseColor.a);
-    return PSOut;
+    PSOutput PSOut;
 )";
+
+    const auto AddOutput = [&](RadientFrameRenderTargets::GBufferTarget Target, const char* Name, const char* Value) {
+        if ((Flags & RadientTesseraGeometryRenderer::GetOutputFlag(Target)) != 0)
+        {
+            Declarations << "    float4 " << Name << " : SV_Target" << Target << ";\n";
+            Footer << "    PSOut." << Name << " = " << Value << ";\n";
+        }
+    };
+    using Targets = RadientFrameRenderTargets;
+    AddOutput(Targets::GBUFFER_TARGET_SCENE_COLOR, "Color", "OutColor");
+    AddOutput(Targets::GBUFFER_TARGET_MOTION_VECTOR, "MotionVec", "float4(MotionVector, 0.0, 1.0)");
+    AddOutput(Targets::GBUFFER_TARGET_NORMAL, "Normal", "float4(Normal, 1.0)");
+    AddOutput(Targets::GBUFFER_TARGET_BASE_COLOR, "BaseColor", "float4(BaseColor.rgb * BaseColor.a, BaseColor.a)");
+    AddOutput(Targets::GBUFFER_TARGET_MATERIAL, "Material", "float4(MaterialData * BaseColor.a, 0.0, BaseColor.a)");
+    AddOutput(Targets::GBUFFER_TARGET_IBL, "IBL", "float4(IBL * BaseColor.a, BaseColor.a)");
+
+    Declarations << "};\n";
+    Footer << "    return PSOut;\n";
+    Source.OutputStruct = Declarations.str();
+    Source.Footer       = Footer.str();
     return Source;
 }
 

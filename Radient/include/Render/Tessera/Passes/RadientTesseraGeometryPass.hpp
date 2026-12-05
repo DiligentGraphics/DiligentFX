@@ -53,7 +53,9 @@ struct RadientTesseraSkinAttachment;
 class RadientTesseraGeometryPass
 {
 public:
-    explicit RadientTesseraGeometryPass(bool EnableAsyncPipelineCompilation = true) noexcept;
+    // OutputFlags selects which bound G-buffer attachments this pass writes.
+    explicit RadientTesseraGeometryPass(bool                    EnableAsyncPipelineCompilation = true,
+                                        PBR_Renderer::PSO_FLAGS OutputFlags                    = RadientTesseraGeometryRenderer::AllOutputFlags) noexcept;
 
     struct DrawableFilter
     {
@@ -199,7 +201,8 @@ private:
     std::vector<MultiDrawItem>                                              m_MultiDrawItems;
     std::vector<MultiDrawIndexedItem>                                       m_MultiDrawIndexedItems;
 
-    PBR_Renderer::PSO_FLAGS m_RenderFlags = PBR_Renderer::PSO_FLAG_NONE;
+    const PBR_Renderer::PSO_FLAGS m_OutputFlags;
+    PBR_Renderer::PSO_FLAGS       m_RenderFlags = PBR_Renderer::PSO_FLAG_NONE;
 
     std::array<TEXTURE_FORMAT, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT> m_RTVFormats{};
     TEXTURE_FORMAT                                                              m_DSVFormat                      = TEX_FORMAT_UNKNOWN;

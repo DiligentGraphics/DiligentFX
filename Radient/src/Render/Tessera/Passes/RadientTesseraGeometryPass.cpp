@@ -125,9 +125,12 @@ void BindVertexPool(IVertexPool&    VertexPool,
 
 } // namespace
 
-RadientTesseraGeometryPass::RadientTesseraGeometryPass(bool EnableAsyncPipelineCompilation) noexcept :
+RadientTesseraGeometryPass::RadientTesseraGeometryPass(bool                    EnableAsyncPipelineCompilation,
+                                                       PBR_Renderer::PSO_FLAGS OutputFlags) noexcept :
+    m_OutputFlags{OutputFlags & RadientTesseraGeometryRenderer::AllOutputFlags},
     m_EnableAsyncPipelineCompilation{EnableAsyncPipelineCompilation}
 {
+    VERIFY_EXPR(m_OutputFlags == OutputFlags);
 }
 
 RADIENT_STATUS RadientTesseraGeometryPass::Prepare(RadientTesseraGeometryRenderer&    Renderer,
@@ -822,7 +825,7 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
 
     const PBR_Renderer::PSOKey PsoKey{
         PBR_Renderer::RenderPassType::Main,
-        PSOFlags,
+        PSOFlags | m_OutputFlags,
         AlphaMode,
         TesseraMaterialData.IsDoubleSided() ? CULL_MODE_NONE : CULL_MODE_BACK,
         m_DebugView,
@@ -964,10 +967,23 @@ RADIENT_STATUS RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&        
             return RADIENT_STATUS_INVALID_ARGUMENT;
     }
 
+    const bool           IsVulkanDevice = Renderer.GetDevice()->GetDeviceInfo().IsVulkanDevice();
     GraphicsPipelineDesc GraphicsDesc;
     GraphicsDesc.NumRenderTargets = RadientFrameRenderTargets::GBUFFER_TARGET_COUNT;
     for (Uint32 TargetIndex = 0; TargetIndex < RadientFrameRenderTargets::GBUFFER_TARGET_COUNT; ++TargetIndex)
+    {
         GraphicsDesc.RTVFormats[TargetIndex] = RTVFormats[TargetIndex];
+
+        // The fragment shader omits disabled outputs on every backend. Vulkan preserves the corresponding
+        // attachments with full write masks. Using different masks on Vulkan would require independentBlend.
+        if (!IsVulkanDevice)
+        {
+            const PBR_Renderer::PSO_FLAGS OutputFlag =
+                RadientTesseraGeometryRenderer::GetOutputFlag(static_cast<RadientFrameRenderTargets::GBufferTarget>(TargetIndex));
+            if ((m_OutputFlags & OutputFlag) == 0)
+                GraphicsDesc.BlendDesc.RenderTargets[TargetIndex].RenderTargetWriteMask = COLOR_MASK_NONE;
+        }
+    }
     GraphicsDesc.DSVFormat                  = DSVFormat;
     GraphicsDesc.DepthStencilDesc.DepthFunc = UseReverseDepth ? COMPARISON_FUNC_GREATER : COMPARISON_FUNC_LESS;
 

@@ -57,6 +57,11 @@ struct RadientTesseraGeometryFrameAttribs
 class RadientTesseraGeometryRenderer
 {
 public:
+    // Each G-buffer semantic has its own bit in the pixel shader's PSO key.
+    static constexpr PBR_Renderer::PSO_FLAGS GetOutputFlag(RadientFrameRenderTargets::GBufferTarget Target) noexcept;
+
+    static const PBR_Renderer::PSO_FLAGS AllOutputFlags;
+
     RadientTesseraGeometryRenderer(Uint32                                MaterialTextureSlotCount,
                                    const RadientMaterialDefaultTextures& DefaultTextures,
                                    Uint32                                MultiDrawBatchSize        = 16,
@@ -125,5 +130,33 @@ private:
 
     PBR_Renderer::PSO_FLAGS m_BaseRenderFlags = PBR_Renderer::PSO_FLAG_NONE;
 };
+
+constexpr PBR_Renderer::PSO_FLAGS RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBufferTarget Target) noexcept
+{
+    using Targets = RadientFrameRenderTargets;
+    static_assert((Targets::GBUFFER_TARGET_SCENE_COLOR == 0 &&
+                   Targets::GBUFFER_TARGET_MOTION_VECTOR == 1 &&
+                   Targets::GBUFFER_TARGET_NORMAL == 2 &&
+                   Targets::GBUFFER_TARGET_BASE_COLOR == 3 &&
+                   Targets::GBUFFER_TARGET_MATERIAL == 4 &&
+                   Targets::GBUFFER_TARGET_IBL == 5 &&
+                   Targets::GBUFFER_TARGET_COUNT == 6),
+                  "Update the Tessera G-buffer output mapping");
+
+    constexpr Uint64 FirstBit = PBR_Renderer::PSO_FLAG_FIRST_USER_DEFINED;
+    static_assert(FirstBit > PBR_Renderer::PSO_FLAG_ALL && (FirstBit & (FirstBit - 1)) == 0,
+                  "The first output flag must be a single bit above the built-in PBR flags");
+    static_assert(static_cast<PBR_Renderer::PSO_FLAGS>(FirstBit << (Targets::GBUFFER_TARGET_COUNT - 1)) != 0,
+                  "The G-buffer outputs must fit in the user-defined PBR flags");
+    return static_cast<PBR_Renderer::PSO_FLAGS>(FirstBit << Target);
+}
+
+inline constexpr PBR_Renderer::PSO_FLAGS RadientTesseraGeometryRenderer::AllOutputFlags =
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR) |
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR) |
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_NORMAL) |
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_BASE_COLOR) |
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL) |
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_IBL);
 
 } // namespace Diligent
