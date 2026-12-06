@@ -77,8 +77,34 @@ PBR_Renderer::PSOKey::PSOKey(RenderPassType                         _Type,
     HasStaticShaderTextureIds{_pStaticShaderTextureIds != nullptr},
     UserValue{_UserValue}
 {
-    if (HasStaticShaderTextureIds)
-        StaticShaderTextureIds = *_pStaticShaderTextureIds;
+    static_assert(static_cast<size_t>(RenderPassType::Count) == 3, "Please handle the new render pass type below");
+    switch (Type)
+    {
+        case RenderPassType::Main:
+            if (HasStaticShaderTextureIds)
+            {
+                StaticShaderTextureIds = *_pStaticShaderTextureIds;
+            }
+            break;
+
+        case RenderPassType::Shadow:
+        case RenderPassType::OITLayers:
+            // Only the base-color texture can affect alpha in these passes.
+            if (HasStaticShaderTextureIds && (Flags & PSO_FLAG_USE_COLOR_MAP))
+            {
+                StaticShaderTextureIds.fill(Uint16{InvalidMaterialTextureId});
+                StaticShaderTextureIds[TEXTURE_ATTRIB_ID_BASE_COLOR] = (*_pStaticShaderTextureIds)[TEXTURE_ATTRIB_ID_BASE_COLOR];
+            }
+            else
+            {
+                HasStaticShaderTextureIds = false;
+            }
+            break;
+
+        default:
+            UNEXPECTED("Unknown render pass type");
+            break;
+    }
 
     static_assert(PSO_FLAG_LAST == Uint64{1} << Uint64{42}, "Please handle the new flag below, if necessary");
     static_assert(static_cast<size_t>(RenderPassType::Count) == 3, "Please handle the new render pass type below, if necessary");
