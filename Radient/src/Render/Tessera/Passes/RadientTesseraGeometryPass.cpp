@@ -240,28 +240,28 @@ RADIENT_STATUS RadientTesseraGeometryPass::Prepare(RadientTesseraGeometryRendere
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRenderer&    Renderer,
-                                                   IRenderDevice*                     pDevice,
-                                                   IDeviceContext*                    pContext,
-                                                   IShaderResourceBinding*            pFrameSRB,
-                                                   PBR_Renderer::ALPHA_MODE           AlphaMode,
-                                                   const RadientTesseraDrawableCache& DrawableCache,
-                                                   const RadientFrameRenderTargets&   Targets,
-                                                   RadientTesseraFrameHistory&        FrameHistory,
-                                                   const DrawableFilter*              pFilter)
+RadientTesseraGeometryPass::ExecutionResult RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRenderer&    Renderer,
+                                                                                IRenderDevice*                     pDevice,
+                                                                                IDeviceContext*                    pContext,
+                                                                                IShaderResourceBinding*            pFrameSRB,
+                                                                                PBR_Renderer::ALPHA_MODE           AlphaMode,
+                                                                                const RadientTesseraDrawableCache& DrawableCache,
+                                                                                const RadientFrameRenderTargets&   Targets,
+                                                                                RadientTesseraFrameHistory&        FrameHistory,
+                                                                                const DrawableFilter*              pFilter)
 {
     if (pDevice == nullptr || pContext == nullptr)
-        return RADIENT_STATUS_OK;
+        return ExecutionResult::OK;
 
     if (AlphaMode >= PBR_Renderer::ALPHA_MODE_NUM_MODES)
     {
         UNEXPECTED("Invalid material alpha mode");
-        return RADIENT_STATUS_INVALID_ARGUMENT;
+        return {RADIENT_STATUS_INVALID_ARGUMENT, RADIENT_STATUS_OK};
     }
 
     PBR_Renderer* const pRenderer = Renderer.GetRenderer();
     if (pRenderer == nullptr)
-        return RADIENT_STATUS_OK;
+        return ExecutionResult::OK;
 
     if (!m_DefaultPipeline.PSOCache)
     {
@@ -273,31 +273,31 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                                                      m_DebugView,
                                                      m_EnableIBL);
         if (PrepareStatus != RADIENT_STATUS_OK)
-            return PrepareStatus;
+            return {PrepareStatus, RADIENT_STATUS_OK};
     }
 
     const bool           IsOITLayers = m_PassType == PBR_Renderer::RenderPassType::OITLayers;
     const RADIENT_STATUS BindStatus  = IsOITLayers ? Targets.BindOITLayers(pContext) : Targets.BindGBuffer(pContext);
     if (BindStatus != RADIENT_STATUS_OK)
-        return BindStatus;
+        return {BindStatus, RADIENT_STATUS_OK};
 
     const OrderedDrawableBatchMap& DrawableBatches = m_DrawableBatches[AlphaMode];
     if (DrawableBatches.empty())
-        return RADIENT_STATUS_OK;
+        return ExecutionResult::OK;
 
     VERIFY(pFrameSRB != nullptr, "Radient frame SRB is not initialized");
     if (pFrameSRB == nullptr)
-        return RADIENT_STATUS_INVALID_OPERATION;
+        return {RADIENT_STATUS_INVALID_OPERATION, RADIENT_STATUS_OK};
 
     IBuffer* const pPrimitiveAttribsCB = pRenderer->GetPBRPrimitiveAttribsCB();
     if (pPrimitiveAttribsCB == nullptr)
-        return RADIENT_STATUS_INVALID_OPERATION;
+        return {RADIENT_STATUS_INVALID_OPERATION, RADIENT_STATUS_OK};
 
     const BufferDesc& PrimitiveAttribsBufferDesc = pPrimitiveAttribsCB->GetDesc();
     if (PrimitiveAttribsBufferDesc.Usage != USAGE_DYNAMIC)
     {
         UNEXPECTED("Radient primitive attributes buffer must use USAGE_DYNAMIC");
-        return RADIENT_STATUS_INVALID_OPERATION;
+        return {RADIENT_STATUS_INVALID_OPERATION, RADIENT_STATUS_OK};
     }
 
     const PBR_Renderer::CreateInfo& Settings = pRenderer->GetSettings();
@@ -308,7 +308,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
     if (PrimitiveAttribsMaxSize == 0 || PrimitiveAttribsBufferDesc.Size < PrimitiveAttribsRange)
     {
         UNEXPECTED("Radient primitive attributes buffer is too small");
-        return RADIENT_STATUS_INVALID_OPERATION;
+        return {RADIENT_STATUS_INVALID_OPERATION, RADIENT_STATUS_OK};
     }
 
     const Uint32 PrimitiveAttribsBufferSize    = static_cast<Uint32>(PrimitiveAttribsBufferDesc.Size);
@@ -324,10 +324,10 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
     // D3D vertex IDs omit draw offsets: indexed IDs are raw index values,
     // and nonindexed IDs start at zero. Other backends include the draw's
     // base vertex or starting vertex, respectively.
-    const bool     ShaderVertexIDIncludesDrawOffset = !pDevice->GetDeviceInfo().IsD3DDevice();
-    const bool     UsePreviousDeformationData       = FrameHistory.HasCameraHistory();
-    DrawState      State{pFrameSRB, IsOITLayers ? Targets.GetRWOITLayersSRB() : nullptr};
-    RADIENT_STATUS Result = RADIENT_STATUS_OK;
+    const bool      ShaderVertexIDIncludesDrawOffset = !pDevice->GetDeviceInfo().IsD3DDevice();
+    const bool      UsePreviousDeformationData       = FrameHistory.HasCameraHistory();
+    DrawState       State{pFrameSRB, IsOITLayers ? Targets.GetRWOITLayersSRB() : nullptr};
+    ExecutionResult Result = ExecutionResult::OK;
 
     auto RenderPendingDraws = [&]() -> RADIENT_STATUS {
         if (pMappedPrimitiveData != nullptr)
@@ -365,7 +365,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
 
         if (BatchStatus != RADIENT_STATUS_OK && pFilter == nullptr)
         {
-            Result = CombineDependencyStatus(Result, BatchStatus);
+            Result.DrawStatus = CombineDependencyStatus(Result.DrawStatus, BatchStatus);
             continue;
         }
 
@@ -395,7 +395,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                 // The rest of the batch shares the same status.
                 if (BatchStatus != RADIENT_STATUS_OK)
                 {
-                    Result = CombineDependencyStatus(Result, BatchStatus);
+                    Result.DrawStatus = CombineDependencyStatus(Result.DrawStatus, BatchStatus);
                     break;
                 }
             }
@@ -409,7 +409,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                     RADIENT_STATUS_INVALID_OPERATION;
                 if (SkinStatus != RADIENT_STATUS_OK)
                 {
-                    Result = CombineDependencyStatus(Result, SkinStatus);
+                    Result.DrawStatus = CombineDependencyStatus(Result.DrawStatus, SkinStatus);
                     continue;
                 }
             }
@@ -423,7 +423,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                     RADIENT_STATUS_INVALID_OPERATION;
                 if (MorphStatus != RADIENT_STATUS_OK)
                 {
-                    Result = CombineDependencyStatus(Result, MorphStatus);
+                    Result.DrawStatus = CombineDependencyStatus(Result.DrawStatus, MorphStatus);
                     if (MorphStatus == RADIENT_STATUS_PENDING)
                     {
                         // A drawable may become ready between views, after this
@@ -445,7 +445,9 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
             {
                 AttribsBufferOffset = AlignUp(AttribsBufferOffset, ConstantBufferOffsetAlignment);
                 if (Uint64{AttribsBufferOffset} + PrimitiveAttribsRange > PrimitiveAttribsBufferSize)
-                    Result = CombineDependencyStatus(Result, RenderPendingDraws());
+                {
+                    Result.PassStatus = CombineDependencyStatus(Result.PassStatus, RenderPendingDraws());
+                }
             }
 
             const Uint32 PrimitiveAttribsOffset = AttribsBufferOffset;
@@ -456,7 +458,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                 if (pMappedPrimitiveData == nullptr)
                 {
                     UNEXPECTED("Unable to map PBR primitive attributes buffer");
-                    return RADIENT_STATUS_FAILED;
+                    return {RADIENT_STATUS_FAILED, Result.DrawStatus};
                 }
             }
 
@@ -524,7 +526,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
                 pContext->UnmapBuffer(pPrimitiveAttribsCB, MAP_WRITE);
                 pMappedPrimitiveData = nullptr;
                 UNEXPECTED("PBR primitive attributes size is inconsistent with the bound buffer range");
-                return RADIENT_STATUS_INVALID_OPERATION;
+                return {RADIENT_STATUS_INVALID_OPERATION, Result.DrawStatus};
             }
 
             Uint32 FirstDrawItem = 0;
@@ -563,8 +565,8 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
         }
     }
 
-    const RADIENT_STATUS RenderStatus = RenderPendingDraws();
-    return CombineDependencyStatus(Result, RenderStatus);
+    Result.PassStatus = CombineDependencyStatus(Result.PassStatus, RenderPendingDraws());
+    return Result;
 }
 
 RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext* pContext,

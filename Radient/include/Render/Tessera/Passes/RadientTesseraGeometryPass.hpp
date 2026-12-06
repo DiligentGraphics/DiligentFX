@@ -84,16 +84,28 @@ public:
         m_RTVFormats = {};
     }
 
+    struct ExecutionResult
+    {
+        static const ExecutionResult OK;
+
+        // Dependent passes may use the rendered output only when PassStatus is OK.
+        RADIENT_STATUS PassStatus = RADIENT_STATUS_OK;
+
+        // Aggregates only batch and drawable issues. OK means none were reported,
+        // including when the pass stopped before processing any drawables.
+        RADIENT_STATUS DrawStatus = RADIENT_STATUS_OK;
+    };
+
     // A null filter draws all eligible items.
-    RADIENT_STATUS Execute(RadientTesseraGeometryRenderer&    Renderer,
-                           IRenderDevice*                     pDevice,
-                           IDeviceContext*                    pContext,
-                           IShaderResourceBinding*            pFrameSRB,
-                           PBR_Renderer::ALPHA_MODE           AlphaMode,
-                           const RadientTesseraDrawableCache& DrawableCache,
-                           const RadientFrameRenderTargets&   Targets,
-                           RadientTesseraFrameHistory&        FrameHistory,
-                           const DrawableFilter*              pFilter = nullptr);
+    ExecutionResult Execute(RadientTesseraGeometryRenderer&    Renderer,
+                            IRenderDevice*                     pDevice,
+                            IDeviceContext*                    pContext,
+                            IShaderResourceBinding*            pFrameSRB,
+                            PBR_Renderer::ALPHA_MODE           AlphaMode,
+                            const RadientTesseraDrawableCache& DrawableCache,
+                            const RadientFrameRenderTargets&   Targets,
+                            RadientTesseraFrameHistory&        FrameHistory,
+                            const DrawableFilter*              pFilter = nullptr);
 
 private:
     static constexpr Uint32 InvalidBatchItemIndex = ~Uint32{0};
@@ -249,6 +261,11 @@ private:
     bool                                                                        m_EnableIBL                      = true;
     DEVICE_FEATURE_STATE                                                        m_NativeMultiDrawSupported       = DEVICE_FEATURE_STATE_OPTIONAL;
     PBR_Renderer::DebugViewType                                                 m_DebugView                      = PBR_Renderer::DebugViewType::None;
+};
+
+inline constexpr RadientTesseraGeometryPass::ExecutionResult RadientTesseraGeometryPass::ExecutionResult::OK{
+    RADIENT_STATUS_OK,
+    RADIENT_STATUS_OK,
 };
 
 } // namespace Diligent
