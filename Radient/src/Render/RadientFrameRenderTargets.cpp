@@ -25,6 +25,7 @@
  */
 
 #include "Render/RadientFrameRenderTargets.hpp"
+#include "Render/RadientPBRRenderer.hpp"
 
 #include "Errors.hpp"
 
@@ -110,6 +111,8 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
     if (UpdateTargets)
     {
         // Free optional OIT storage before allocating replacement G-buffer and depth textures.
+        m_pClearOITLayersSRB.Release();
+        m_pOITAttenuationSRB.Release();
         m_RWOITLayersSRBs = {};
         m_OIT             = {};
     }
@@ -176,7 +179,7 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Renderer)
+RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const RadientPBRRenderer& Renderer)
 {
     if (Renderer.GetSettings().OITLayerCount == 0)
         return RADIENT_STATUS_UNSUPPORTED;
@@ -184,7 +187,8 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Rendere
     if (m_OIT)
         return RADIENT_STATUS_OK;
 
-    if (m_Depth[0] == nullptr ||
+    IBuffer* const pFrameAttribs = Renderer.GetFrameAttribsCB();
+    if (pFrameAttribs == nullptr || m_Depth[0] == nullptr ||
         m_Depth[0]->GetDesc().Width != m_Size.Width ||
         m_Depth[0]->GetDesc().Height != m_Size.Height)
     {
@@ -200,6 +204,16 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Rendere
     {
         return RADIENT_STATUS_FAILED;
     }
+
+    RefCntAutoPtr<IShaderResourceBinding> pClearLayersSRB;
+    Renderer.CreateClearOITLayersSRB(pFrameAttribs, OIT.Layers, &pClearLayersSRB);
+    if (pClearLayersSRB == nullptr)
+        return RADIENT_STATUS_FAILED;
+
+    RefCntAutoPtr<IShaderResourceBinding> pAttenuationSRB;
+    Renderer.CreateApplyOITAttenuationSRB(pFrameAttribs, OIT.Layers, OIT.Tail, &pAttenuationSRB);
+    if (pAttenuationSRB == nullptr)
+        return RADIENT_STATUS_FAILED;
 
     std::array<RefCntAutoPtr<IShaderResourceBinding>, 2> Bindings;
 
@@ -225,9 +239,31 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Rendere
         Bindings[1] = Bindings[0];
     }
 
-    m_OIT             = std::move(OIT);
-    m_RWOITLayersSRBs = std::move(Bindings);
-    m_SampleOITDepth  = SampleOITDepth;
+    m_OIT                = std::move(OIT);
+    m_pClearOITLayersSRB = std::move(pClearLayersSRB);
+    m_pOITAttenuationSRB = std::move(pAttenuationSRB);
+    m_RWOITLayersSRBs    = std::move(Bindings);
+    m_SampleOITDepth     = SampleOITDepth;
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientFrameRenderTargets::ClearOIT(IDeviceContext* pContext, const PBR_Renderer& Renderer) const
+{
+    if (pContext == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    if (m_pClearOITLayersSRB == nullptr)
+        return RADIENT_STATUS_OUT_OF_DATE;
+
+    pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    Renderer.ClearOITLayers(pContext, m_pClearOITLayersSRB, m_Size.Width, m_Size.Height);
+
+    const RADIENT_STATUS Status = BindOITLayers(pContext);
+    if (Status != RADIENT_STATUS_OK)
+        return Status;
+
+    // An empty tail has zero fragments and full transmittance.
+    constexpr float ClearTail[] = {0.f, 0.f, 0.f, 1.f};
+    pContext->ClearRenderTarget(m_OIT.Tail->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET), ClearTail, RESOURCE_STATE_TRANSITION_MODE_VERIFY);
     return RADIENT_STATUS_OK;
 }
 

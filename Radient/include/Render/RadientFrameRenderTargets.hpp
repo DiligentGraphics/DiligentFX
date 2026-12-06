@@ -35,6 +35,8 @@
 namespace Diligent
 {
 
+class RadientPBRRenderer;
+
 /// Owns the view's G-buffer, shader-readable depth history, and optional OIT resources.
 /// References the external output target supplied by the view.
 class RadientFrameRenderTargets
@@ -59,9 +61,13 @@ public:
     RADIENT_STATUS Prepare(IRenderDevice* pDevice, IRadientRenderTarget& Target);
 
     /// Allocates OIT resources on demand after Prepare(), using the view's PBR renderer.
-    RADIENT_STATUS                    PrepareOIT(const PBR_Renderer& Renderer);
+    RADIENT_STATUS                    PrepareOIT(const RadientPBRRenderer& Renderer);
     const PBR_Renderer::OITResources& GetOITResources() const { return m_OIT; }
     IShaderResourceBinding*           GetRWOITLayersSRB() const { return m_RWOITLayersSRBs[m_CurrentDepth]; }
+    IShaderResourceBinding*           GetOITAttenuationSRB() const { return m_pOITAttenuationSRB; }
+
+    /// Clears the layers and tail after the view's camera attributes have been uploaded.
+    RADIENT_STATUS ClearOIT(IDeviceContext* pContext, const PBR_Renderer& Renderer) const;
 
     RADIENT_STATUS BindGBuffer(IDeviceContext* pContext) const;
     RADIENT_STATUS BindOITLayers(IDeviceContext* pContext) const;
@@ -90,6 +96,8 @@ private:
     std::array<RefCntAutoPtr<ITexture>, 2>                    m_Depth;
 
     PBR_Renderer::OITResources                           m_OIT;
+    RefCntAutoPtr<IShaderResourceBinding>                m_pClearOITLayersSRB;
+    RefCntAutoPtr<IShaderResourceBinding>                m_pOITAttenuationSRB;
     std::array<RefCntAutoPtr<IShaderResourceBinding>, 2> m_RWOITLayersSRBs;
 
     ITextureView* m_pOutputColorRTV   = nullptr;
