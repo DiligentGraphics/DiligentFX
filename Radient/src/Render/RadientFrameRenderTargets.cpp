@@ -84,12 +84,12 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
     if (pDevice != nullptr && m_pOutputColorRTV == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
-    bool RecreateTargets = false;
+    bool TexturesNeedRecreation = false;
     for (Uint32 TargetIndex = 0; TargetIndex < GBUFFER_TARGET_COUNT; ++TargetIndex)
     {
         const GBufferTarget GBufferTargetId = static_cast<GBufferTarget>(TargetIndex);
         ITexture* const     pTexture        = m_GBuffer[TargetIndex];
-        RecreateTargets |=
+        TexturesNeedRecreation |=
             pTexture == nullptr ||
             pTexture->GetDesc().Width != Size.Width ||
             pTexture->GetDesc().Height != Size.Height ||
@@ -97,14 +97,24 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
     }
     for (ITexture* pTexture : m_Depth)
     {
-        RecreateTargets |=
+        TexturesNeedRecreation |=
             pTexture == nullptr ||
             pTexture->GetDesc().Width != Size.Width ||
             pTexture->GetDesc().Height != Size.Height ||
             pTexture->GetDesc().Format != DepthFormat;
     }
 
-    if (pDevice != nullptr && RecreateTargets)
+    const bool RecreateGPUTextures      = pDevice != nullptr && TexturesNeedRecreation;
+    const bool SizeChangedWithoutDevice = pDevice == nullptr && m_Size != Size;
+    const bool UpdateTargets            = RecreateGPUTextures || SizeChangedWithoutDevice;
+    if (UpdateTargets)
+    {
+        // Free optional OIT storage before allocating replacement G-buffer and depth textures.
+        m_RWOITLayersSRBs = {};
+        m_OIT             = {};
+    }
+
+    if (RecreateGPUTextures)
     {
         std::array<RefCntAutoPtr<ITexture>, GBUFFER_TARGET_COUNT> NewGBuffer;
         for (Uint32 TargetIndex = 0; TargetIndex < GBUFFER_TARGET_COUNT; ++TargetIndex)
@@ -154,15 +164,67 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
         m_Depth             = std::move(NewDepth);
         m_CurrentDepth      = 0;
         m_DepthHistoryValid = false;
-        ++m_Version;
     }
-    else if (pDevice == nullptr && m_Size != Size)
+
+    if (UpdateTargets)
     {
         ++m_Version;
     }
 
     m_Size = Size;
 
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Renderer)
+{
+    if (Renderer.GetSettings().OITLayerCount == 0)
+        return RADIENT_STATUS_UNSUPPORTED;
+
+    if (m_OIT)
+        return RADIENT_STATUS_OK;
+
+    if (m_Depth[0] == nullptr ||
+        m_Depth[0]->GetDesc().Width != m_Size.Width ||
+        m_Depth[0]->GetDesc().Height != m_Size.Height)
+    {
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
+    PBR_Renderer::OITResources OIT = Renderer.CreateOITResources(m_Size.Width, m_Size.Height);
+    if (!OIT ||
+        OIT.Layers->GetDefaultView(BUFFER_VIEW_UNORDERED_ACCESS) == nullptr ||
+        OIT.Layers->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE) == nullptr ||
+        OIT.Tail->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET) == nullptr ||
+        OIT.Tail->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) == nullptr)
+    {
+        return RADIENT_STATUS_FAILED;
+    }
+
+    std::array<RefCntAutoPtr<IShaderResourceBinding>, 2> Bindings;
+    if (Renderer.GetDevice()->GetDeviceInfo().IsWebGPUDevice())
+    {
+        // WebGPU samples opaque depth in the shader, so each depth texture needs its own SRB.
+        for (Uint32 Index = 0; Index < Bindings.size(); ++Index)
+        {
+            ITextureView* const pDepthSRV = m_Depth[Index]->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+            Renderer.CreateRWOITLayersSRB(OIT.Layers, pDepthSRV, Bindings[Index].GetAddressOfEmpty());
+            if (Bindings[Index] == nullptr)
+                return RADIENT_STATUS_FAILED;
+        }
+    }
+    else
+    {
+        // Hardware depth testing lets both slots share an SRB.
+        Renderer.CreateRWOITLayersSRB(OIT.Layers, nullptr, Bindings[0].GetAddressOfEmpty());
+        if (Bindings[0] == nullptr)
+            return RADIENT_STATUS_FAILED;
+
+        Bindings[1] = Bindings[0];
+    }
+
+    m_OIT             = std::move(OIT);
+    m_RWOITLayersSRBs = std::move(Bindings);
     return RADIENT_STATUS_OK;
 }
 

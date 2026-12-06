@@ -27,6 +27,7 @@
 #pragma once
 
 #include "RadientRenderer.h"
+#include "PBR_Renderer.hpp"
 #include "RefCntAutoPtr.hpp"
 
 #include <array>
@@ -34,8 +35,8 @@
 namespace Diligent
 {
 
-/// Owns the fixed Tessera G-buffer and shader-readable depth history, and
-/// references the external output target supplied by the view.
+/// Owns the view's G-buffer, shader-readable depth history, and optional OIT resources.
+/// References the external output target supplied by the view.
 class RadientFrameRenderTargets
 {
 public:
@@ -56,8 +57,14 @@ public:
     static const Char*    GetGBufferName(GBufferTarget Target) noexcept;
 
     RADIENT_STATUS Prepare(IRenderDevice* pDevice, IRadientRenderTarget& Target);
-    void           ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
-    void           CommitFrame() noexcept;
+
+    /// Allocates OIT resources on demand after Prepare(), using the view's PBR renderer.
+    RADIENT_STATUS                    PrepareOIT(const PBR_Renderer& Renderer);
+    const PBR_Renderer::OITResources& GetOITResources() const { return m_OIT; }
+    IShaderResourceBinding*           GetRWOITLayersSRB() const { return m_RWOITLayersSRBs[m_CurrentDepth]; }
+
+    void ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
+    void CommitFrame() noexcept;
 
     const RadientExtent2D& GetSize() const;
     Uint32                 GetVersion() const;
@@ -78,6 +85,9 @@ private:
 
     std::array<RefCntAutoPtr<ITexture>, GBUFFER_TARGET_COUNT> m_GBuffer;
     std::array<RefCntAutoPtr<ITexture>, 2>                    m_Depth;
+
+    PBR_Renderer::OITResources                           m_OIT;
+    std::array<RefCntAutoPtr<IShaderResourceBinding>, 2> m_RWOITLayersSRBs;
 
     ITextureView* m_pOutputColorRTV   = nullptr;
     Uint32        m_CurrentDepth      = 0;

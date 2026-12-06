@@ -2968,14 +2968,28 @@ const char* PBR_Renderer::GetDebugViewTypeString(DebugViewType DebugView)
 
 PBR_Renderer::OITResources PBR_Renderer::CreateOITResources(IRenderDevice* pDevice, Uint32 Width, Uint32 Height, Uint32 LayerCount)
 {
-    VERIFY_EXPR(pDevice != nullptr && Width > 0 && Height > 0 && LayerCount > 0);
+    if (pDevice == nullptr || Width == 0 || Height == 0 || LayerCount == 0)
+    {
+        LOG_ERROR_MESSAGE("OIT resources require a render device, nonzero dimensions, and at least one layer");
+        return {};
+    }
+
+    // GetOITLayerDataOffset uses a 32-bit unsigned index into the layer buffer.
+    constexpr Uint64 MaxLayerEntries = Uint64{1} << 32;
+    const Uint64     PixelCount      = Uint64{Width} * Height;
+    if (PixelCount > MaxLayerEntries / LayerCount)
+    {
+        LOG_ERROR_MESSAGE("OIT layer buffer for ", Width, "x", Height, " pixels and ", LayerCount,
+                          " layers exceeds the shader's 32-bit index range");
+        return {};
+    }
 
     OITResources Resources;
 
     {
         BufferDesc BuffDesc;
         BuffDesc.Name              = "OIT Layers";
-        BuffDesc.Size              = Width * Height * LayerCount * sizeof(Uint32);
+        BuffDesc.Size              = PixelCount * LayerCount * sizeof(Uint32);
         BuffDesc.Mode              = BUFFER_MODE_STRUCTURED;
         BuffDesc.ElementByteStride = sizeof(Uint32);
         BuffDesc.BindFlags         = BIND_SHADER_RESOURCE | BIND_UNORDERED_ACCESS;
