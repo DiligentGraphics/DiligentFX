@@ -158,22 +158,51 @@ void RadientPBRRenderer::InitMaterialSRBVars(IShaderResourceBinding* pSRB,
 }
 
 RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateFrameSRB(
-    RadientIBLResources*            pResources,
-    const RadientPBRFrameResources& Resources)
+    RadientIBLResources*            pIBLResources,
+    const RadientPBRFrameResources& FrameResources)
 {
-    if (pResources == nullptr || m_pFrameAttribsCB == nullptr)
+    return GetOrCreateFrameSRBImpl(pIBLResources, FrameResources, nullptr);
+}
+
+RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateTransparentFrameSRB(
+    RadientIBLResources*            pIBLResources,
+    const RadientPBRFrameResources& FrameResources,
+    const OITResources&             OITResources)
+{
+    if (GetSettings().OITLayerCount == 0 || !OITResources)
+        return {};
+
+    return GetOrCreateFrameSRBImpl(pIBLResources, FrameResources, &OITResources);
+}
+
+void RadientPBRRenderer::InvalidateTransparentFrameSRB(const RadientIBLResources* pIBLResources) noexcept
+{
+    m_FrameSRBCache.InvalidateTransparentSRB(pIBLResources);
+}
+
+RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateFrameSRBImpl(
+    RadientIBLResources*            pIBLResources,
+    const RadientPBRFrameResources& FrameResources,
+    const OITResources*             pOITResources)
+{
+    if (pIBLResources == nullptr || m_pFrameAttribsCB == nullptr)
         return {};
 
     const RadientFrameSRBResourceVersions ResourceVersions{
-        Resources.JointsBufferVersion,
-        Resources.MorphTargetBufferVersion,
+        FrameResources.JointsBufferVersion,
+        FrameResources.MorphTargetBufferVersion,
     };
-    if (RefCntAutoPtr<IShaderResourceBinding> pCachedSRB = m_FrameSRBCache.Get(pResources, ResourceVersions))
+    RadientFrameSRBOITKey OITKey;
+    if (pOITResources != nullptr)
+    {
+        OITKey = {pOITResources->Layers, pOITResources->Tail};
+    }
+    if (RefCntAutoPtr<IShaderResourceBinding> pCachedSRB = m_FrameSRBCache.Get(pIBLResources, ResourceVersions, OITKey))
         return pCachedSRB;
 
     if (GetSettings().MaxJointCount > 0 &&
         GetSettings().JointsBufferMode == JOINTS_BUFFER_MODE_STRUCTURED &&
-        Resources.pJointsBuffer == nullptr)
+        FrameResources.pJointsBuffer == nullptr)
     {
         UNEXPECTED("Structured joint buffer is not initialized");
         return {};
@@ -186,18 +215,19 @@ RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateFrameSRB(
 
     InitCommonSRBVarsAttribs Attribs;
     Attribs.pFrameAttribs              = m_pFrameAttribsCB;
-    Attribs.pJointsBuffer              = Resources.pJointsBuffer;
-    Attribs.pMorphTargetDeltas         = Resources.pMorphTargetBuffer;
+    Attribs.pJointsBuffer              = FrameResources.pJointsBuffer;
+    Attribs.pMorphTargetDeltas         = FrameResources.pMorphTargetBuffer;
     Attribs.BindPrimitiveAttribsBuffer = false;
     Attribs.BindMaterialAttribsBuffer  = false;
     InitCommonSRBVars(pFrameSRB, Attribs);
     SetIBLResourceViews(pFrameSRB,
-                        pResources->GetIrradianceCubeSRV(),
-                        pResources->GetPrefilteredEnvMapSRV(),
-                        pResources->GetPrefilteredSheenEnvMapSRV());
-    SetOITResources(pFrameSRB, m_DummyOITResources);
+                        pIBLResources->GetIrradianceCubeSRV(),
+                        pIBLResources->GetPrefilteredEnvMapSRV(),
+                        pIBLResources->GetPrefilteredSheenEnvMapSRV());
+    // Layer collection writes the real OIT resources, so the regular frame SRB must not read them.
+    SetOITResources(pFrameSRB, pOITResources != nullptr ? *pOITResources : m_DummyOITResources);
 
-    m_FrameSRBCache.Add(pResources, pFrameSRB, ResourceVersions);
+    m_FrameSRBCache.Add(pIBLResources, pFrameSRB, ResourceVersions, OITKey);
     return pFrameSRB;
 }
 

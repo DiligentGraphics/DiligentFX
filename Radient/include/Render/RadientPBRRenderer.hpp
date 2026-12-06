@@ -35,6 +35,7 @@ namespace Diligent
 {
 
 /// Renderer-wide resources captured by an immutable frame SRB.
+/// Advance each version whenever the corresponding buffer object is replaced.
 struct RadientPBRFrameResources
 {
     IBuffer* pJointsBuffer            = nullptr;
@@ -58,10 +59,17 @@ public:
     static DebugViewType GetDebugViewType(RADIENT_DEBUG_VISUALIZATION DebugVisualization) noexcept;
 
     /// Returns the cached frame SRB for passes that do not sample OIT layers,
-    /// creating it if necessary. Each buffer version must change whenever the
-    /// corresponding buffer object is replaced.
-    RefCntAutoPtr<IShaderResourceBinding> GetOrCreateFrameSRB(RadientIBLResources*            pResources,
-                                                              const RadientPBRFrameResources& Resources = {});
+    /// creating it if necessary.
+    RefCntAutoPtr<IShaderResourceBinding> GetOrCreateFrameSRB(RadientIBLResources*            pIBLResources,
+                                                              const RadientPBRFrameResources& FrameResources = {});
+
+    /// Returns the frame SRB that samples the view's OIT layers and tail.
+    RefCntAutoPtr<IShaderResourceBinding> GetOrCreateTransparentFrameSRB(RadientIBLResources*            pIBLResources,
+                                                                         const RadientPBRFrameResources& FrameResources,
+                                                                         const OITResources&             OITResources);
+
+    /// Release the cached binding before resizing the view's OIT resources.
+    void InvalidateTransparentFrameSRB(const RadientIBLResources* pIBLResources) noexcept;
 
     /// Initializes common material resources and binds the primitive and shared
     /// material attribute buffers so passes can select records through dynamic offsets.
@@ -75,6 +83,10 @@ protected:
     virtual void CreateCustomSignature(PipelineResourceSignatureDescX&& SignatureDesc) override final;
 
 private:
+    RefCntAutoPtr<IShaderResourceBinding> GetOrCreateFrameSRBImpl(RadientIBLResources*            pIBLResources,
+                                                                  const RadientPBRFrameResources& FrameResources,
+                                                                  const OITResources*             pOITResources);
+
     RefCntAutoPtr<IBuffer> m_pFrameAttribsCB;
     OITResources           m_DummyOITResources;
     RadientFrameSRBCache   m_FrameSRBCache;

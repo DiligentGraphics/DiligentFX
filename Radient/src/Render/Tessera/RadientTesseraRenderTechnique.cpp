@@ -161,6 +161,18 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
 
     ViewRenderState& ViewState = GetOrCreateViewRenderState(pView);
 
+    if (ViewState.FrameTargets.GetOITResources())
+    {
+        // Drop the cached reference before Prepare() replaces the view's OIT storage.
+        RadientExtent2D Size;
+        ViewDesc.pRenderTarget->GetSize(Size);
+        RadientPBRRenderer* const pRenderer = m_GeometryRenderer.GetRenderer();
+        if (pRenderer != nullptr && Size != ViewState.FrameTargets.GetSize())
+        {
+            pRenderer->InvalidateTransparentFrameSRB(pView->GetIBLResources());
+        }
+    }
+
     RADIENT_STATUS FrameStatus = ViewState.FrameTargets.Prepare(Context.pDevice, *ViewDesc.pRenderTarget);
     if (RADIENT_FAILED(FrameStatus) || Context.pDevice == nullptr || Context.pContext == nullptr)
         return FrameStatus;

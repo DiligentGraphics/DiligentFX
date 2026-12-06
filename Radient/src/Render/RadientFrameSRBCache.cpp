@@ -40,45 +40,75 @@ class RadientFrameSRBCacheState final
 public:
     void Add(const RadientIBLResources*             pResources,
              IShaderResourceBinding*                pSRB,
-             const RadientFrameSRBResourceVersions& ResourceVersions)
+             const RadientFrameSRBResourceVersions& ResourceVersions,
+             RadientFrameSRBOITKey                  OIT)
     {
-        // Release a replaced SRB after unlocking because final object release
-        // may invoke external code.
-        RefCntAutoPtr<IShaderResourceBinding> pReplacedSRB;
+        // Release replaced bindings after unlocking because final release may invoke external code.
+        Entry                                 Stale;
+        RefCntAutoPtr<IShaderResourceBinding> pNewSRB{pSRB};
+        std::lock_guard<std::mutex>           Lock{m_Mutex};
+        Entry&                                Cached = m_SRBs[pResources];
+        if (Cached.ResourceVersions != ResourceVersions)
         {
-            std::lock_guard<std::mutex> Lock{m_Mutex};
-            auto [It, Inserted] = m_SRBs.emplace(pResources, Entry{});
-            if (!Inserted)
-                pReplacedSRB = std::move(It->second.pSRB);
+            Stale                   = std::exchange(Cached, Entry{});
+            Cached.ResourceVersions = ResourceVersions;
+        }
 
-            It->second.pSRB             = pSRB;
-            It->second.ResourceVersions = ResourceVersions;
+        if (OIT)
+        {
+            Cached.pTransparentSRB.swap(pNewSRB);
+            Cached.OIT = OIT;
+        }
+        else
+        {
+            Cached.pSRB.swap(pNewSRB);
         }
     }
 
     RefCntAutoPtr<IShaderResourceBinding> Get(const RadientIBLResources*             pResources,
-                                              const RadientFrameSRBResourceVersions& ResourceVersions) const noexcept
+                                              const RadientFrameSRBResourceVersions& ResourceVersions,
+                                              RadientFrameSRBOITKey                  OIT) const noexcept
     {
         std::lock_guard<std::mutex> Lock{m_Mutex};
         const auto                  It = m_SRBs.find(pResources);
-        return It != m_SRBs.end() && It->second.ResourceVersions == ResourceVersions ?
-            It->second.pSRB :
-            RefCntAutoPtr<IShaderResourceBinding>{};
+        if (It == m_SRBs.end() || It->second.ResourceVersions != ResourceVersions)
+            return {};
+
+        const Entry& Cached = It->second;
+        if (!OIT)
+            return Cached.pSRB;
+        if (Cached.OIT.pLayers != OIT.pLayers || Cached.OIT.pTail != OIT.pTail)
+            return {};
+        return Cached.pTransparentSRB;
+    }
+
+    void InvalidateTransparentSRB(const RadientIBLResources* pResources) noexcept
+    {
+        RefCntAutoPtr<IShaderResourceBinding> pRemovedSRB;
+        std::lock_guard<std::mutex>           Lock{m_Mutex};
+        const auto                            It = m_SRBs.find(pResources);
+        if (It == m_SRBs.end())
+            return;
+
+        pRemovedSRB    = std::move(It->second.pTransparentSRB);
+        It->second.OIT = {};
+        if (It->second.pSRB == nullptr)
+        {
+            m_SRBs.erase(It);
+        }
     }
 
     void Remove(const RadientIBLResources* pResources) noexcept
     {
-        // Release the SRB after unlocking because final object release may invoke external code.
-        RefCntAutoPtr<IShaderResourceBinding> pRemovedSRB;
-        {
-            std::lock_guard<std::mutex> Lock{m_Mutex};
-            const auto                  It = m_SRBs.find(pResources);
-            if (It != m_SRBs.end())
-            {
-                pRemovedSRB = std::move(It->second.pSRB);
-                m_SRBs.erase(It);
-            }
-        }
+        // Destroy both bindings outside the lock.
+        Entry                       Removed;
+        std::lock_guard<std::mutex> Lock{m_Mutex};
+        const auto                  It = m_SRBs.find(pResources);
+        if (It == m_SRBs.end())
+            return;
+
+        Removed = std::move(It->second);
+        m_SRBs.erase(It);
     }
 
     size_t GetSize() const noexcept
@@ -91,7 +121,9 @@ private:
     struct Entry
     {
         RefCntAutoPtr<IShaderResourceBinding> pSRB;
+        RefCntAutoPtr<IShaderResourceBinding> pTransparentSRB;
         RadientFrameSRBResourceVersions       ResourceVersions;
+        RadientFrameSRBOITKey                 OIT;
     };
 
     mutable std::mutex m_Mutex;
@@ -135,19 +167,26 @@ RadientFrameSRBCache::~RadientFrameSRBCache()
 
 void RadientFrameSRBCache::Add(RadientIBLResources*                   pResources,
                                IShaderResourceBinding*                pSRB,
-                               const RadientFrameSRBResourceVersions& ResourceVersions)
+                               const RadientFrameSRBResourceVersions& ResourceVersions,
+                               RadientFrameSRBOITKey                  OIT)
 {
     VERIFY_EXPR(pResources != nullptr);
     VERIFY_EXPR(pSRB != nullptr);
 
     pResources->SetCache(m_pState);
-    m_pState->Add(pResources, pSRB, ResourceVersions);
+    m_pState->Add(pResources, pSRB, ResourceVersions, OIT);
 }
 
 RefCntAutoPtr<IShaderResourceBinding> RadientFrameSRBCache::Get(const RadientIBLResources*             pResources,
-                                                                const RadientFrameSRBResourceVersions& ResourceVersions) const noexcept
+                                                                const RadientFrameSRBResourceVersions& ResourceVersions,
+                                                                RadientFrameSRBOITKey                  OIT) const noexcept
 {
-    return pResources != nullptr ? m_pState->Get(pResources, ResourceVersions) : RefCntAutoPtr<IShaderResourceBinding>{};
+    return pResources != nullptr ? m_pState->Get(pResources, ResourceVersions, OIT) : RefCntAutoPtr<IShaderResourceBinding>{};
+}
+
+void RadientFrameSRBCache::InvalidateTransparentSRB(const RadientIBLResources* pResources) noexcept
+{
+    m_pState->InvalidateTransparentSRB(pResources);
 }
 
 size_t RadientFrameSRBCache::GetSize() const noexcept

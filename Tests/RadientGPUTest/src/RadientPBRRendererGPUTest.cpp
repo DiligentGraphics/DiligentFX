@@ -34,6 +34,7 @@
 #include "gtest/gtest.h"
 
 #include <limits>
+#include <memory>
 #include <stdexcept>
 
 using namespace Diligent;
@@ -253,6 +254,173 @@ TEST(RadientPBRRendererGPUTest, RefreshesFrameSRBWhenRendererBuffersChange)
         pSecondSRB->GetVariableByName(SHADER_TYPE_VERTEX, "g_MorphTargetDeltas");
     ASSERT_NE(pSecondMorphTargetsVar, nullptr);
     EXPECT_EQ(pSecondMorphTargetsVar->Get(), pSecondMorphTargetBuffer->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE));
+}
+
+class RadientPBRRendererOITGPUTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        GPUTestingEnvironment* const pEnv = GPUTestingEnvironment::GetInstance();
+        pDevice                           = pEnv->GetDevice();
+        ASSERT_NE(pDevice, nullptr);
+        if (!pDevice->GetDeviceInfo().Features.ComputeShaders)
+        {
+            GTEST_SKIP() << "OIT requires compute shaders.";
+        }
+
+        PBR_Renderer::CreateInfo CI{};
+        CI.EnableIBL                 = false;
+        CI.EnableSheen               = false;
+        CI.CreateDefaultTextures     = false;
+        CI.MaxJointCount             = 1;
+        CI.JointsBufferMode          = PBR_Renderer::JOINTS_BUFFER_MODE_STRUCTURED;
+        CI.MaxActiveMorphTargetCount = 1;
+        CI.OITLayerCount             = 4;
+        pRenderer                    = std::make_unique<RadientPBRRenderer>(pDevice, nullptr, pEnv->GetDeviceContext(), CI);
+
+        Frame.pJointsBuffer      = pRenderer->GetJointsBuffer();
+        Frame.pMorphTargetBuffer = pRenderer->GetMorphTargetBuffer();
+        ASSERT_NE(Frame.pJointsBuffer, nullptr);
+        ASSERT_NE(Frame.pMorphTargetBuffer, nullptr);
+        OIT = pRenderer->CreateOITResources(4, 4);
+        ASSERT_TRUE(OIT);
+    }
+
+    RefCntAutoPtr<IShaderResourceBinding> GetRegularSRB()
+    {
+        return pRenderer->GetOrCreateFrameSRB(&IBL, Frame);
+    }
+
+    RefCntAutoPtr<IShaderResourceBinding> GetTransparentSRB()
+    {
+        return pRenderer->GetOrCreateTransparentFrameSRB(&IBL, Frame, OIT);
+    }
+
+    static IDeviceObject* GetBinding(IShaderResourceBinding* pSRB, SHADER_TYPE Stage, const char* Name)
+    {
+        IShaderResourceVariable* const pVar = pSRB->GetVariableByName(Stage, Name);
+        EXPECT_NE(pVar, nullptr) << Name;
+        return pVar != nullptr ? pVar->Get() : nullptr;
+    }
+
+    void CheckTransparentSRB(IShaderResourceBinding* pSRB)
+    {
+        ASSERT_NE(pSRB, nullptr);
+        EXPECT_EQ(GetBinding(pSRB, SHADER_TYPE_PIXEL, "g_OITLayers"), OIT.Layers->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE));
+        EXPECT_EQ(GetBinding(pSRB, SHADER_TYPE_PIXEL, "g_OITTail"), OIT.Tail->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+        EXPECT_EQ(GetTransparentSRB().RawPtr(), pSRB);
+    }
+
+    GPUTestingEnvironment::ScopedReset  AutoReset;
+    IRenderDevice*                      pDevice = nullptr;
+    std::unique_ptr<RadientPBRRenderer> pRenderer;
+    RadientIBLResources                 IBL{nullptr, nullptr, nullptr};
+    RadientPBRFrameResources            Frame;
+    PBR_Renderer::OITResources          OIT;
+};
+
+TEST_F(RadientPBRRendererOITGPUTest, CachesRegularAndTransparentFrameSRBs)
+{
+    const RefCntAutoPtr<IShaderResourceBinding> pRegular = GetRegularSRB();
+    ASSERT_NE(pRegular, nullptr);
+    EXPECT_EQ(pRenderer->GetOrCreateTransparentFrameSRB(&IBL, Frame, {}), nullptr);
+
+    const RefCntAutoPtr<IShaderResourceBinding> pTransparent = GetTransparentSRB();
+    CheckTransparentSRB(pTransparent);
+    EXPECT_NE(pRegular, pTransparent);
+    EXPECT_EQ(GetRegularSRB(), pRegular);
+
+    // Layer collection needs populated bindings that do not alias its write targets.
+    IDeviceObject* const pLayers = GetBinding(pRegular, SHADER_TYPE_PIXEL, "g_OITLayers");
+    IDeviceObject* const pTail   = GetBinding(pRegular, SHADER_TYPE_PIXEL, "g_OITTail");
+    ASSERT_NE(pLayers, nullptr);
+    ASSERT_NE(pTail, nullptr);
+    EXPECT_NE(pLayers, OIT.Layers->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE));
+    EXPECT_NE(pTail, OIT.Tail->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+}
+
+TEST_F(RadientPBRRendererOITGPUTest, RefreshesTransparentFrameSRBWhenOITResourcesChange)
+{
+    const RefCntAutoPtr<IShaderResourceBinding> pInitial = GetTransparentSRB();
+    const RefCntAutoPtr<IShaderResourceBinding> pRegular = GetRegularSRB();
+    ASSERT_NE(pRegular, nullptr);
+    CheckTransparentSRB(pInitial);
+
+    const PBR_Renderer::OITResources Replacement = pRenderer->CreateOITResources(4, 4);
+    ASSERT_TRUE(Replacement);
+    OIT.Layers                                             = Replacement.Layers;
+    const RefCntAutoPtr<IShaderResourceBinding> pNewLayers = GetTransparentSRB();
+    EXPECT_NE(pNewLayers, pInitial);
+    CheckTransparentSRB(pNewLayers);
+    EXPECT_EQ(GetRegularSRB(), pRegular);
+
+    OIT.Tail                                             = Replacement.Tail;
+    const RefCntAutoPtr<IShaderResourceBinding> pNewTail = GetTransparentSRB();
+    EXPECT_NE(pNewTail, pNewLayers);
+    CheckTransparentSRB(pNewTail);
+    EXPECT_EQ(GetRegularSRB(), pRegular);
+}
+
+TEST_F(RadientPBRRendererOITGPUTest, RefreshesBothFrameSRBsWhenRendererBuffersChange)
+{
+    const RefCntAutoPtr<IShaderResourceBinding> pRegular     = GetRegularSRB();
+    const RefCntAutoPtr<IShaderResourceBinding> pTransparent = GetTransparentSRB();
+    ASSERT_NE(pRegular, nullptr);
+    ASSERT_NE(pTransparent, nullptr);
+
+    const auto CheckBuffers = [this](IShaderResourceBinding* pSRB) {
+        ASSERT_NE(pSRB, nullptr);
+        EXPECT_EQ(GetBinding(pSRB, SHADER_TYPE_VERTEX, "g_JointTransforms"), Frame.pJointsBuffer->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE));
+        EXPECT_EQ(GetBinding(pSRB, SHADER_TYPE_VERTEX, "g_MorphTargetDeltas"), Frame.pMorphTargetBuffer->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE));
+    };
+
+    // Either pass may be the first to encounter a new shared buffer version.
+    RefCntAutoPtr<IBuffer> pJoints;
+    pDevice->CreateBuffer(Frame.pJointsBuffer->GetDesc(), nullptr, &pJoints);
+    ASSERT_NE(pJoints, nullptr);
+    Frame.pJointsBuffer = pJoints;
+    ++Frame.JointsBufferVersion;
+    const RefCntAutoPtr<IShaderResourceBinding> pRegularWithJoints     = GetRegularSRB();
+    const RefCntAutoPtr<IShaderResourceBinding> pTransparentWithJoints = GetTransparentSRB();
+    EXPECT_NE(pRegularWithJoints, pRegular);
+    EXPECT_NE(pTransparentWithJoints, pTransparent);
+    CheckBuffers(pRegularWithJoints);
+    CheckBuffers(pTransparentWithJoints);
+
+    RefCntAutoPtr<IBuffer> pMorphTargets;
+    pDevice->CreateBuffer(Frame.pMorphTargetBuffer->GetDesc(), nullptr, &pMorphTargets);
+    ASSERT_NE(pMorphTargets, nullptr);
+    Frame.pMorphTargetBuffer = pMorphTargets;
+    ++Frame.MorphTargetBufferVersion;
+    const RefCntAutoPtr<IShaderResourceBinding> pTransparentWithMorphs = GetTransparentSRB();
+    const RefCntAutoPtr<IShaderResourceBinding> pRegularWithMorphs     = GetRegularSRB();
+    EXPECT_NE(pTransparentWithMorphs, pTransparentWithJoints);
+    EXPECT_NE(pRegularWithMorphs, pRegularWithJoints);
+    CheckBuffers(pTransparentWithMorphs);
+    CheckBuffers(pRegularWithMorphs);
+}
+
+TEST_F(RadientPBRRendererOITGPUTest, InvalidatesOnlyTransparentFrameSRB)
+{
+    const RefCntAutoPtr<IShaderResourceBinding> pRegular = GetRegularSRB();
+    ASSERT_NE(pRegular, nullptr);
+    RadientIBLResources                         OtherView{nullptr, nullptr, nullptr};
+    const RefCntAutoPtr<IShaderResourceBinding> pOther = pRenderer->GetOrCreateTransparentFrameSRB(&OtherView, Frame, OIT);
+    ASSERT_NE(pOther, nullptr);
+
+    // Only the cache should own this binding when the view starts resizing.
+    RefCntWeakPtr<IShaderResourceBinding> WeakTransparent{GetTransparentSRB()};
+    ASSERT_NE(WeakTransparent.Lock(), nullptr);
+    pRenderer->InvalidateTransparentFrameSRB(&IBL);
+    EXPECT_EQ(WeakTransparent.Lock(), nullptr);
+    EXPECT_EQ(GetRegularSRB(), pRegular);
+    EXPECT_EQ(pRenderer->GetOrCreateTransparentFrameSRB(&OtherView, Frame, OIT), pOther);
+
+    OIT = pRenderer->CreateOITResources(8, 8);
+    ASSERT_TRUE(OIT);
+    CheckTransparentSRB(GetTransparentSRB());
+    EXPECT_EQ(GetRegularSRB(), pRegular);
 }
 
 TEST(RadientPBRRendererGPUTest, ViewsOwnIndependentIBLResources)

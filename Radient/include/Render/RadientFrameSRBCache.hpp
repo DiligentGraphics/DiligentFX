@@ -35,7 +35,18 @@
 namespace Diligent
 {
 
+struct IBuffer;
+struct ITexture;
 class RadientFrameSRBCacheState;
+
+/// An empty key selects the regular frame SRB. The transparent SRB keeps both resources alive.
+struct RadientFrameSRBOITKey
+{
+    const IBuffer*  pLayers = nullptr;
+    const ITexture* pTail   = nullptr;
+
+    explicit operator bool() const noexcept { return pLayers != nullptr; }
+};
 
 /// Versions of renderer-wide buffers captured by an immutable frame SRB.
 struct RadientFrameSRBResourceVersions
@@ -55,9 +66,9 @@ struct RadientFrameSRBResourceVersions
     }
 };
 
-/// View-owned IBL resources used as the identity of a cached frame SRB.
+/// View-owned IBL resources used as the identity of the cached frame SRBs.
 /// The object address is stable for its lifetime and its destructor automatically
-/// removes the associated SRB from the renderer cache.
+/// removes both SRBs from the renderer cache.
 class RadientIBLResources final
 {
 public:
@@ -101,7 +112,7 @@ private:
 };
 
 /// Renderer-owned cache of immutable frame SRBs associated with view IBL resources.
-/// The cache does not retain the resource bundle; destroying the bundle evicts its SRB.
+/// Destroying the resource bundle evicts both bindings.
 class RadientFrameSRBCache final
 {
 public:
@@ -115,16 +126,19 @@ public:
     RadientFrameSRBCache& operator=(RadientFrameSRBCache&&)      = delete;
     // clang-format on
 
-    /// Adds or replaces the SRB for the specified resource versions.
+    /// Changing either shared buffer version invalidates both bindings.
     void Add(RadientIBLResources*                   pResources,
              IShaderResourceBinding*                pSRB,
-             const RadientFrameSRBResourceVersions& ResourceVersions = {});
+             const RadientFrameSRBResourceVersions& ResourceVersions = {},
+             RadientFrameSRBOITKey                  OIT              = {});
 
     /// Returns a strong reference that remains valid if the cache entry is
-    /// concurrently removed. Returns null when the cached entry has a
-    /// different resource versions.
+    /// concurrently removed. Returns null if the requested resources differ.
     RefCntAutoPtr<IShaderResourceBinding> Get(const RadientIBLResources*             pResources,
-                                              const RadientFrameSRBResourceVersions& ResourceVersions = {}) const noexcept;
+                                              const RadientFrameSRBResourceVersions& ResourceVersions = {},
+                                              RadientFrameSRBOITKey                  OIT              = {}) const noexcept;
+
+    void InvalidateTransparentSRB(const RadientIBLResources* pResources) noexcept;
 
     size_t GetSize() const noexcept;
 
