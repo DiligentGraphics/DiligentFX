@@ -865,7 +865,16 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
         PSOFlags |= PBR_Renderer::PSO_FLAG_USE_MORPH_TARGETS;
     }
 
-    const PipelineConfig& Pipeline = AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ? m_BlendPipeline : m_DefaultPipeline;
+    // Transparency displays material opacity as opaque grayscale. Keep the material in the
+    // blend draw list, but use an opaque PSO to avoid OIT sampling and additive blending.
+    PBR_Renderer::ALPHA_MODE PSOAlphaMode = AlphaMode;
+    if (AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND &&
+        m_DebugView == PBR_Renderer::DebugViewType::Transparency &&
+        pRenderer->GetSettings().OITLayerCount > 0)
+    {
+        PSOAlphaMode = PBR_Renderer::ALPHA_MODE_OPAQUE;
+    }
+    const PipelineConfig& Pipeline = PSOAlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ? m_BlendPipeline : m_DefaultPipeline;
     PSOFlags |=
         PBR_Renderer::PSO_FLAG_USE_TEXTURE_ATLAS |
         PBR_Renderer::PSO_FLAG_ENABLE_TEXCOORD_TRANSFORM |
@@ -895,7 +904,7 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
     const PBR_Renderer::PSOKey PsoKey{
         m_PassType,
         PSOFlags | Pipeline.OutputFlags,
-        AlphaMode,
+        PSOAlphaMode,
         TesseraMaterialData.IsDoubleSided() ? CULL_MODE_NONE : CULL_MODE_BACK,
         m_DebugView,
         PBR_Renderer::LoadingAnimationMode::None,

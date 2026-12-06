@@ -235,13 +235,14 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         FrameStatus = CombineDependencyStatus(FrameStatus, ViewStatus);
     }
 
-    const auto PrepareGeometryPass = [&](RadientTesseraGeometryPass& Pass) {
+    const PBR_Renderer::DebugViewType DebugView           = RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization);
+    const auto                        PrepareGeometryPass = [&](RadientTesseraGeometryPass& Pass) {
         return Pass.Prepare(m_GeometryRenderer,
                             Context.pDevice,
                             Context.pContext,
                             pSceneState->DrawableCache,
                             ViewState.FrameTargets,
-                            RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization),
+                            DebugView,
                             ViewDesc.EnableIBL);
     };
 
@@ -250,6 +251,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         return GeometryPassStatus;
 
     const bool UseOIT = pPBRRenderer->GetSettings().OITLayerCount > 0 &&
+        DebugView != PBR_Renderer::DebugViewType::Transparency &&
         !pSceneState->DrawableCache.GetDrawList(PBR_Renderer::ALPHA_MODE_BLEND).IsEmpty();
     if (UseOIT)
     {
@@ -268,7 +270,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
     }
     else if (pSceneState->UseOIT)
     {
-        // The layer pass will not consume the removal of the last blended drawable.
+        // The inactive layer pass will miss drawable changes until OIT resumes.
         pSceneState->OITLayersPass.ClearBatches();
     }
     pSceneState->UseOIT = UseOIT;
