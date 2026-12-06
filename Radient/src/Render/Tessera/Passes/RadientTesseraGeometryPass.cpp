@@ -770,9 +770,10 @@ void RadientTesseraGeometryPass::SyncDrawablePassData(RadientTesseraGeometryRend
 
             for (const RadientDrawItem& DrawItem : DrawableCache.GetDrawList(AlphaMode).GetItems())
             {
-                const RadientDrawableSlot* pDrawable = DrawableCache.GetDrawableSlot(DrawItem.DrawableID);
-                if (pDrawable != nullptr)
-                    UpdateDrawablePassData(Renderer, *pDrawable, DrawItem.DrawableID);
+                if (const RadientDrawableSlot* pDrawable = DrawableCache.GetDrawableSlot(DrawItem.DrawableID))
+                {
+                    AddDrawablePassData(Renderer, *pDrawable, DrawItem.DrawableID);
+                }
             }
         }
         return;
@@ -780,16 +781,17 @@ void RadientTesseraGeometryPass::SyncDrawablePassData(RadientTesseraGeometryRend
 
     for (const RadientDrawableChange& Change : DrawableCache.GetDrawableChanges())
     {
+        // An updated drawable may no longer belong to this pass.
+        InvalidateDrawablePassData(Change.DrawableID);
         if (Change.Type == RadientDrawableChangeType::Removed)
         {
-            InvalidateDrawablePassData(Change.DrawableID);
             continue;
         }
 
         if (const RadientDrawableSlot* pDrawable = DrawableCache.GetDrawableSlot(Change.DrawableID))
-            UpdateDrawablePassData(Renderer, *pDrawable, Change.DrawableID);
-        else
-            InvalidateDrawablePassData(Change.DrawableID);
+        {
+            AddDrawablePassData(Renderer, *pDrawable, Change.DrawableID);
+        }
     }
 
     // Updates remove and reinsert drawables. Only compact after all changes have been applied.
@@ -805,14 +807,12 @@ void RadientTesseraGeometryPass::SyncDrawablePassData(RadientTesseraGeometryRend
     }
 }
 
-void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRenderer& Renderer,
-                                                        const RadientDrawableSlot&      Drawable,
-                                                        RadientDrawableID               DrawableID)
+void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRenderer& Renderer,
+                                                     const RadientDrawableSlot&      Drawable,
+                                                     RadientDrawableID               DrawableID)
 {
     if (DrawableID == InvalidRadientDrawableID)
         return;
-
-    InvalidateDrawablePassData(DrawableID);
 
     PBR_Renderer* const pRenderer = Renderer.GetRenderer();
     if (pRenderer == nullptr || !Drawable.MaterialData)

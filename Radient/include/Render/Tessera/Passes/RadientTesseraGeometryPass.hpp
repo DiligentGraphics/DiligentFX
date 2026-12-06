@@ -195,9 +195,9 @@ private:
     void SyncDrawablePassData(RadientTesseraGeometryRenderer&    Renderer,
                               const RadientTesseraDrawableCache& DrawableCache,
                               bool                               RebuildAll);
-    void UpdateDrawablePassData(RadientTesseraGeometryRenderer& Renderer,
-                                const RadientDrawableSlot&      Drawable,
-                                RadientDrawableID               DrawableID);
+    void AddDrawablePassData(RadientTesseraGeometryRenderer& Renderer,
+                             const RadientDrawableSlot&      Drawable,
+                             RadientDrawableID               DrawableID);
     void ResetDrawablePassData(size_t SparseReserveCount);
     void StoreDrawablePassData(RadientDrawableID DrawableID, const DrawablePassData& PassData);
     void InvalidateDrawablePassData(RadientDrawableID DrawableID);
