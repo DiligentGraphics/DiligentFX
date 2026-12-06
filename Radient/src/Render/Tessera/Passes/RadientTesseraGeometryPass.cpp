@@ -864,12 +864,21 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
         pMorphAttachment = Drawable.pMorphAttachment;
         PSOFlags |= PBR_Renderer::PSO_FLAG_USE_MORPH_TARGETS;
     }
+
+    const PipelineConfig& Pipeline = AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ? m_BlendPipeline : m_DefaultPipeline;
     PSOFlags |=
         PBR_Renderer::PSO_FLAG_USE_TEXTURE_ATLAS |
         PBR_Renderer::PSO_FLAG_ENABLE_TEXCOORD_TRANSFORM |
-        PBR_Renderer::PSO_FLAG_COMPUTE_MOTION_VECTORS |
         PBR_Renderer::PSO_FLAG_CONVERT_OUTPUT_TO_SRGB |
         PBR_Renderer::PSO_FLAG_USE_LIGHTS;
+
+    // The debug view visualizes motion vectors in the scene color output.
+    constexpr PBR_Renderer::PSO_FLAGS MotionVectorOutput =
+        RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
+    if ((Pipeline.OutputFlags & MotionVectorOutput) != 0 || m_DebugView == PBR_Renderer::DebugViewType::MotionVectors)
+    {
+        PSOFlags |= PBR_Renderer::PSO_FLAG_COMPUTE_MOTION_VECTORS;
+    }
     if (m_EnableIBL)
         PSOFlags |= PBR_Renderer::PSO_FLAG_USE_IBL;
     PSOFlags &= m_RenderFlags;
@@ -883,7 +892,6 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
     const PBR_Renderer::StaticShaderTextureIdsArrayType& ShaderTextureIds =
         TesseraMaterialData.GetShaderTextureIds();
 
-    const PipelineConfig&      Pipeline = AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ? m_BlendPipeline : m_DefaultPipeline;
     const PBR_Renderer::PSOKey PsoKey{
         m_PassType,
         PSOFlags | Pipeline.OutputFlags,
@@ -896,7 +904,7 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
     };
     if (m_PassType == PBR_Renderer::RenderPassType::OITLayers)
     {
-        // Layer collection strips motion vectors and other flags that affect primitive packing.
+        // Layer collection strips flags that affect primitive packing.
         PSOFlags = PsoKey.GetFlags();
     }
 
