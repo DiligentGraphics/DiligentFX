@@ -77,6 +77,13 @@ public:
                            PBR_Renderer::DebugViewType        DebugView,
                            bool                               EnableIBL);
 
+    // Discard cached drawables when the pass becomes inactive. The next Prepare rebuilds its batches.
+    void ClearBatches()
+    {
+        ResetDrawablePassData(0);
+        m_RTVFormats = {};
+    }
+
     // A null filter draws all eligible items.
     RADIENT_STATUS Execute(RadientTesseraGeometryRenderer&    Renderer,
                            IRenderDevice*                     pDevice,
