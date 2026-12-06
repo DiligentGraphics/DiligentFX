@@ -2553,7 +2553,8 @@ void PBR_Renderer::CreateClearOITLayersPSO()
     }
 }
 
-// Attenuate the background using transmittance (Src * 0 + Dst * SrcA)
+// Multiply each background channel by transmittance. Using source alpha for RGB
+// can produce zero on AMD OpenGL when the attachment has no alpha channel (RG8).
 static constexpr BlendStateDesc BS_OITAttenuation{
     False,                // AlphaToCoverageEnable
     False,                // IndependentBlendEnable
@@ -2562,7 +2563,7 @@ static constexpr BlendStateDesc BS_OITAttenuation{
         True,                   // BlendEnable
         False,                  // LogicOperationEnable
         BLEND_FACTOR_ZERO,      // SrcBlend
-        BLEND_FACTOR_SRC_ALPHA, // DestBlend
+        BLEND_FACTOR_SRC_COLOR, // DestBlend
         BLEND_OPERATION_ADD,    // BlendOp
         BLEND_FACTOR_ZERO,      // SrcBlendAlpha
         BLEND_FACTOR_SRC_ALPHA, // DestBlendAlpha
@@ -2658,7 +2659,9 @@ void PBR_Renderer::CreateClearOITLayersSRB(IBuffer* pFrameAttribs, IBuffer* OITL
     }
 
     m_ClearOITLayersPSO->CreateShaderResourceBinding(ppSRB, true);
-    VERIFY_EXPR(*ppSRB);
+    if (*ppSRB == nullptr)
+        return;
+
     ShaderResourceVariableX{*ppSRB, SHADER_TYPE_COMPUTE, "cbFrameAttribs"}.Set(pFrameAttribs);
     ShaderResourceVariableX{*ppSRB, SHADER_TYPE_COMPUTE, "g_rwOITLayers"}.Set(OITLayers->GetDefaultView(BUFFER_VIEW_UNORDERED_ACCESS));
 }
@@ -2672,7 +2675,9 @@ void PBR_Renderer::CreateRWOITLayersSRB(IBuffer* OITLayers, ITextureView* pDepth
     }
 
     m_RWOITLayersSignature->CreateShaderResourceBinding(ppSRB, true);
-    VERIFY_EXPR(*ppSRB);
+    if (*ppSRB == nullptr)
+        return;
+
     ShaderResourceVariableX{*ppSRB, SHADER_TYPE_PIXEL, "g_rwOITLayers"}.Set(OITLayers->GetDefaultView(BUFFER_VIEW_UNORDERED_ACCESS));
     if (m_Device.GetDeviceInfo().IsWebGPUDevice())
     {
@@ -2699,7 +2704,9 @@ void PBR_Renderer::CreateApplyOITAttenuationSRB(IBuffer*                 pFrameA
     }
 
     m_OITAttenuationSignature->CreateShaderResourceBinding(ppSRB, true);
-    VERIFY_EXPR(*ppSRB);
+    if (*ppSRB == nullptr)
+        return;
+
     ShaderResourceVariableX{*ppSRB, SHADER_TYPE_PIXEL, "cbFrameAttribs"}.Set(pFrameAttribs);
     ShaderResourceVariableX{*ppSRB, SHADER_TYPE_PIXEL, "g_OITLayers"}.Set(OITLayers->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE));
     ShaderResourceVariableX{*ppSRB, SHADER_TYPE_PIXEL, "g_OITTail"}.Set(OITTail->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));

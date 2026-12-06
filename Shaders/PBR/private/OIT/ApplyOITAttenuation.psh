@@ -50,8 +50,8 @@ void main(FullScreenTriangleVSOutput VSOut,
         discard;
     }
 
-    // RGB blend: Src * 0 + Dst * SrcA
-    float4 OutColor = float4(0.0, 0.0, 0.0, T);
+    // Each destination channel is multiplied by the corresponding source channel.
+    float4 OutColor = float4(T, T, T, T);
 
 #include "PSMainFooter.generated"
     //PSOut.Color0 = OutColor;
