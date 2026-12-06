@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 #include <functional>
@@ -815,17 +816,20 @@ public:
         bool operator==(const PSOKey& rhs) const noexcept
         {
             // clang-format off
-            return Hash                      == rhs.Hash      &&
-                   Type                      == rhs.Type      &&
-                   Flags                     == rhs.Flags     &&
-                   CullMode                  == rhs.CullMode  &&
-                   AlphaMode                 == rhs.AlphaMode &&
-                   DebugView                 == rhs.DebugView &&
-                   LoadingAnimation          == rhs.LoadingAnimation &&
-                   UserValue                 == rhs.UserValue &&
-                   HasStaticShaderTextureIds == rhs.HasStaticShaderTextureIds &&
-                   (!HasStaticShaderTextureIds || StaticShaderTextureIds == rhs.StaticShaderTextureIds);
+            if (Hash             != rhs.Hash      ||
+                Type             != rhs.Type      ||
+                Flags            != rhs.Flags     ||
+                CullMode         != rhs.CullMode  ||
+                AlphaMode        != rhs.AlphaMode ||
+                DebugView        != rhs.DebugView ||
+                LoadingAnimation != rhs.LoadingAnimation ||
+                UserValue        != rhs.UserValue)
+                return false;
             // clang-format on
+
+            const size_t NumIds = GetNumRelevantTextureIds();
+            return NumIds == rhs.GetNumRelevantTextureIds() &&
+                std::equal(StaticShaderTextureIds.data(), StaticShaderTextureIds.data() + NumIds, rhs.StaticShaderTextureIds.data());
         }
         bool operator!=(const PSOKey& rhs) const noexcept
         {
@@ -854,6 +858,30 @@ public:
         }
 
     private:
+        // Derived keys may enable textures later. Keep the complete mapping, but hash
+        // and compare only the prefix that can affect this pass.
+        size_t GetNumRelevantTextureIds() const noexcept
+        {
+            if (!HasStaticShaderTextureIds)
+                return 0;
+
+            static_assert(static_cast<size_t>(RenderPassType::Count) == 3, "Please handle the new render pass type below");
+            switch (Type)
+            {
+                case RenderPassType::Main:
+                    return StaticShaderTextureIds.size();
+
+                case RenderPassType::Shadow:
+                case RenderPassType::OITLayers:
+                    static_assert(TEXTURE_ATTRIB_ID_BASE_COLOR == 0, "Base color must be the first texture ID");
+                    return (Flags & PSO_FLAG_USE_COLOR_MAP) ? 1 : 0;
+
+                default:
+                    UNEXPECTED("Unknown render pass type");
+                    return 0;
+            }
+        }
+
         PSO_FLAGS                       Flags                     = PSO_FLAG_NONE;
         RenderPassType                  Type                      = RenderPassType::Main;
         ALPHA_MODE                      AlphaMode                 = ALPHA_MODE_OPAQUE;
