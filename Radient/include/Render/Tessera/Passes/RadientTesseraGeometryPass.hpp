@@ -49,13 +49,14 @@ struct RadientDrawableSlot;
 struct RadientTesseraMorphAttachment;
 struct RadientTesseraSkinAttachment;
 
-/// Mesh geometry render pass used by shadow and forward rendering stages.
+/// Mesh geometry render pass used for G-buffer rendering and OIT layer collection.
 class RadientTesseraGeometryPass
 {
 public:
-    // OutputFlags selects which bound G-buffer attachments this pass writes.
-    explicit RadientTesseraGeometryPass(bool                    EnableAsyncPipelineCompilation = true,
-                                        PBR_Renderer::PSO_FLAGS OutputFlags                    = RadientTesseraGeometryRenderer::AllOutputFlags) noexcept;
+    // OutputFlags selects which bound G-buffer attachments the Main pass writes.
+    explicit RadientTesseraGeometryPass(bool                         EnableAsyncPipelineCompilation = true,
+                                        PBR_Renderer::PSO_FLAGS      OutputFlags                    = RadientTesseraGeometryRenderer::AllOutputFlags,
+                                        PBR_Renderer::RenderPassType PassType                       = PBR_Renderer::RenderPassType::Main) noexcept;
 
     struct DrawableFilter
     {
@@ -66,7 +67,7 @@ public:
     };
 
     // Returns OK after synchronizing batches, or OUT_OF_DATE if preparation is skipped.
-    // The owner may acknowledge pending drawable changes only after OK.
+    // The owner may acknowledge pending drawable changes after every active geometry pass returns OK.
     RADIENT_STATUS Prepare(RadientTesseraGeometryRenderer&    Renderer,
                            IRenderDevice*                     pDevice,
                            IDeviceContext*                    pContext,
@@ -89,11 +90,11 @@ public:
 private:
     static constexpr Uint32 InvalidBatchItemIndex = ~Uint32{0};
 
-    RADIENT_STATUS CreatePsoCaches(PBR_Renderer&                                                                      Renderer,
-                                   PBR_Renderer::PSO_FLAGS                                                            BaseRenderFlags,
-                                   const std::array<TEXTURE_FORMAT, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT>& RTVFormats,
-                                   TEXTURE_FORMAT                                                                     DSVFormat,
-                                   bool                                                                               UseReverseDepth);
+    void CreatePsoCaches(PBR_Renderer&                    Renderer,
+                         PBR_Renderer::PSO_FLAGS          BaseRenderFlags,
+                         absl::Span<const TEXTURE_FORMAT> RTVFormats,
+                         TEXTURE_FORMAT                   DSVFormat,
+                         bool                             UseReverseDepth);
 
     struct DrawableBatchKey
     {
@@ -162,6 +163,9 @@ private:
 
     struct DrawState
     {
+        IShaderResourceBinding* const pFrameSRB;
+        IShaderResourceBinding* const pRWOITLayersSRB;
+
         UniqueIdentifier         MaterialId            = 0;
         IShaderResourceBinding*  pMaterialSRB          = nullptr;
         IShaderResourceVariable* pPrimitiveAttribsVar  = nullptr;
@@ -171,12 +175,14 @@ private:
         IBufferSuballocator*     pIndexAllocator       = nullptr;
         Uint32                   VertexBufferMask      = 0;
         Uint32                   MaterialAttribsOffset = ~Uint32{0};
-        bool                     FrameSRBCommitted     = false;
+
+        // The frame and optional OIT layers SRBs stay bound across draw flushes
+        // and are committed only once per Execute(), on the first draw.
+        bool PassSRBsCommitted = false;
     };
 
-    RADIENT_STATUS RenderPendingDraws(IDeviceContext*         pContext,
-                                      IShaderResourceBinding* pFrameSRB,
-                                      DrawState&              State);
+    RADIENT_STATUS RenderPendingDraws(IDeviceContext* pContext,
+                                      DrawState&      State);
 
     void SyncDrawablePassData(RadientTesseraGeometryRenderer&    Renderer,
                               const RadientTesseraDrawableCache& DrawableCache,
@@ -201,7 +207,8 @@ private:
     std::vector<MultiDrawItem>                                              m_MultiDrawItems;
     std::vector<MultiDrawIndexedItem>                                       m_MultiDrawIndexedItems;
 
-    const PBR_Renderer::PSO_FLAGS m_OutputFlags;
+    const PBR_Renderer::RenderPassType m_PassType;
+    const PBR_Renderer::PSO_FLAGS      m_OutputFlags;
     PBR_Renderer::PSO_FLAGS       m_RenderFlags = PBR_Renderer::PSO_FLAG_NONE;
 
     std::array<TEXTURE_FORMAT, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT> m_RTVFormats{};

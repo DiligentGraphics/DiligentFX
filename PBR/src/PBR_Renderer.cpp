@@ -102,12 +102,20 @@ PBR_Renderer::PSOKey::PSOKey(RenderPassType                         _Type,
     {
         static constexpr PSO_FLAGS OITLayersFlags =
             PSO_FLAG_USE_COLOR_MAP |
+            PSO_FLAG_USE_VERTEX_COLORS |
             PSO_FLAG_USE_TEXCOORD0 |
             PSO_FLAG_USE_TEXCOORD1 |
             PSO_FLAG_USE_JOINTS |
             PSO_FLAG_USE_MORPH_TARGETS |
             PSO_FLAG_USE_TEXTURE_ATLAS |
-            PSO_FLAG_ENABLE_TEXCOORD_TRANSFORM;
+            PSO_FLAG_ENABLE_TEXCOORD_TRANSFORM |
+            // These extensions precede the base-color texture attributes in the shared material buffer.
+            PSO_FLAG_ENABLE_SHEEN |
+            PSO_FLAG_ENABLE_SPECULAR |
+            PSO_FLAG_ENABLE_ANISOTROPY |
+            PSO_FLAG_ENABLE_IRIDESCENCE |
+            PSO_FLAG_ENABLE_TRANSMISSION |
+            PSO_FLAG_ENABLE_VOLUME;
         Flags &= OITLayersFlags;
 
         AlphaMode        = ALPHA_MODE_OPAQUE;

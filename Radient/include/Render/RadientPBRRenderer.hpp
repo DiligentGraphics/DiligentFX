@@ -57,7 +57,7 @@ public:
     /// corresponding PBR renderer debug view.
     static DebugViewType GetDebugViewType(RADIENT_DEBUG_VISUALIZATION DebugVisualization) noexcept;
 
-    /// Returns the cached frame SRB for the IBL and renderer-wide buffers,
+    /// Returns the cached frame SRB for passes that do not sample OIT layers,
     /// creating it if necessary. Each buffer version must change whenever the
     /// corresponding buffer object is replaced.
     RefCntAutoPtr<IShaderResourceBinding> GetOrCreateFrameSRB(RadientIBLResources*            pResources,
@@ -76,6 +76,7 @@ protected:
 
 private:
     RefCntAutoPtr<IBuffer> m_pFrameAttribsCB;
+    OITResources           m_DummyOITResources;
     RadientFrameSRBCache   m_FrameSRBCache;
 };
 

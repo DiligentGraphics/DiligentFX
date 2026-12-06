@@ -202,7 +202,9 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Rendere
     }
 
     std::array<RefCntAutoPtr<IShaderResourceBinding>, 2> Bindings;
-    if (Renderer.GetDevice()->GetDeviceInfo().IsWebGPUDevice())
+
+    const bool SampleOITDepth = Renderer.GetDevice()->GetDeviceInfo().IsWebGPUDevice();
+    if (SampleOITDepth)
     {
         // WebGPU samples opaque depth in the shader, so each depth texture needs its own SRB.
         for (Uint32 Index = 0; Index < Bindings.size(); ++Index)
@@ -225,6 +227,7 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Rendere
 
     m_OIT             = std::move(OIT);
     m_RWOITLayersSRBs = std::move(Bindings);
+    m_SampleOITDepth  = SampleOITDepth;
     return RADIENT_STATUS_OK;
 }
 
@@ -249,6 +252,23 @@ RADIENT_STATUS RadientFrameRenderTargets::BindGBuffer(IDeviceContext* pContext) 
                                GBufferRTVs.data(),
                                pDepthDSV,
                                RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientFrameRenderTargets::BindOITLayers(IDeviceContext* pContext) const
+{
+    if (pContext == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    if (!m_OIT || GetRWOITLayersSRB() == nullptr)
+        return RADIENT_STATUS_OUT_OF_DATE;
+
+    ITextureView*       pTailRTV  = m_OIT.Tail->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
+    ITextureView* const pDepthDSV = GetOITDepthDSV();
+    if (pTailRTV == nullptr || (!m_SampleOITDepth && pDepthDSV == nullptr))
+        return RADIENT_STATUS_OUT_OF_DATE;
+
+    pContext->SetRenderTargets(1, &pTailRTV, pDepthDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     return RADIENT_STATUS_OK;
 }
 

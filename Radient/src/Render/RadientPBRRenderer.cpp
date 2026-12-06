@@ -102,6 +102,19 @@ RadientPBRRenderer::RadientPBRRenderer(IRenderDevice*     pDevice,
                         GetPRBFrameAttribsSize(),
                         "Radient PBR frame attribs buffer",
                         &m_pFrameAttribsCB);
+
+    if (GetSettings().OITLayerCount > 0)
+    {
+        // WebGPU requires every frame binding to be populated, even during layer
+        // collection when the actual OIT buffer and tail texture are write targets.
+        m_DummyOITResources = CreateOITResources(1, 1);
+        if (!m_DummyOITResources ||
+            m_DummyOITResources.Layers->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE) == nullptr ||
+            m_DummyOITResources.Tail->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) == nullptr)
+        {
+            LOG_ERROR_AND_THROW("Failed to create dummy OIT resources for the Radient frame SRB");
+        }
+    }
 }
 
 void RadientPBRRenderer::InitMaterialSRBVars(IShaderResourceBinding* pSRB,
@@ -182,6 +195,7 @@ RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateFrameSRB(
                         pResources->GetIrradianceCubeSRV(),
                         pResources->GetPrefilteredEnvMapSRV(),
                         pResources->GetPrefilteredSheenEnvMapSRV());
+    SetOITResources(pFrameSRB, m_DummyOITResources);
 
     m_FrameSRBCache.Add(pResources, pFrameSRB, ResourceVersions);
     return pFrameSRB;

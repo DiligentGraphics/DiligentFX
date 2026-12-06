@@ -125,12 +125,15 @@ void BindVertexPool(IVertexPool&    VertexPool,
 
 } // namespace
 
-RadientTesseraGeometryPass::RadientTesseraGeometryPass(bool                    EnableAsyncPipelineCompilation,
-                                                       PBR_Renderer::PSO_FLAGS OutputFlags) noexcept :
+RadientTesseraGeometryPass::RadientTesseraGeometryPass(bool                         EnableAsyncPipelineCompilation,
+                                                       PBR_Renderer::PSO_FLAGS      OutputFlags,
+                                                       PBR_Renderer::RenderPassType PassType) noexcept :
+    m_PassType{PassType},
     m_OutputFlags{OutputFlags & RadientTesseraGeometryRenderer::AllOutputFlags},
     m_EnableAsyncPipelineCompilation{EnableAsyncPipelineCompilation}
 {
     VERIFY_EXPR(m_OutputFlags == OutputFlags);
+    VERIFY_EXPR(m_PassType == PBR_Renderer::RenderPassType::Main || m_PassType == PBR_Renderer::RenderPassType::OITLayers);
 }
 
 RADIENT_STATUS RadientTesseraGeometryPass::Prepare(RadientTesseraGeometryRenderer&    Renderer,
@@ -151,6 +154,39 @@ RADIENT_STATUS RadientTesseraGeometryPass::Prepare(RadientTesseraGeometryRendere
         return RADIENT_STATUS_INVALID_OPERATION;
     }
 
+    std::array<TEXTURE_FORMAT, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT> RTVFormats{};
+
+    Uint32         NumRenderTargets = RadientFrameRenderTargets::GBUFFER_TARGET_COUNT;
+    TEXTURE_FORMAT DSVFormat        = TEX_FORMAT_UNKNOWN;
+    if (m_PassType == PBR_Renderer::RenderPassType::OITLayers)
+    {
+        if (pRenderer->GetSettings().OITLayerCount == 0)
+            return RADIENT_STATUS_INVALID_OPERATION;
+        if (!Targets.GetOITResources())
+            return RADIENT_STATUS_OUT_OF_DATE;
+
+        NumRenderTargets = 1;
+        RTVFormats[0]    = PBR_Renderer::OITTailFmt;
+        DSVFormat        = GetTextureViewFormat(Targets.GetOITDepthDSV());
+
+        DebugView = PBR_Renderer::DebugViewType::None;
+        EnableIBL = false;
+    }
+    else
+    {
+        DSVFormat = GetTextureViewFormat(Targets.GetDepthDSV());
+        for (Uint32 TargetIndex = 0; TargetIndex < NumRenderTargets; ++TargetIndex)
+        {
+            ITextureView* const pRTV = Targets.GetGBufferRTV(static_cast<RadientFrameRenderTargets::GBufferTarget>(TargetIndex));
+            if (pRTV == nullptr)
+                return RADIENT_STATUS_OUT_OF_DATE;
+
+            RTVFormats[TargetIndex] = GetTextureViewFormat(pRTV);
+            if (RTVFormats[TargetIndex] == TEX_FORMAT_UNKNOWN)
+                return RADIENT_STATUS_INVALID_ARGUMENT;
+        }
+    }
+
     if (m_NativeMultiDrawSupported == DEVICE_FEATURE_STATE_OPTIONAL)
         m_NativeMultiDrawSupported = pDevice->GetDeviceInfo().Features.NativeMultiDraw;
 
@@ -168,29 +204,19 @@ RADIENT_STATUS RadientTesseraGeometryPass::Prepare(RadientTesseraGeometryRendere
         RebuildDrawablePassData = true;
     }
 
-    std::array<TEXTURE_FORMAT, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT> RTVFormats{};
-    for (Uint32 TargetIndex = 0; TargetIndex < RadientFrameRenderTargets::GBUFFER_TARGET_COUNT; ++TargetIndex)
-    {
-        ITextureView* const pRTV = Targets.GetGBufferRTV(static_cast<RadientFrameRenderTargets::GBufferTarget>(TargetIndex));
-        if (pRTV == nullptr)
-            return RADIENT_STATUS_OUT_OF_DATE;
-
-        RTVFormats[TargetIndex] = GetTextureViewFormat(pRTV);
-    }
-
-    const TEXTURE_FORMAT DSVFormat = GetTextureViewFormat(Targets.GetDepthDSV());
+    const bool UseReverseDepth = Targets.GetUseReverseDepth();
     if (m_RTVFormats != RTVFormats ||
         m_DSVFormat != DSVFormat ||
-        m_UseReverseDepth != Targets.GetUseReverseDepth())
+        m_UseReverseDepth != UseReverseDepth)
     {
-        const RADIENT_STATUS Status = CreatePsoCaches(*pRenderer,
-                                                      Renderer.GetBaseRenderFlags(),
-                                                      RTVFormats,
-                                                      DSVFormat,
-                                                      Targets.GetUseReverseDepth());
-        if (RADIENT_FAILED(Status))
-            return Status;
-
+        CreatePsoCaches(*pRenderer,
+                        Renderer.GetBaseRenderFlags(),
+                        absl::MakeConstSpan(RTVFormats).first(NumRenderTargets),
+                        DSVFormat,
+                        UseReverseDepth);
+        m_RTVFormats            = RTVFormats;
+        m_DSVFormat             = DSVFormat;
+        m_UseReverseDepth       = UseReverseDepth;
         RebuildDrawablePassData = true;
     }
 
@@ -237,7 +263,8 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
             return PrepareStatus;
     }
 
-    const RADIENT_STATUS BindStatus = Targets.BindGBuffer(pContext);
+    const bool           IsOITLayers = m_PassType == PBR_Renderer::RenderPassType::OITLayers;
+    const RADIENT_STATUS BindStatus  = IsOITLayers ? Targets.BindOITLayers(pContext) : Targets.BindGBuffer(pContext);
     if (BindStatus != RADIENT_STATUS_OK)
         return BindStatus;
 
@@ -286,7 +313,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
     // base vertex or starting vertex, respectively.
     const bool     ShaderVertexIDIncludesDrawOffset = !pDevice->GetDeviceInfo().IsD3DDevice();
     const bool     UsePreviousDeformationData       = FrameHistory.HasCameraHistory();
-    DrawState      State;
+    DrawState      State{pFrameSRB, IsOITLayers ? Targets.GetRWOITLayersSRB() : nullptr};
     RADIENT_STATUS Result = RADIENT_STATUS_OK;
 
     auto RenderPendingDraws = [&]() -> RADIENT_STATUS {
@@ -296,7 +323,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
             pMappedPrimitiveData = nullptr;
         }
 
-        const RADIENT_STATUS Status = this->RenderPendingDraws(pContext, pFrameSRB, State);
+        const RADIENT_STATUS Status = this->RenderPendingDraws(pContext, State);
         m_PendingDraws.clear();
         m_MultiDrawItems.clear();
         m_MultiDrawIndexedItems.clear();
@@ -527,9 +554,8 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
     return CombineDependencyStatus(Result, RenderStatus);
 }
 
-RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext*         pContext,
-                                                              IShaderResourceBinding* pFrameSRB,
-                                                              DrawState&              State)
+RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext* pContext,
+                                                              DrawState&      State)
 {
     VERIFY(m_NativeMultiDrawSupported != DEVICE_FEATURE_STATE_OPTIONAL,
            "Native multi-draw support has not been initialized");
@@ -554,7 +580,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext*   
 
         if (Batch.IsIndexed && State.pIndexAllocator != Batch.pIndexAllocator)
         {
-            // DrawState starts empty for each Execute(). Resolve the current
+            // The index buffer cache starts empty for each Execute(). Resolve the current
             // buffer here so growth does not require rebuilding cached batches.
             IBuffer* const pIndexBuffer = Batch.pIndexAllocator->GetBuffer();
             if (pIndexBuffer == nullptr)
@@ -572,10 +598,14 @@ RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext*   
                 pContext->SetPipelineState(State.pPSO);
         }
 
-        if (!State.FrameSRBCommitted)
+        if (!State.PassSRBsCommitted)
         {
-            pContext->CommitShaderResources(pFrameSRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-            State.FrameSRBCommitted = true;
+            pContext->CommitShaderResources(State.pFrameSRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            if (State.pRWOITLayersSRB != nullptr)
+            {
+                pContext->CommitShaderResources(State.pRWOITLayersSRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            }
+            State.PassSRBsCommitted = true;
         }
 
         bool MaterialSRBChanged = false;
@@ -716,6 +746,9 @@ void RadientTesseraGeometryPass::SyncDrawablePassData(RadientTesseraGeometryRend
 
         for (const PBR_Renderer::ALPHA_MODE AlphaMode : AlphaModes)
         {
+            if (m_PassType == PBR_Renderer::RenderPassType::OITLayers && AlphaMode != PBR_Renderer::ALPHA_MODE_BLEND)
+                continue;
+
             for (const RadientDrawItem& DrawItem : DrawableCache.GetDrawList(AlphaMode).GetItems())
             {
                 const RadientDrawableSlot* pDrawable = DrawableCache.GetDrawableSlot(DrawItem.DrawableID);
@@ -748,18 +781,11 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
     if (DrawableID == InvalidRadientDrawableID)
         return;
 
-    if (DrawableID >= m_DrawablePassData.size())
-        m_DrawablePassData.resize(static_cast<size_t>(DrawableID) + 1);
-
     InvalidateDrawablePassData(DrawableID);
 
-    DrawablePassData&   PassData  = m_DrawablePassData[DrawableID];
     PBR_Renderer* const pRenderer = Renderer.GetRenderer();
     if (pRenderer == nullptr || !Drawable.MaterialData)
-    {
-        PassData = {};
         return;
-    }
 
     const RadientTesseraMaterialData&   TesseraMaterialData = *Drawable.MaterialData;
     const RADIENT_MATERIAL_SURFACE_MODE SurfaceMode         = TesseraMaterialData.GetSurfaceMode();
@@ -769,6 +795,13 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
         return;
     }
     const PBR_Renderer::ALPHA_MODE AlphaMode = ToPBRAlphaMode(SurfaceMode);
+    if (m_PassType == PBR_Renderer::RenderPassType::OITLayers && AlphaMode != PBR_Renderer::ALPHA_MODE_BLEND)
+        return;
+
+    if (DrawableID >= m_DrawablePassData.size())
+    {
+        m_DrawablePassData.resize(static_cast<size_t>(DrawableID) + 1);
+    }
 
     PBR_Renderer::PSO_FLAGS       PSOFlags        = Drawable.VertexAttribFlags | TesseraMaterialData.GetMaterialPSOFlags();
     RadientTesseraSkinAttachment* pSkinAttachment = nullptr;
@@ -808,15 +841,12 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
     const RadientTesseraBufferAllocation& MaterialBufferAllocation =
         TesseraMaterialData.GetMaterialBufferAllocation();
     if (!MaterialSRB || !MaterialBufferAllocation)
-    {
-        PassData = {};
         return;
-    }
     const PBR_Renderer::StaticShaderTextureIdsArrayType& ShaderTextureIds =
         TesseraMaterialData.GetShaderTextureIds();
 
     const PBR_Renderer::PSOKey PsoKey{
-        PBR_Renderer::RenderPassType::Main,
+        m_PassType,
         PSOFlags | m_OutputFlags,
         AlphaMode,
         TesseraMaterialData.IsDoubleSided() ? CULL_MODE_NONE : CULL_MODE_BACK,
@@ -825,6 +855,11 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
         0,
         &ShaderTextureIds,
     };
+    if (m_PassType == PBR_Renderer::RenderPassType::OITLayers)
+    {
+        // Layer collection strips motion vectors and other flags that affect primitive packing.
+        PSOFlags = PsoKey.GetFlags();
+    }
 
     PBR_Renderer::PsoCacheAccessor::GET_FLAGS GetFlags =
         PBR_Renderer::PsoCacheAccessor::GET_FLAG_CREATE_IF_NULL;
@@ -885,9 +920,10 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
     VERIFY(Batch.Drawables.size() < (std::numeric_limits<Uint32>::max)(),
            "Drawable batch contains too many items");
 
-    PassData.AlphaMode      = AlphaMode;
-    PassData.BatchKey       = BatchKey;
-    PassData.BatchItemIndex = static_cast<Uint32>(Batch.Drawables.size());
+    DrawablePassData& PassData = m_DrawablePassData[DrawableID];
+    PassData.AlphaMode         = AlphaMode;
+    PassData.BatchKey          = BatchKey;
+    PassData.BatchItemIndex    = static_cast<Uint32>(Batch.Drawables.size());
 
     Batch.Drawables.push_back({
         Drawable.pWorldMatrix,
@@ -947,28 +983,23 @@ void RadientTesseraGeometryPass::InvalidateDrawablePassData(RadientDrawableID Dr
     }
 }
 
-RADIENT_STATUS RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&                                                                      Renderer,
-                                                           PBR_Renderer::PSO_FLAGS                                                            BaseRenderFlags,
-                                                           const std::array<TEXTURE_FORMAT, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT>& RTVFormats,
-                                                           TEXTURE_FORMAT                                                                     DSVFormat,
-                                                           bool                                                                               UseReverseDepth)
+void RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&                    Renderer,
+                                                 PBR_Renderer::PSO_FLAGS          BaseRenderFlags,
+                                                 absl::Span<const TEXTURE_FORMAT> RTVFormats,
+                                                 TEXTURE_FORMAT                   DSVFormat,
+                                                 bool                             UseReverseDepth)
 {
-    for (TEXTURE_FORMAT RTVFormat : RTVFormats)
-    {
-        if (RTVFormat == TEX_FORMAT_UNKNOWN)
-            return RADIENT_STATUS_INVALID_ARGUMENT;
-    }
-
+    const bool           IsMainPass     = m_PassType == PBR_Renderer::RenderPassType::Main;
     const bool           IsVulkanDevice = Renderer.GetDevice()->GetDeviceInfo().IsVulkanDevice();
     GraphicsPipelineDesc GraphicsDesc;
-    GraphicsDesc.NumRenderTargets = RadientFrameRenderTargets::GBUFFER_TARGET_COUNT;
-    for (Uint32 TargetIndex = 0; TargetIndex < RadientFrameRenderTargets::GBUFFER_TARGET_COUNT; ++TargetIndex)
+    GraphicsDesc.NumRenderTargets = static_cast<Uint8>(RTVFormats.size());
+    for (Uint32 TargetIndex = 0; TargetIndex < GraphicsDesc.NumRenderTargets; ++TargetIndex)
     {
         GraphicsDesc.RTVFormats[TargetIndex] = RTVFormats[TargetIndex];
 
         // The fragment shader omits disabled outputs on every backend. Vulkan preserves the corresponding
         // attachments with full write masks. Using different masks on Vulkan would require independentBlend.
-        if (!IsVulkanDevice)
+        if (IsMainPass && !IsVulkanDevice)
         {
             const PBR_Renderer::PSO_FLAGS OutputFlag =
                 RadientTesseraGeometryRenderer::GetOutputFlag(static_cast<RadientFrameRenderTargets::GBufferTarget>(TargetIndex));
@@ -976,29 +1007,25 @@ RADIENT_STATUS RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&        
                 GraphicsDesc.BlendDesc.RenderTargets[TargetIndex].RenderTargetWriteMask = COLOR_MASK_NONE;
         }
     }
-    GraphicsDesc.DSVFormat                  = DSVFormat;
-    GraphicsDesc.DepthStencilDesc.DepthFunc = UseReverseDepth ? COMPARISON_FUNC_GREATER : COMPARISON_FUNC_LESS;
+    GraphicsDesc.DSVFormat                    = DSVFormat;
+    GraphicsDesc.DepthStencilDesc.DepthEnable = DSVFormat != TEX_FORMAT_UNKNOWN;
+    GraphicsDesc.DepthStencilDesc.DepthFunc   = UseReverseDepth ? COMPARISON_FUNC_GREATER : COMPARISON_FUNC_LESS;
 
     GraphicsDesc.PrimitiveTopology                    = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     GraphicsDesc.RasterizerDesc.FrontCounterClockwise = true;
 
     m_PbrPSOCache = Renderer.GetPsoCacheAccessor(GraphicsDesc);
 
-    GraphicsDesc.RasterizerDesc.FillMode = FILL_MODE_WIREFRAME;
-    m_WireframePSOCache                  = Renderer.GetPsoCacheAccessor(GraphicsDesc);
-
     m_RenderFlags = BaseRenderFlags;
-    if (RequiresOutputSRGBConversion(RTVFormats[RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR]))
-        m_RenderFlags |= PBR_Renderer::PSO_FLAG_CONVERT_OUTPUT_TO_SRGB;
-
-    m_RTVFormats      = RTVFormats;
-    m_DSVFormat       = DSVFormat;
-    m_UseReverseDepth = UseReverseDepth;
-    for (OrderedDrawableBatchMap& Batches : m_DrawableBatches)
-        Batches.clear();
-    m_DrawablePassData.clear();
-
-    return RADIENT_STATUS_OK;
+    if (IsMainPass)
+    {
+        GraphicsDesc.RasterizerDesc.FillMode = FILL_MODE_WIREFRAME;
+        m_WireframePSOCache                  = Renderer.GetPsoCacheAccessor(GraphicsDesc);
+        if (RequiresOutputSRGBConversion(RTVFormats[RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR]))
+        {
+            m_RenderFlags |= PBR_Renderer::PSO_FLAG_CONVERT_OUTPUT_TO_SRGB;
+        }
+    }
 }
 
 } // namespace Diligent

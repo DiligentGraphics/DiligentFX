@@ -65,7 +65,8 @@ public:
     RadientTesseraGeometryRenderer(Uint32                                MaterialTextureSlotCount,
                                    const RadientMaterialDefaultTextures& DefaultTextures,
                                    Uint32                                MultiDrawBatchSize        = 16,
-                                   Uint32                                MaxActiveMorphTargetCount = 4);
+                                   Uint32                                MaxActiveMorphTargetCount = 4,
+                                   Uint32                                OITLayerCount             = 0);
 
     /// Initializes renderer-global resources and retries dependencies that may
     /// have become ready since the previous frame.
@@ -126,6 +127,7 @@ private:
     Uint32                                m_MaterialTextureSlotCount            = 8;
     Uint32                                m_MultiDrawBatchSize                  = 16;
     Uint32                                m_MaxActiveMorphTargetCount           = 4;
+    const Uint32                          m_OITLayerCount;
     bool                                  m_DefaultMaterialTextureBindingsReady = false;
 
     PBR_Renderer::PSO_FLAGS m_BaseRenderFlags = PBR_Renderer::PSO_FLAG_NONE;

@@ -45,9 +45,13 @@ struct PSOutput
     float4 Color : SV_Target0;
 };
 
-// By default, early depth stencil will be disabled for this shader because it writes to a UAV.
-// Force it to be enabled.
+// Reject occluded fragments before they write to the UAV. The HLSL-to-GLSL
+// converter cannot recognize the attribute across the intervening #endif.
+#if defined(GLSL) || defined(GL_ES)
+layout(early_fragment_tests) in;
+#elif !USE_MANUAL_DEPTH_TEST
 [earlydepthstencil]
+#endif
 PSOutput main(in VSOutput VSOut,
               in bool     IsFrontFace : SV_IsFrontFace)
 {

@@ -391,12 +391,14 @@ RadientTesseraGeometryRenderer::RadientTesseraGeometryRenderer(
     Uint32                                MaterialTextureSlotCount,
     const RadientMaterialDefaultTextures& DefaultTextures,
     Uint32                                MultiDrawBatchSize,
-    Uint32                                MaxActiveMorphTargetCount) :
+    Uint32                                MaxActiveMorphTargetCount,
+    Uint32                                OITLayerCount) :
     m_JointBuffer{GetTesseraJointBufferCreateInfo()},
     m_DefaultMaterialTextures{DefaultTextures},
     m_MaterialTextureSlotCount{MaterialTextureSlotCount != 0 ? MaterialTextureSlotCount : 8},
     m_MultiDrawBatchSize{MultiDrawBatchSize != 0 ? MultiDrawBatchSize : 16},
-    m_MaxActiveMorphTargetCount{MaxActiveMorphTargetCount}
+    m_MaxActiveMorphTargetCount{MaxActiveMorphTargetCount},
+    m_OITLayerCount{OITLayerCount}
 {}
 
 void RadientTesseraGeometryRenderer::PrepareDefaultMaterialTextureBindings()
@@ -607,6 +609,7 @@ RADIENT_STATUS RadientTesseraGeometryRenderer::CreateRenderer(IRenderDevice* pDe
     }
 
     PBR_Renderer::CreateInfo RendererCI;
+    RendererCI.OITLayerCount      = m_OITLayerCount;
     RendererCI.EnableIBL          = true;
     RendererCI.EnableAO           = (RadientMaterialPSOFlags & PBR_Renderer::PSO_FLAG_USE_AO_MAP) != 0;
     RendererCI.EnableEmissive     = (RadientMaterialPSOFlags & PBR_Renderer::PSO_FLAG_USE_EMISSIVE_MAP) != 0;

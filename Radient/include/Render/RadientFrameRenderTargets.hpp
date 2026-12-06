@@ -64,6 +64,7 @@ public:
     IShaderResourceBinding*           GetRWOITLayersSRB() const { return m_RWOITLayersSRBs[m_CurrentDepth]; }
 
     RADIENT_STATUS BindGBuffer(IDeviceContext* pContext) const;
+    RADIENT_STATUS BindOITLayers(IDeviceContext* pContext) const;
     void           ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
     void           CommitFrame() noexcept;
 
@@ -77,6 +78,7 @@ public:
     ITextureView* GetSceneColorSRV() const;
     ITextureView* GetOutputColorRTV() const;
     ITextureView* GetDepthDSV() const;
+    ITextureView* GetOITDepthDSV() const { return m_SampleOITDepth ? nullptr : GetDepthDSV(); }
     ITextureView* GetDepthSRV() const;
     ITextureView* GetPreviousDepthSRV() const;
 
@@ -94,6 +96,7 @@ private:
     Uint32        m_CurrentDepth      = 0;
     bool          m_DepthHistoryValid = false;
     bool          m_UseReverseDepth   = false;
+    bool          m_SampleOITDepth    = false;
 };
 
 } // namespace Diligent
