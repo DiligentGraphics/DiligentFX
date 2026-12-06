@@ -228,27 +228,34 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const PBR_Renderer& Rendere
     return RADIENT_STATUS_OK;
 }
 
-void RadientFrameRenderTargets::ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const
+RADIENT_STATUS RadientFrameRenderTargets::BindGBuffer(IDeviceContext* pContext) const
 {
     if (pContext == nullptr)
-        return;
+        return RADIENT_STATUS_INVALID_ARGUMENT;
 
     std::array<ITextureView*, GBUFFER_TARGET_COUNT> GBufferRTVs{};
     for (Uint32 TargetIndex = 0; TargetIndex < GBUFFER_TARGET_COUNT; ++TargetIndex)
     {
         GBufferRTVs[TargetIndex] = GetGBufferRTV(static_cast<GBufferTarget>(TargetIndex));
         if (GBufferRTVs[TargetIndex] == nullptr)
-            return;
+            return RADIENT_STATUS_OUT_OF_DATE;
     }
 
     ITextureView* const pDepthDSV = GetDepthDSV();
     if (pDepthDSV == nullptr)
-        return;
+        return RADIENT_STATUS_OUT_OF_DATE;
 
     pContext->SetRenderTargets(GBUFFER_TARGET_COUNT,
                                GBufferRTVs.data(),
                                pDepthDSV,
                                RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    return RADIENT_STATUS_OK;
+}
+
+void RadientFrameRenderTargets::ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const
+{
+    if (BindGBuffer(pContext) != RADIENT_STATUS_OK)
+        return;
 
     // Scene-color alpha accumulates opacity and is used to attenuate
     // screen-space effects over the background.
@@ -257,11 +264,11 @@ void RadientFrameRenderTargets::ClearGBuffer(IDeviceContext* pContext, const Rad
     for (Uint32 TargetIndex = 0; TargetIndex < GBUFFER_TARGET_COUNT; ++TargetIndex)
     {
         pContext->ClearRenderTarget(
-            GBufferRTVs[TargetIndex],
+            GetGBufferRTV(static_cast<GBufferTarget>(TargetIndex)),
             TargetIndex == GBUFFER_TARGET_SCENE_COLOR ? SceneColorClear : GBufferClear,
             RESOURCE_STATE_TRANSITION_MODE_VERIFY);
     }
-    pContext->ClearDepthStencil(pDepthDSV,
+    pContext->ClearDepthStencil(GetDepthDSV(),
                                 CLEAR_DEPTH_FLAG,
                                 m_UseReverseDepth ? 0.f : 1.f,
                                 0,

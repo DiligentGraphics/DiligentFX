@@ -236,18 +236,10 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
         if (PrepareStatus != RADIENT_STATUS_OK)
             return PrepareStatus;
     }
-    std::array<ITextureView*, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT> GBufferRTVs{};
-    for (Uint32 TargetIndex = 0; TargetIndex < RadientFrameRenderTargets::GBUFFER_TARGET_COUNT; ++TargetIndex)
-    {
-        GBufferRTVs[TargetIndex] = Targets.GetGBufferRTV(static_cast<RadientFrameRenderTargets::GBufferTarget>(TargetIndex));
-        if (GBufferRTVs[TargetIndex] == nullptr)
-            return RADIENT_STATUS_OUT_OF_DATE;
-    }
 
-    pContext->SetRenderTargets(RadientFrameRenderTargets::GBUFFER_TARGET_COUNT,
-                               GBufferRTVs.data(),
-                               Targets.GetDepthDSV(),
-                               RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    const RADIENT_STATUS BindStatus = Targets.BindGBuffer(pContext);
+    if (BindStatus != RADIENT_STATUS_OK)
+        return BindStatus;
 
     const OrderedDrawableBatchMap& DrawableBatches = m_DrawableBatches[AlphaMode];
     if (DrawableBatches.empty())

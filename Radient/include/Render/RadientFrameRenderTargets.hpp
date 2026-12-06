@@ -63,8 +63,9 @@ public:
     const PBR_Renderer::OITResources& GetOITResources() const { return m_OIT; }
     IShaderResourceBinding*           GetRWOITLayersSRB() const { return m_RWOITLayersSRBs[m_CurrentDepth]; }
 
-    void ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
-    void CommitFrame() noexcept;
+    RADIENT_STATUS BindGBuffer(IDeviceContext* pContext) const;
+    void           ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
+    void           CommitFrame() noexcept;
 
     const RadientExtent2D& GetSize() const;
     Uint32                 GetVersion() const;
