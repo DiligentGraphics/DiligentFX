@@ -242,6 +242,13 @@ RADIENT_STATUS RadientEngineImpl::CreateRenderer(const RadientRendererDesc& Desc
         return RADIENT_STATUS_INVALID_ARGUMENT;
     }
 
+    if (Desc.OITLayerCount > RADIENT_MAX_OIT_LAYER_COUNT)
+    {
+        LOG_ERROR_MESSAGE("Invalid Radient OIT layer count ", Desc.OITLayerCount,
+                          ". The maximum supported count is ", RADIENT_MAX_OIT_LAYER_COUNT);
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+
     if (m_pBackend == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;
 

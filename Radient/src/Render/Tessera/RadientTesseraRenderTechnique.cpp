@@ -91,15 +91,14 @@ bool GetTextureViewSamplingInfo(ITextureView*               pTextureView,
 
 RadientTesseraRenderTechnique::RadientTesseraRenderTechnique(IThreadPool*               pThreadPool,
                                                              RadientAssetManagerImpl*   pAssetManager,
-                                                             const RadientRendererDesc& Desc,
-                                                             Uint32                     OITLayerCount) :
+                                                             const RadientRendererDesc& Desc) :
     m_pThreadPool{ValidateThreadPool(pThreadPool)},
     m_pAssetManager{pAssetManager},
     m_GeometryRenderer{Desc.MaterialTextureSlotCount,
                        GetDefaultMaterialTextures(pAssetManager),
                        Desc.MultiDrawBatchSize,
                        Desc.MaxActiveMorphTargetCount,
-                       OITLayerCount},
+                       Desc.OITLayerCount},
     m_EnableAsyncPipelineCompilation{Desc.EnableAsyncPipelineCompilation == True},
     m_PostFXTransitionDuration{ValidatePostFXTransitionDuration(Desc.PostFXTransitionDuration)}
 {}

@@ -20,6 +20,7 @@ public final class RendererTest {
             try (RendererFixture f = new RendererFixture()) {
                 equal(Fixtures.string("renderer.name"), f.renderer.GetDesc().Name);
                 equal(Fixtures.integer("renderer.batchSize"), f.renderer.GetDesc().MultiDrawBatchSize);
+                equal(Fixtures.integer("renderer.oitLayerCount"), f.renderer.GetDesc().OITLayerCount);
                 RadientRenderTargetDesc expectedTarget = new RadientRenderTargetDesc();
                 expectedTarget.Name = Fixtures.string("renderer.targetName");
                 descriptorEqual(expectedTarget, f.target.GetDesc());

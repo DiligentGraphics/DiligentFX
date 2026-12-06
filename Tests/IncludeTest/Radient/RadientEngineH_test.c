@@ -41,6 +41,7 @@ void RadientEngine_C_TestMacros(IRadientEngine* pEngine)
 
     RendererDesc.MultiDrawBatchSize        = 16;
     RendererDesc.MaxActiveMorphTargetCount = 4;
+    RendererDesc.OITLayerCount             = 4;
 
     Status = IRadientEngine_GetBackend(pEngine, &pBackend);
     Status = IRadientEngine_GetAssetManager(pEngine, &pAssetManager);

@@ -22,6 +22,7 @@ final class RendererFixture implements AutoCloseable {
             RadientRendererDesc rendererDesc = new RadientRendererDesc();
             rendererDesc.Name = Fixtures.string("renderer.name");
             rendererDesc.MultiDrawBatchSize = Fixtures.integer("renderer.batchSize");
+            rendererDesc.OITLayerCount = Fixtures.integer("renderer.oitLayerCount");
             var createdRenderer = engine.CreateRenderer(rendererDesc);
             renderer = value(createdRenderer.ppRenderer, createdRenderer.returnValue);
             RadientRenderTargetDesc targetDesc = new RadientRenderTargetDesc();

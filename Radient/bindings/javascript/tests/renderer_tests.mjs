@@ -18,6 +18,7 @@ export function registerTests({test, assert, api, constants, testData}) {
         const renderer = value(engine.CreateRenderer({
             Name: data.string("renderer.name"),
             MultiDrawBatchSize: data.number("renderer.batchSize"),
+            OITLayerCount: data.number("renderer.oitLayerCount"),
         }));
         const target = value(renderer.CreateRenderTarget({Name: data.string("renderer.targetName")}));
         const scene = value(engine.CreateScene({Desc: {Name: data.string("renderer.sceneName")}}));
@@ -36,6 +37,7 @@ export function registerTests({test, assert, api, constants, testData}) {
         const {renderer, target, scene, view, snapshot} = fixture(t);
         assert.equal(renderer.GetDesc().Name, data.string("renderer.name"));
         assert.equal(renderer.GetDesc().MultiDrawBatchSize, data.number("renderer.batchSize"));
+        assert.equal(renderer.GetDesc().OITLayerCount, data.number("renderer.oitLayerCount"));
         assert.deepEqual(target.GetDesc(), {Name: data.string("renderer.targetName")});
         assert.deepEqual(target.GetSize(), {Width: 0, Height: 0});
         const before = snapshot();

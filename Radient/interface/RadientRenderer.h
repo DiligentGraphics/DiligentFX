@@ -44,6 +44,9 @@ typedef struct IRadientRenderer     IRadientRenderer;
 /// This limits the active palette, not the number of targets stored in a mesh.
 static DILIGENT_CONSTEXPR Uint32 RADIENT_MAX_ACTIVE_MORPH_TARGET_COUNT = 64;
 
+/// Maximum supported number of depth-sorted OIT layers per pixel.
+static DILIGENT_CONSTEXPR Uint32 RADIENT_MAX_OIT_LAYER_COUNT = 8;
+
 
 /// Renderer description.
 struct RadientRendererDesc
@@ -77,6 +80,16 @@ struct RadientRendererDesc
     /// Duration, in seconds, over which newly ready post-processing effects
     /// fade in. Zero applies effects immediately.
     Float32 PostFXTransitionDuration DEFAULT_INITIALIZER(1.f);
+
+    /// Number of depth-sorted layers per pixel for order-independent transparency
+    /// (OIT). Additional fragments contribute to an approximate background layer.
+    /// Zero disables OIT and uses conventional alpha blending.
+    ///
+    /// Each layer requires 4 bytes per pixel in addition to the shared tail texture.
+    /// The layer buffer must fit the device's storage buffer limits at the view's
+    /// resolution. Values above RADIENT_MAX_OIT_LAYER_COUNT cause
+    /// IRadientEngine::CreateRenderer() to return RADIENT_STATUS_INVALID_ARGUMENT.
+    Uint32 OITLayerCount DEFAULT_INITIALIZER(0);
 };
 typedef struct RadientRendererDesc RadientRendererDesc;
 

@@ -54,8 +54,9 @@ public final class ExportsTest {
             descriptorEqual(expected, IID_RadientEngine());
         });
 
-        run("the active morph-target limit is a numeric named export and module member", () -> {
+        run("renderer limits are numeric named exports and module members", () -> {
             constant("RADIENT_MAX_ACTIVE_MORPH_TARGET_COUNT", Fixtures.integer("exports.maxActiveMorphTargets"));
+            constant("RADIENT_MAX_OIT_LAYER_COUNT", Fixtures.integer("exports.maxOITLayers"));
         });
     }
 }

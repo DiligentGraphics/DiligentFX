@@ -21,8 +21,10 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.equal(id.Data4[0], data.numbers("exports.engineID.Data4")[0]);
     });
 
-    test("the active morph-target limit is a numeric named export and module member", () => {
+    test("renderer limits are numeric named exports and module members", () => {
         assert.equal(constants.RADIENT_MAX_ACTIVE_MORPH_TARGET_COUNT, data.number("exports.maxActiveMorphTargets"));
         assert.equal(api.RADIENT_MAX_ACTIVE_MORPH_TARGET_COUNT, constants.RADIENT_MAX_ACTIVE_MORPH_TARGET_COUNT);
+        assert.equal(constants.RADIENT_MAX_OIT_LAYER_COUNT, data.number("exports.maxOITLayers"));
+        assert.equal(api.RADIENT_MAX_OIT_LAYER_COUNT, constants.RADIENT_MAX_OIT_LAYER_COUNT);
     });
 }

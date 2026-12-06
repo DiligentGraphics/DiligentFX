@@ -1481,6 +1481,31 @@ TEST(RadientEngineTest, CreateRenderer)
     EXPECT_NE(pRenderer, nullptr);
 }
 
+TEST(RadientEngineTest, OITLayerCount)
+{
+    RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
+    ASSERT_NE(pEngine, nullptr);
+
+    RadientRendererDesc Desc{};
+    EXPECT_EQ(Desc.OITLayerCount, 0u);
+    const Uint32 ValidCounts[] = {0, 4, RADIENT_MAX_OIT_LAYER_COUNT};
+    for (Uint32 Count : ValidCounts)
+    {
+        SCOPED_TRACE(Count);
+        Desc.OITLayerCount = Count;
+        RefCntAutoPtr<IRadientRenderer> pRenderer;
+        ASSERT_EQ(pEngine->CreateRenderer(Desc, &pRenderer), RADIENT_STATUS_OK);
+        ASSERT_NE(pRenderer, nullptr);
+        EXPECT_EQ(pRenderer->GetDesc().OITLayerCount, Count);
+    }
+
+    Desc.OITLayerCount = RADIENT_MAX_OIT_LAYER_COUNT + 1;
+    RefCntAutoPtr<IRadientRenderer> pRenderer;
+    TestingEnvironment::ErrorScope  ExpectedError{"OIT layer count"};
+    EXPECT_EQ(pEngine->CreateRenderer(Desc, &pRenderer), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pRenderer, nullptr);
+}
+
 TEST(RadientEngineTest, ValidatesActiveMorphTargetLimit)
 {
     // Accept the disabled/default/boundary configurations, but reject excessive

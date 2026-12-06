@@ -52,8 +52,7 @@ class RadientTesseraRenderTechnique final : public IRadientRenderTechnique
 public:
     RadientTesseraRenderTechnique(IThreadPool*               pThreadPool,
                                   RadientAssetManagerImpl*   pAssetManager,
-                                  const RadientRendererDesc& Desc,
-                                  Uint32                     OITLayerCount = 0);
+                                  const RadientRendererDesc& Desc);
 
     virtual RADIENT_STATUS BeginFrame(const RadientFrameContext& Context) override final;
     virtual RADIENT_STATUS SyncScene(const IRadientScene& Scene) override final;

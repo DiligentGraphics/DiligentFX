@@ -26,6 +26,7 @@
     ],
     "include": [
       "Diligent::RADIENT_MAX_ACTIVE_MORPH_TARGET_COUNT",
+      "Diligent::RADIENT_MAX_OIT_LAYER_COUNT",
       "Diligent::RadientFilesystemAssetResolverCreateInfo",
       "Diligent::CreateRadientFilesystemAssetResolver",
       "Diligent::RadientNetworkAssetResolverCreateInfo",
