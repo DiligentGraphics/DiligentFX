@@ -35,6 +35,7 @@
 #include "UniqueIdentifier.hpp"
 
 #include "Utilities/RadientAbseilBTreeMap.hpp"
+#include "Utilities/RadientAbseilFlatHashMap.hpp"
 #include "absl/types/span.h"
 
 #include <array>
@@ -146,6 +147,12 @@ private:
         std::vector<DrawableBatchItem> Drawables;
     };
 
+    enum class DrawableStorage : Uint8
+    {
+        Dense,
+        Sparse
+    };
+
     struct DrawablePassData
     {
         PBR_Renderer::ALPHA_MODE AlphaMode = PBR_Renderer::ALPHA_MODE_NUM_MODES;
@@ -184,13 +191,18 @@ private:
     RADIENT_STATUS RenderPendingDraws(IDeviceContext* pContext,
                                       DrawState&      State);
 
+    bool ShouldBuildBatchesForAlphaMode(PBR_Renderer::ALPHA_MODE AlphaMode) const noexcept;
     void SyncDrawablePassData(RadientTesseraGeometryRenderer&    Renderer,
                               const RadientTesseraDrawableCache& DrawableCache,
                               bool                               RebuildAll);
     void UpdateDrawablePassData(RadientTesseraGeometryRenderer& Renderer,
                                 const RadientDrawableSlot&      Drawable,
                                 RadientDrawableID               DrawableID);
+    void ResetDrawablePassData(size_t SparseReserveCount);
+    void StoreDrawablePassData(RadientDrawableID DrawableID, const DrawablePassData& PassData);
     void InvalidateDrawablePassData(RadientDrawableID DrawableID);
+    void UpdateBatchItemIndex(RadientDrawableID DrawableID, Uint32 Index);
+    void RemoveDrawableFromBatch(RadientDrawableID DrawableID, const DrawablePassData& PassData);
 
 private:
     using OrderedDrawableBatchMap = absl::btree_map<DrawableBatchKey, DrawableBatch, DrawableBatchKeyLess>;
@@ -198,7 +210,11 @@ private:
     PBR_Renderer::PsoCacheAccessor m_PbrPSOCache;
     PBR_Renderer::PsoCacheAccessor m_WireframePSOCache;
 
-    std::vector<DrawablePassData> m_DrawablePassData;
+    // The main pass covers all drawables. OIT only tracks blended drawables,
+    // whose IDs can be sparse even in a large scene.
+    const DrawableStorage                                    m_DrawableStorage;
+    std::vector<DrawablePassData>                            m_DenseDrawablePassData;
+    absl::flat_hash_map<RadientDrawableID, DrawablePassData> m_SparseDrawablePassData;
 
     // Incremental drawable changes only move affected records between batches.
     // Execute traverses each compact drawable vector without sorting every frame.

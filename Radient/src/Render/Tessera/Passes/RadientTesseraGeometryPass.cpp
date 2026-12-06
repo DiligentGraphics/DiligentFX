@@ -128,6 +128,7 @@ void BindVertexPool(IVertexPool&    VertexPool,
 RadientTesseraGeometryPass::RadientTesseraGeometryPass(bool                         EnableAsyncPipelineCompilation,
                                                        PBR_Renderer::PSO_FLAGS      OutputFlags,
                                                        PBR_Renderer::RenderPassType PassType) noexcept :
+    m_DrawableStorage{PassType == PBR_Renderer::RenderPassType::OITLayers ? DrawableStorage::Sparse : DrawableStorage::Dense},
     m_PassType{PassType},
     m_OutputFlags{OutputFlags & RadientTesseraGeometryRenderer::AllOutputFlags},
     m_EnableAsyncPipelineCompilation{EnableAsyncPipelineCompilation}
@@ -727,16 +728,32 @@ bool RadientTesseraGeometryPass::DrawableBatchKeyLess::operator()(const Drawable
     return Lhs.IsIndexed < Rhs.IsIndexed;
 }
 
+bool RadientTesseraGeometryPass::ShouldBuildBatchesForAlphaMode(PBR_Renderer::ALPHA_MODE AlphaMode) const noexcept
+{
+    // The main pass batches all alpha modes. Only blended drawables contribute to OIT layers.
+    // Full rebuilds can skip entire draw lists, while incremental updates check each changed material.
+    return m_PassType == PBR_Renderer::RenderPassType::Main || AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND;
+}
+
 void RadientTesseraGeometryPass::SyncDrawablePassData(RadientTesseraGeometryRenderer&    Renderer,
                                                       const RadientTesseraDrawableCache& DrawableCache,
                                                       bool                               RebuildAll)
 {
+    if (!RebuildAll && DrawableCache.GetDrawableChanges().empty())
+        return;
+
+    // When the last blended drawable disappears, discard the entire OIT cache
+    // instead of processing individual changes and retaining the hash table.
+    const size_t BlendCount = DrawableCache.GetDrawList(PBR_Renderer::ALPHA_MODE_BLEND).GetItemCount();
+    if (m_PassType == PBR_Renderer::RenderPassType::OITLayers && BlendCount == 0)
+    {
+        ResetDrawablePassData(0);
+        return;
+    }
+
     if (RebuildAll)
     {
-        for (OrderedDrawableBatchMap& Batches : m_DrawableBatches)
-            Batches.clear();
-        m_DrawablePassData.clear();
-
+        ResetDrawablePassData(BlendCount);
         const std::array<PBR_Renderer::ALPHA_MODE, 3> AlphaModes =
             {
                 PBR_Renderer::ALPHA_MODE_OPAQUE,
@@ -746,8 +763,10 @@ void RadientTesseraGeometryPass::SyncDrawablePassData(RadientTesseraGeometryRend
 
         for (const PBR_Renderer::ALPHA_MODE AlphaMode : AlphaModes)
         {
-            if (m_PassType == PBR_Renderer::RenderPassType::OITLayers && AlphaMode != PBR_Renderer::ALPHA_MODE_BLEND)
+            if (!ShouldBuildBatchesForAlphaMode(AlphaMode))
+            {
                 continue;
+            }
 
             for (const RadientDrawItem& DrawItem : DrawableCache.GetDrawList(AlphaMode).GetItems())
             {
@@ -795,13 +814,8 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
         return;
     }
     const PBR_Renderer::ALPHA_MODE AlphaMode = ToPBRAlphaMode(SurfaceMode);
-    if (m_PassType == PBR_Renderer::RenderPassType::OITLayers && AlphaMode != PBR_Renderer::ALPHA_MODE_BLEND)
+    if (!ShouldBuildBatchesForAlphaMode(AlphaMode))
         return;
-
-    if (DrawableID >= m_DrawablePassData.size())
-    {
-        m_DrawablePassData.resize(static_cast<size_t>(DrawableID) + 1);
-    }
 
     PBR_Renderer::PSO_FLAGS       PSOFlags        = Drawable.VertexAttribFlags | TesseraMaterialData.GetMaterialPSOFlags();
     RadientTesseraSkinAttachment* pSkinAttachment = nullptr;
@@ -920,10 +934,7 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
     VERIFY(Batch.Drawables.size() < (std::numeric_limits<Uint32>::max)(),
            "Drawable batch contains too many items");
 
-    DrawablePassData& PassData = m_DrawablePassData[DrawableID];
-    PassData.AlphaMode         = AlphaMode;
-    PassData.BatchKey          = BatchKey;
-    PassData.BatchItemIndex    = static_cast<Uint32>(Batch.Drawables.size());
+    StoreDrawablePassData(DrawableID, {AlphaMode, BatchKey, static_cast<Uint32>(Batch.Drawables.size())});
 
     Batch.Drawables.push_back({
         Drawable.pWorldMatrix,
@@ -940,46 +951,116 @@ void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRe
     });
 }
 
+void RadientTesseraGeometryPass::ResetDrawablePassData(size_t SparseReserveCount)
+{
+    for (OrderedDrawableBatchMap& Batches : m_DrawableBatches)
+    {
+        Batches.clear();
+    }
+
+    if (m_DrawableStorage == DrawableStorage::Dense)
+    {
+        m_DenseDrawablePassData.clear();
+        return;
+    }
+
+    m_SparseDrawablePassData.clear();
+    if (SparseReserveCount == 0)
+    {
+        m_SparseDrawablePassData.rehash(0);
+    }
+    else
+    {
+        m_SparseDrawablePassData.reserve(SparseReserveCount);
+    }
+}
+
+void RadientTesseraGeometryPass::StoreDrawablePassData(RadientDrawableID DrawableID, const DrawablePassData& PassData)
+{
+    if (m_DrawableStorage == DrawableStorage::Sparse)
+    {
+        m_SparseDrawablePassData.emplace(DrawableID, PassData);
+        return;
+    }
+
+    if (DrawableID >= m_DenseDrawablePassData.size())
+    {
+        m_DenseDrawablePassData.resize(static_cast<size_t>(DrawableID) + 1);
+    }
+    m_DenseDrawablePassData[DrawableID] = PassData;
+}
+
 void RadientTesseraGeometryPass::InvalidateDrawablePassData(RadientDrawableID DrawableID)
 {
-    if (DrawableID < m_DrawablePassData.size())
+    if (m_DrawableStorage == DrawableStorage::Sparse)
     {
-        DrawablePassData& PassData = m_DrawablePassData[DrawableID];
+        const auto It = m_SparseDrawablePassData.find(DrawableID);
+        if (It != m_SparseDrawablePassData.end())
+        {
+            RemoveDrawableFromBatch(DrawableID, It->second);
+            m_SparseDrawablePassData.erase(It);
+        }
+    }
+    else if (DrawableID < m_DenseDrawablePassData.size())
+    {
+        DrawablePassData& PassData = m_DenseDrawablePassData[DrawableID];
         if (PassData.BatchItemIndex != InvalidBatchItemIndex)
         {
-            VERIFY(PassData.AlphaMode < PBR_Renderer::ALPHA_MODE_NUM_MODES, "Drawable has an invalid alpha mode");
-            if (PassData.AlphaMode < PBR_Renderer::ALPHA_MODE_NUM_MODES)
-            {
-                OrderedDrawableBatchMap& Batches = m_DrawableBatches[PassData.AlphaMode];
-                const auto               It      = Batches.find(PassData.BatchKey);
-                VERIFY(It != Batches.end(), "Drawable batch is missing");
-                if (It != Batches.end())
-                {
-                    std::vector<DrawableBatchItem>& Drawables = It->second.Drawables;
-                    VERIFY(PassData.BatchItemIndex < Drawables.size() &&
-                               Drawables[PassData.BatchItemIndex].DrawableID == DrawableID,
-                           "Drawable batch index is invalid");
-                    if (PassData.BatchItemIndex < Drawables.size())
-                    {
-                        const size_t LastItemIndex = Drawables.size() - 1;
-                        if (PassData.BatchItemIndex != LastItemIndex)
-                        {
-                            Drawables[PassData.BatchItemIndex] = std::move(Drawables.back());
-
-                            const RadientDrawableID MovedDrawableID = Drawables[PassData.BatchItemIndex].DrawableID;
-                            VERIFY(MovedDrawableID < m_DrawablePassData.size(), "Moved drawable has an invalid ID");
-                            if (MovedDrawableID < m_DrawablePassData.size())
-                                m_DrawablePassData[MovedDrawableID].BatchItemIndex = PassData.BatchItemIndex;
-                        }
-                        Drawables.pop_back();
-                    }
-
-                    if (Drawables.empty())
-                        Batches.erase(It);
-                }
-            }
+            RemoveDrawableFromBatch(DrawableID, PassData);
+            PassData = {};
         }
-        PassData = {};
+    }
+}
+
+void RadientTesseraGeometryPass::UpdateBatchItemIndex(RadientDrawableID DrawableID, Uint32 Index)
+{
+    if (m_DrawableStorage == DrawableStorage::Sparse)
+    {
+        const auto It = m_SparseDrawablePassData.find(DrawableID);
+        VERIFY(It != m_SparseDrawablePassData.end(), "Moved drawable is missing");
+        if (It != m_SparseDrawablePassData.end())
+        {
+            It->second.BatchItemIndex = Index;
+        }
+    }
+    else
+    {
+        VERIFY(DrawableID < m_DenseDrawablePassData.size(), "Moved drawable has an invalid ID");
+        if (DrawableID < m_DenseDrawablePassData.size())
+        {
+            m_DenseDrawablePassData[DrawableID].BatchItemIndex = Index;
+        }
+    }
+}
+
+void RadientTesseraGeometryPass::RemoveDrawableFromBatch(RadientDrawableID DrawableID, const DrawablePassData& PassData)
+{
+    VERIFY(PassData.AlphaMode < PBR_Renderer::ALPHA_MODE_NUM_MODES, "Drawable has an invalid alpha mode");
+    if (PassData.AlphaMode >= PBR_Renderer::ALPHA_MODE_NUM_MODES)
+        return;
+
+    OrderedDrawableBatchMap& Batches = m_DrawableBatches[PassData.AlphaMode];
+    const auto               It      = Batches.find(PassData.BatchKey);
+    VERIFY(It != Batches.end(), "Drawable batch is missing");
+    if (It == Batches.end())
+        return;
+
+    std::vector<DrawableBatchItem>& Drawables = It->second.Drawables;
+    const Uint32                    Index     = PassData.BatchItemIndex;
+    VERIFY(Index < Drawables.size() && Drawables[Index].DrawableID == DrawableID, "Drawable batch index is invalid");
+    if (Index >= Drawables.size())
+        return;
+
+    if (Index != Drawables.size() - 1)
+    {
+        Drawables[Index] = std::move(Drawables.back());
+        UpdateBatchItemIndex(Drawables[Index].DrawableID, Index);
+    }
+    Drawables.pop_back();
+
+    if (Drawables.empty())
+    {
+        Batches.erase(It);
     }
 }
 
