@@ -25,6 +25,7 @@
  */
 
 #include "Render/Tessera/Passes/RadientTesseraOITAttenuationPass.hpp"
+#include "Render/Tessera/RadientTesseraGeometryRenderer.hpp"
 
 #include <array>
 
@@ -34,13 +35,7 @@ namespace Diligent
 namespace
 {
 
-// Only the outputs accumulated by transparent shading need background attenuation.
-constexpr std::array<RadientFrameRenderTargets::GBufferTarget, 4> OITBlendTargets = {
-    RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR,
-    RadientFrameRenderTargets::GBUFFER_TARGET_BASE_COLOR,
-    RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL,
-    RadientFrameRenderTargets::GBUFFER_TARGET_IBL,
-};
+constexpr const auto& OITBlendTargets = RadientTesseraGeometryRenderer::OITBlendTargets;
 
 } // namespace
 

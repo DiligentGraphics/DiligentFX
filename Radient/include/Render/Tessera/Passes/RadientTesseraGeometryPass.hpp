@@ -54,7 +54,7 @@ struct RadientTesseraSkinAttachment;
 class RadientTesseraGeometryPass
 {
 public:
-    // OutputFlags selects which bound G-buffer attachments the Main pass writes.
+    // OutputFlags selects the Main pass outputs. OIT shading further restricts them to OITOutputFlags.
     explicit RadientTesseraGeometryPass(bool                         EnableAsyncPipelineCompilation = true,
                                         PBR_Renderer::PSO_FLAGS      OutputFlags                    = RadientTesseraGeometryRenderer::AllOutputFlags,
                                         PBR_Renderer::RenderPassType PassType                       = PBR_Renderer::RenderPassType::Main) noexcept;
@@ -207,7 +207,16 @@ private:
 private:
     using OrderedDrawableBatchMap = absl::btree_map<DrawableBatchKey, DrawableBatch, DrawableBatchKeyLess>;
 
-    PBR_Renderer::PsoCacheAccessor m_PbrPSOCache;
+    // Keep the pixel shader outputs paired with their attachment write masks.
+    struct PipelineConfig
+    {
+        PBR_Renderer::PsoCacheAccessor PSOCache;
+        PBR_Renderer::PSO_FLAGS        OutputFlags = PBR_Renderer::PSO_FLAG_NONE;
+    };
+
+    const PBR_Renderer::PSO_FLAGS  m_OutputFlags;
+    PipelineConfig                 m_DefaultPipeline;
+    PipelineConfig                 m_BlendPipeline;
     PBR_Renderer::PsoCacheAccessor m_WireframePSOCache;
 
     // The main pass covers all drawables. OIT only tracks blended drawables,
@@ -224,8 +233,7 @@ private:
     std::vector<MultiDrawIndexedItem>                                       m_MultiDrawIndexedItems;
 
     const PBR_Renderer::RenderPassType m_PassType;
-    const PBR_Renderer::PSO_FLAGS      m_OutputFlags;
-    PBR_Renderer::PSO_FLAGS       m_RenderFlags = PBR_Renderer::PSO_FLAG_NONE;
+    PBR_Renderer::PSO_FLAGS            m_RenderFlags = PBR_Renderer::PSO_FLAG_NONE;
 
     std::array<TEXTURE_FORMAT, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT> m_RTVFormats{};
     TEXTURE_FORMAT                                                              m_DSVFormat                      = TEX_FORMAT_UNKNOWN;

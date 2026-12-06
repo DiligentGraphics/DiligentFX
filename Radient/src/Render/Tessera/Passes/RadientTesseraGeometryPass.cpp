@@ -69,6 +69,18 @@ bool RequiresOutputSRGBConversion(TEXTURE_FORMAT Format)
         Format == TEX_FORMAT_BGRA8_UNORM;
 }
 
+void SetGBufferWriteMasks(GraphicsPipelineDesc& GraphicsDesc, PBR_Renderer::PSO_FLAGS OutputFlags)
+{
+    for (Uint32 Index = 0; Index < GraphicsDesc.NumRenderTargets; ++Index)
+    {
+        const RadientFrameRenderTargets::GBufferTarget Target = static_cast<RadientFrameRenderTargets::GBufferTarget>(Index);
+        if ((OutputFlags & RadientTesseraGeometryRenderer::GetOutputFlag(Target)) == 0)
+        {
+            GraphicsDesc.BlendDesc.RenderTargets[Index].RenderTargetWriteMask = COLOR_MASK_NONE;
+        }
+    }
+}
+
 RADIENT_STATUS GetPipelineStatus(IPipelineState* pPSO)
 {
     if (pPSO == nullptr)
@@ -128,9 +140,9 @@ void BindVertexPool(IVertexPool&    VertexPool,
 RadientTesseraGeometryPass::RadientTesseraGeometryPass(bool                         EnableAsyncPipelineCompilation,
                                                        PBR_Renderer::PSO_FLAGS      OutputFlags,
                                                        PBR_Renderer::RenderPassType PassType) noexcept :
+    m_OutputFlags{OutputFlags & RadientTesseraGeometryRenderer::AllOutputFlags},
     m_DrawableStorage{PassType == PBR_Renderer::RenderPassType::OITLayers ? DrawableStorage::Sparse : DrawableStorage::Dense},
     m_PassType{PassType},
-    m_OutputFlags{OutputFlags & RadientTesseraGeometryRenderer::AllOutputFlags},
     m_EnableAsyncPipelineCompilation{EnableAsyncPipelineCompilation}
 {
     VERIFY_EXPR(m_OutputFlags == OutputFlags);
@@ -221,7 +233,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Prepare(RadientTesseraGeometryRendere
         RebuildDrawablePassData = true;
     }
 
-    if (!m_PbrPSOCache)
+    if (!m_DefaultPipeline.PSOCache)
         return RADIENT_STATUS_OUT_OF_DATE;
 
     SyncDrawablePassData(Renderer, DrawableCache, RebuildDrawablePassData);
@@ -251,7 +263,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::Execute(RadientTesseraGeometryRendere
     if (pRenderer == nullptr)
         return RADIENT_STATUS_OK;
 
-    if (!m_PbrPSOCache)
+    if (!m_DefaultPipeline.PSOCache)
     {
         const RADIENT_STATUS PrepareStatus = Prepare(Renderer,
                                                      pDevice,
@@ -871,9 +883,10 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
     const PBR_Renderer::StaticShaderTextureIdsArrayType& ShaderTextureIds =
         TesseraMaterialData.GetShaderTextureIds();
 
+    const PipelineConfig&      Pipeline = AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ? m_BlendPipeline : m_DefaultPipeline;
     const PBR_Renderer::PSOKey PsoKey{
         m_PassType,
-        PSOFlags | m_OutputFlags,
+        PSOFlags | Pipeline.OutputFlags,
         AlphaMode,
         TesseraMaterialData.IsDoubleSided() ? CULL_MODE_NONE : CULL_MODE_BACK,
         m_DebugView,
@@ -894,7 +907,7 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
         GetFlags |= PBR_Renderer::PsoCacheAccessor::GET_FLAG_ASYNC_COMPILE;
     }
 
-    IPipelineState* const pPSO = m_PbrPSOCache.Get(PsoKey, GetFlags);
+    IPipelineState* const pPSO = Pipeline.PSOCache.Get(PsoKey, GetFlags);
     if (pPSO == nullptr || Drawable.pVertexPool == nullptr ||
         (Drawable.IsIndexed && Drawable.pIndexAllocator == nullptr))
     {
@@ -1089,16 +1102,6 @@ void RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&                  
     for (Uint32 TargetIndex = 0; TargetIndex < GraphicsDesc.NumRenderTargets; ++TargetIndex)
     {
         GraphicsDesc.RTVFormats[TargetIndex] = RTVFormats[TargetIndex];
-
-        // The fragment shader omits disabled outputs on every backend. Vulkan preserves the corresponding
-        // attachments with full write masks. Using different masks on Vulkan would require independentBlend.
-        if (IsMainPass && !IsVulkanDevice)
-        {
-            const PBR_Renderer::PSO_FLAGS OutputFlag =
-                RadientTesseraGeometryRenderer::GetOutputFlag(static_cast<RadientFrameRenderTargets::GBufferTarget>(TargetIndex));
-            if ((m_OutputFlags & OutputFlag) == 0)
-                GraphicsDesc.BlendDesc.RenderTargets[TargetIndex].RenderTargetWriteMask = COLOR_MASK_NONE;
-        }
     }
     GraphicsDesc.DSVFormat                    = DSVFormat;
     GraphicsDesc.DepthStencilDesc.DepthEnable = DSVFormat != TEX_FORMAT_UNKNOWN;
@@ -1107,17 +1110,35 @@ void RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&                  
     GraphicsDesc.PrimitiveTopology                    = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     GraphicsDesc.RasterizerDesc.FrontCounterClockwise = true;
 
-    m_PbrPSOCache = Renderer.GetPsoCacheAccessor(GraphicsDesc);
-
-    m_RenderFlags = BaseRenderFlags;
-    if (IsMainPass)
+    // The fragment shader omits disabled outputs on every backend. Vulkan preserves the corresponding
+    // attachments with full write masks. Using different masks on Vulkan would require independentBlend.
+    if (IsMainPass && !IsVulkanDevice)
     {
-        GraphicsDesc.RasterizerDesc.FillMode = FILL_MODE_WIREFRAME;
-        m_WireframePSOCache                  = Renderer.GetPsoCacheAccessor(GraphicsDesc);
-        if (RequiresOutputSRGBConversion(RTVFormats[RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR]))
+        SetGBufferWriteMasks(GraphicsDesc, m_OutputFlags);
+    }
+
+    m_DefaultPipeline = {Renderer.GetPsoCacheAccessor(GraphicsDesc), m_OutputFlags};
+    m_BlendPipeline   = m_DefaultPipeline;
+    m_RenderFlags     = BaseRenderFlags;
+    if (!IsMainPass)
+        return;
+
+    if (Renderer.GetSettings().OITLayerCount > 0)
+    {
+        m_BlendPipeline.OutputFlags &= RadientTesseraGeometryRenderer::OITOutputFlags;
+        if (!IsVulkanDevice && m_BlendPipeline.OutputFlags != m_DefaultPipeline.OutputFlags)
         {
-            m_RenderFlags |= PBR_Renderer::PSO_FLAG_CONVERT_OUTPUT_TO_SRGB;
+            GraphicsPipelineDesc BlendDesc = GraphicsDesc;
+            SetGBufferWriteMasks(BlendDesc, m_BlendPipeline.OutputFlags);
+            m_BlendPipeline.PSOCache = Renderer.GetPsoCacheAccessor(BlendDesc);
         }
+    }
+
+    GraphicsDesc.RasterizerDesc.FillMode = FILL_MODE_WIREFRAME;
+    m_WireframePSOCache                  = Renderer.GetPsoCacheAccessor(GraphicsDesc);
+    if (RequiresOutputSRGBConversion(RTVFormats[RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR]))
+    {
+        m_RenderFlags |= PBR_Renderer::PSO_FLAG_CONVERT_OUTPUT_TO_SRGB;
     }
 }
 

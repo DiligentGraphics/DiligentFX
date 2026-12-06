@@ -37,6 +37,7 @@
 
 #include "GLTFLoader.hpp"
 
+#include <array>
 #include <memory>
 
 namespace Diligent
@@ -61,6 +62,16 @@ public:
     static constexpr PBR_Renderer::PSO_FLAGS GetOutputFlag(RadientFrameRenderTargets::GBufferTarget Target) noexcept;
 
     static const PBR_Renderer::PSO_FLAGS AllOutputFlags;
+
+    // Attenuation and transparent shading must operate on the same G-buffer outputs.
+    static constexpr std::array<RadientFrameRenderTargets::GBufferTarget, 4> OITBlendTargets = {
+        RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR,
+        RadientFrameRenderTargets::GBUFFER_TARGET_BASE_COLOR,
+        RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL,
+        RadientFrameRenderTargets::GBUFFER_TARGET_IBL,
+    };
+
+    static const PBR_Renderer::PSO_FLAGS OITOutputFlags;
 
     RadientTesseraGeometryRenderer(Uint32                                MaterialTextureSlotCount,
                                    const RadientMaterialDefaultTextures& DefaultTextures,
@@ -124,9 +135,9 @@ private:
 
     RadientMaterialDefaultTextures        m_DefaultMaterialTextures;
     RadientMaterialDefaultTextureBindings m_DefaultMaterialTextureBindings;
-    Uint32                                m_MaterialTextureSlotCount            = 8;
-    Uint32                                m_MultiDrawBatchSize                  = 16;
-    Uint32                                m_MaxActiveMorphTargetCount           = 4;
+    Uint32                                m_MaterialTextureSlotCount  = 8;
+    Uint32                                m_MultiDrawBatchSize        = 16;
+    Uint32                                m_MaxActiveMorphTargetCount = 4;
     const Uint32                          m_OITLayerCount;
     bool                                  m_DefaultMaterialTextureBindingsReady = false;
 
@@ -160,5 +171,14 @@ inline constexpr PBR_Renderer::PSO_FLAGS RadientTesseraGeometryRenderer::AllOutp
     GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_BASE_COLOR) |
     GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL) |
     GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_IBL);
+
+inline constexpr PBR_Renderer::PSO_FLAGS RadientTesseraGeometryRenderer::OITOutputFlags = []() {
+    PBR_Renderer::PSO_FLAGS Flags = PBR_Renderer::PSO_FLAG_NONE;
+    for (RadientFrameRenderTargets::GBufferTarget Target : OITBlendTargets)
+    {
+        Flags = Flags | GetOutputFlag(Target);
+    }
+    return Flags;
+}();
 
 } // namespace Diligent
