@@ -791,6 +791,18 @@ void RadientTesseraGeometryPass::SyncDrawablePassData(RadientTesseraGeometryRend
         else
             InvalidateDrawablePassData(Change.DrawableID);
     }
+
+    // Updates remove and reinsert drawables. Only compact after all changes have been applied.
+    if (m_DrawableStorage == DrawableStorage::Sparse)
+    {
+        constexpr size_t MinCapacityToCompact = 1024;
+        constexpr size_t CapacityToSizeRatio  = 8;
+        const size_t     Capacity             = m_SparseDrawablePassData.capacity();
+        if (Capacity >= MinCapacityToCompact && m_SparseDrawablePassData.size() <= (Capacity - 1) / CapacityToSizeRatio)
+        {
+            m_SparseDrawablePassData.rehash(0);
+        }
+    }
 }
 
 void RadientTesseraGeometryPass::UpdateDrawablePassData(RadientTesseraGeometryRenderer& Renderer,
