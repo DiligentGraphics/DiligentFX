@@ -50,7 +50,7 @@ void main(FullScreenTriangleVSOutput VSOut,
         discard;
     }
 
-    // Each destination channel is multiplied by the corresponding source channel.
+    // Multiply destination RGB by transmittance and preserve destination alpha.
     float4 OutColor = float4(T, T, T, T);
 
 #include "PSMainFooter.generated"

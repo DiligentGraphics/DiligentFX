@@ -2553,8 +2553,9 @@ void PBR_Renderer::CreateClearOITLayersPSO()
     }
 }
 
-// Multiply each background channel by transmittance. Using source alpha for RGB
-// can produce zero on AMD OpenGL when the attachment has no alpha channel (RG8).
+// Attenuate only RGB. Transparent shading already accounts for background
+// transmittance when accumulating opacity. Use source color because source
+// alpha can produce zero on AMD OpenGL for attachments without alpha (RG8).
 static constexpr BlendStateDesc BS_OITAttenuation{
     False,                // AlphaToCoverageEnable
     False,                // IndependentBlendEnable
@@ -2566,7 +2567,7 @@ static constexpr BlendStateDesc BS_OITAttenuation{
         BLEND_FACTOR_SRC_COLOR, // DestBlend
         BLEND_OPERATION_ADD,    // BlendOp
         BLEND_FACTOR_ZERO,      // SrcBlendAlpha
-        BLEND_FACTOR_SRC_ALPHA, // DestBlendAlpha
+        BLEND_FACTOR_ONE,       // DestBlendAlpha
         BLEND_OPERATION_ADD,    // BlendOpAlpha
     },
 };
