@@ -89,7 +89,7 @@ async function checkTexturePreview(browser, renderer, target, assert) {
             if (status === PENDING) await new Promise(resolve => setTimeout(resolve, 1));
         }
         assert.equal(status, OK);
-        browser.present();
+        browser.present(target);
         await browser.device.queue.onSubmittedWorkDone();
     } finally {
         for (const object of owned.reverse()) object.dispose();
@@ -123,7 +123,6 @@ export function registerTests({test, assert}) {
             let error;
             try {
                 const browser = await createRadientBrowser({
-                    canvas: document.createElement("canvas"),
                     moduleOptions: {...options, onRuntimeInitialized() { initialized = true; }},
                 });
                 t.after(() => browser.dispose());
@@ -141,14 +140,9 @@ export function registerTests({test, assert}) {
             assert.equal(resources.intervals.size, 0, "Dependency timers must not retain the failed module");
         });
     }
-    test("WebGPU engine attaches, presents, resizes existing targets, and shuts down", async t => {
+    test("WebGPU engine starts without a canvas, presents, resizes, and replaces a canvas target", async t => {
         const {default: createRadientBrowser} = await import("/generated/RadientBrowser.mjs");
-        const canvas = document.createElement("canvas");
-        canvas.width = 48;
-        canvas.height = 32;
-        document.body.append(canvas);
-        t.after(() => canvas.remove());
-        const browser = await createRadientBrowser({canvas, engineCreateInfo: {Resources: {
+        const browser = await createRadientBrowser({engineCreateInfo: {Resources: {
             IndexBufferSize: 4096, MaxIndexBufferSize: 65536n,
             MorphTargetBufferSize: 4096, MaxMorphTargetBufferSize: 65536n,
             VertexPoolSize: 1024,
@@ -159,15 +153,39 @@ export function registerTests({test, assert}) {
         const errors = [];
         browser.device.addEventListener("uncapturederror", event => errors.push(event.error.message));
         const {RADIENT_STATUS_OK: OK} = browser.api.RADIENT_STATUS;
-        // Uploads can advance before the application has a renderer or a frame.
+        // Uploads can advance before the application has a canvas, renderer, or frame.
         browser.updateGPUResources(true);
         const result = browser.engine.CreateRenderer({});
         assert.equal(result.status, OK);
         const renderer = result.value;
         t.after(() => renderer.dispose());
-        const target = browser.createRenderTarget(renderer);
+        assert.throws(() => browser.createCanvasRenderTarget(renderer, document.createElement("div")), TypeError);
+        const occupied = document.createElement("canvas");
+        occupied.getContext("2d");
+        assert.throws(() => browser.createCanvasRenderTarget(renderer, occupied), Error);
+        const canvas = document.createElement("canvas");
+        canvas.width = 0;
+        canvas.height = 32;
+        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), RangeError);
+        canvas.width = 48;
+        const preview = browser.createCanvasRenderTarget(renderer, canvas);
+        t.after(() => preview.dispose());
+        assert.equal(preview.canvas, canvas);
+        assert.deepEqual(preview.GetSize(), {Width: 48, Height: 32});
+        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
+        await checkTexturePreview(browser, renderer, preview, assert);
+        preview.dispose();
+
+        // Reuse the canvas and engine for a scene after releasing the standalone preview.
+        document.body.append(canvas);
+        t.after(() => canvas.remove());
+        const target = browser.createCanvasRenderTarget(renderer, canvas);
         t.after(() => target.dispose());
-        await checkTexturePreview(browser, renderer, target, assert);
+        assert.throws(() => preview.resize(12, 16), Error);
+        assert.equal(canvas.width, 48);
+        assert.equal(canvas.height, 32);
+        assert.throws(() => browser.present(preview), Error);
+        assert.equal(target.canvas, canvas);
         const sceneResult = browser.engine.CreateScene({});
         assert.equal(sceneResult.status, OK);
         const scene = sceneResult.value;
@@ -183,14 +201,14 @@ export function registerTests({test, assert}) {
         } finally {
             assert.equal(renderer.EndFrame(), OK);
         }
-        browser.present();
+        browser.present(target);
         await browser.device.queue.onSubmittedWorkDone();
 
-        browser.resize(80, 40);
+        target.resize(80, 40);
         assert.equal(canvas.width, 80);
         assert.equal(canvas.height, 40);
         assert.deepEqual(target.GetSize(), {Width: 80, Height: 40});
-        assert.throws(() => browser.resize(0, 40), RangeError);
+        assert.throws(() => target.resize(0, 40), RangeError);
         assert.deepEqual(target.GetSize(), {Width: 80, Height: 40});
         assert.ok(renderer.BeginFrame({Time: 2, DeltaTime: 1}) >= 0);
         try {
@@ -198,7 +216,7 @@ export function registerTests({test, assert}) {
         } finally {
             assert.equal(renderer.EndFrame(), OK);
         }
-        browser.present();
+        browser.present(target);
         await browser.device.queue.onSubmittedWorkDone();
         assert.deepEqual(errors, []);
         view.dispose();
@@ -208,7 +226,7 @@ export function registerTests({test, assert}) {
         browser.dispose();
         assert.equal((await browser.device.lost).reason, "destroyed");
         browser.dispose(); // Idempotent, including the unconditional cleanup.
-        assert.throws(() => browser.resize(80, 40), Error);
+        assert.throws(() => browser.present(target), Error);
         assert.throws(() => browser.updateGPUResources(true), Error);
     });
 }

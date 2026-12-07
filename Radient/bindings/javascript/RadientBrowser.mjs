@@ -9,14 +9,11 @@ const optionalFeatures = [
     "unorm16-texture-formats", "snorm16-texture-formats",
 ];
 
-/** Create one GPU-backed Radient engine and canvas swap chain in a new Wasm module. */
+/** Create a GPU-backed Radient engine in a new Wasm module. */
 export default async function createRadientBrowser({
-    canvas, moduleOptions = {}, engineCreateInfo = {},
-    powerPreference = "high-performance", forceFallbackAdapter = false, enableCapture = false,
+    moduleOptions = {}, engineCreateInfo = {},
+    powerPreference = "high-performance", forceFallbackAdapter = false,
 } = {}) {
-    if (typeof HTMLCanvasElement === "undefined" || !(canvas instanceof HTMLCanvasElement)) {
-        throw new TypeError("canvas must be an HTMLCanvasElement");
-    }
     if (!globalThis.crossOriginIsolated) {
         throw new Error("Radient requires cross-origin isolation for its Wasm workers");
     }
@@ -32,7 +29,6 @@ export default async function createRadientBrowser({
             throw new RangeError(`Canvas dimensions must be positive integers no larger than ${maxDimension}`);
         }
     }
-    validateSize(canvas.width, canvas.height);
     const device = await adapter.requestDevice({
         requiredFeatures: optionalFeatures.filter(feature => adapter.features.has(feature)),
         requiredLimits: {
@@ -51,13 +47,13 @@ export default async function createRadientBrowser({
     }
     try {
         api = await createRadient({
-            ...moduleOptions, canvas, preinitializedWebGPUDevice: device,
+            ...moduleOptions, preinitializedWebGPUDevice: device,
             onRuntimeInitialized() {
                 wasm = this;
                 moduleOptions.onRuntimeInitialized?.call(this);
             },
         });
-        const result = api.CreateRadientBrowserEngine({WorkerThreadCount: 1, ...engineCreateInfo}, enableCapture);
+        const result = api.CreateRadientBrowserEngine({WorkerThreadCount: 1, ...engineCreateInfo});
         check(result.status, "Creating the WebGPU engine");
         engine = result.value;
         if (!engine) throw new Error("The WebGPU engine was not created; build RadientWasm with WebGPU enabled");
@@ -67,29 +63,48 @@ export default async function createRadientBrowser({
         throw error;
     }
     return {
-        api, engine, canvas, device,
-        createRenderTarget(renderer) {
+        api, engine, device,
+        createCanvasRenderTarget(renderer, canvas, {enableCapture = false} = {}) {
             alive();
-            const result = api.CreateRadientCanvasRenderTarget(engine, renderer);
+            if (typeof HTMLCanvasElement === "undefined" || !(canvas instanceof HTMLCanvasElement)) {
+                throw new TypeError("canvas must be an HTMLCanvasElement");
+            }
+            validateSize(canvas.width, canvas.height);
+            const context = canvas.getContext("webgpu");
+            if (!context) throw new Error("The canvas is unavailable for WebGPU");
+            if (context.getConfiguration?.()) throw new Error("The canvas is already configured for WebGPU");
+
+            // WebGPU resolves the element synchronously, even for a detached canvas without a DOM id.
+            const selector = "!radient-canvas";
+            wasm.specialHTMLTargets[selector] = canvas;
+            let result;
+            try {
+                result = api.CreateRadientCanvasRenderTarget(engine, renderer, selector, enableCapture);
+            } finally {
+                delete wasm.specialHTMLTargets[selector];
+            }
             check(result.status, "Creating the canvas render target");
-            return result.value;
+            // Keep the original native handle so views and RenderTexture can use it directly.
+            const target = result.value;
+            Object.defineProperty(target, "canvas", {value: canvas});
+            target.resize = (width, height) => {
+                alive();
+                if (target.disposed) throw new Error("The canvas target has been disposed");
+                validateSize(width, height);
+                if (canvas.width !== width) canvas.width = width;
+                if (canvas.height !== height) canvas.height = height;
+                check(api.ResizeRadientCanvas(target, width, height), "Resizing the canvas");
+            };
+            return target;
         },
         updateGPUResources(flushContext) {
             alive();
             check(api.UpdateRadientGPUResources(engine, flushContext), "Updating GPU resources");
         },
-        // Call between frames. Existing render targets follow the swap chain.
-        resize(width, height) {
-            alive();
-            validateSize(width, height);
-            if (canvas.width !== width) canvas.width = width;
-            if (canvas.height !== height) canvas.height = height;
-            check(api.ResizeRadientCanvas(engine, width, height), "Resizing the canvas");
-        },
         // Present the frame or standalone texture draw before yielding to the event loop.
-        present() {
+        present(target) {
             alive();
-            check(api.PresentRadientCanvas(engine), "Presenting the canvas");
+            check(api.PresentRadientCanvas(target), "Presenting the canvas");
         },
         // Dispose views, renderers, scenes, and assets first. Stop cancels uploads
         // so engine destruction cannot wait for staging space on this thread.

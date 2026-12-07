@@ -5,7 +5,7 @@ assets, material creation and editing, skeletons, skins, morph targets, animatio
 and GLTF/OBJ scene import. They use the real Radient implementation compiled to
 Wasm and run in browsers or Node without a graphics device. Owning read-only and
 mutable data blobs can also be created without an engine. Renderer and view
-bindings also support browser WebGPU through the canvas adapter below. See
+bindings also support WebGPU through the [browser adapter](#browser-rendering). See
 [API execution coverage](tests/API_COVERAGE.md) for the tested methods and exclusions.
 
 ## Build and test
@@ -190,7 +190,6 @@ These settings take effect when the engine has a GPU backend.
 
 ```js
 const browser = await createRadientBrowser({
-    canvas,
     engineCreateInfo: {Resources: {
         TextureAtlasSize: 1024,
         TextureAtlasMipLevel0Size: 4n * 1024n * 1024n,
@@ -362,22 +361,24 @@ components, and evaluate imported animation in both Node and Chromium.
 Build with `-DDILIGENT_NO_WEBGPU=OFF`. The browser entry point,
 `RadientBrowser.mjs`, is copied alongside the generated bindings, with
 `RadientBrowser.d.mts` for TypeScript (using the browser WebGPU types).
-It requests a WebGPU adapter/device asynchronously and creates a GPU-backed
-engine using Diligent's WebGPU backend. Each instance owns one canvas, device,
-engine, and Wasm module. Use HTTPS or localhost and serve the cross-origin
-isolation headers required by Wasm workers.
+It requests a WebGPU adapter and device asynchronously and creates a GPU-backed
+engine in a new Wasm module. Initialization requires no canvas. When ready to
+draw, pass an `HTMLCanvasElement` to `browser.createCanvasRenderTarget()`.
+Use HTTPS or localhost and serve the cross-origin isolation headers required by
+Wasm workers.
 
 ```js
 import createRadientBrowser from "./generated/RadientBrowser.mjs";
 
-const browser = await createRadientBrowser({canvas: document.querySelector("canvas")});
+const browser = await createRadientBrowser();
 const {engine, api} = browser;
 function value(result) {
     if (result.status < 0 || result.value === null) throw new Error(`Radient status ${result.status}`);
     return result.value;
 }
 const renderer = value(engine.CreateRenderer({}));
-const target = browser.createRenderTarget(renderer);
+const canvas = document.querySelector("canvas");
+const target = browser.createCanvasRenderTarget(renderer, canvas);
 const scene = value(engine.CreateScene({}));
 const view = value(renderer.CreateView({pScene: scene, pRenderTarget: target}));
 // Populate the scene and set view.Camera through the regular generated API.
@@ -390,14 +391,14 @@ function render(time, deltaTime) {
         if (result < 0) throw new Error(`Render failed: ${result}`);
     } finally {
         renderer.EndFrame();
-        browser.present();
+        browser.present(target);
     }
 }
 // Invoke render from requestAnimationFrame, with time values in seconds.
 // Do not await between rendering and presentation: canvas textures expire
 // when control returns to the browser.
 
-browser.resize(1280, 720); // Physical pixels; call between frames.
+target.resize(1280, 720); // Physical pixels; call between frames.
 console.log(target.GetSize()); // {Width: 1280, Height: 720}; the target is retained.
 
 // Stop the animation loop, then release all application-owned objects.
@@ -412,7 +413,7 @@ When rendering is paused, call `browser.updateGPUResources(true)` on the render
 thread between frames to advance queued uploads and submit all commands on the
 immediate context. Submission does not wait for GPU completion. To batch updates,
 pass `false` and submit later with `browser.updateGPUResources(true)` or
-`browser.present()`. Without submission, uploads can stall when staging pages
+`browser.present(target)`. Without submission, uploads can stall when staging pages
 run out. During normal rendering, `BeginFrame()` already advances uploads.
 
 The browser helper throws on failure. The underlying
@@ -425,10 +426,14 @@ the default is one worker, matching `RADIENT_BINDINGS_PTHREAD_POOL_SIZE`. Use a
 matching preloaded pool when increasing the worker count. `powerPreference` and
 `forceFallbackAdapter` are forwarded to WebGPU adapter selection.
 
-Canvas size is explicit; the adapter does not install a resize observer or alter
-CSS dimensions. Suspended/hidden canvases can skip rendering instead of requesting
-a zero-sized swap chain. `device.lost` and `uncapturederror` are available on
-`browser.device`; device recreation is the application's responsibility.
+The returned `RadientCanvasRenderTarget` is an `IRadientRenderTarget` with a
+`canvas` property and a `resize(width, height)` method. It takes its initial
+size from `canvas.width` and `canvas.height`. Resize between frames using positive
+physical pixel dimensions. The adapter leaves CSS sizing to the application.
+Skip rendering while a canvas has zero size. To switch canvases, release views
+using the target, dispose the target, and create a new one with the same renderer.
+Observe `device.lost` and `uncapturederror` on `browser.device`. The application
+is responsible for device recovery.
 
 Renderer and view methods are exercised without a GPU in both Node and the
 browser. WebGPU-enabled builds additionally register
@@ -456,7 +461,7 @@ function drawAlpha(texture) {
         DisplayMode: api.RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA,
     });
     // Submit uploads even when the texture or pipeline is still pending.
-    browser.present();
+    browser.present(target);
     if (status === api.RADIENT_STATUS.RADIENT_STATUS_PENDING) return false;
     if (status !== api.RADIENT_STATUS.RADIENT_STATUS_OK) throw new Error(`RenderTexture failed: ${status}`);
     return true;
@@ -470,8 +475,9 @@ target with its aspect ratio preserved. Pass `DstRect: {X, Y, Width, Height}`
 in physical pixels from the top left to restrict the draw, or set
 `PreserveAspectRatio: false` to stretch the image.
 
-To overlay a preview on a scene, call `RenderTexture()` after `Render()` and
-before `EndFrame()`. Use the frame's existing upload update and presentation.
+To overlay a preview on a scene, draw it to the same target after `Render()`
+and before `browser.present(target)`. The draw can run before or after
+`EndFrame()`. The scene's `BeginFrame()` already advances uploads.
 
 ## Browser golden-image tests
 
@@ -521,8 +527,9 @@ matching the native CI defaults; manifest overrides are honored.
 
 Capture copies the back buffer before presentation and polls a fence while
 yielding to the browser. It never uses `WaitForIdle()` or a browser screenshot.
-The browser adapter's optional `enableCapture` setting enables copy-source usage
-on the canvas swap chain; it is false for ordinary applications.
+The test runner passes `{enableCapture: true}` as the third argument to
+`browser.createCanvasRenderTarget()` to enable copy-source usage on the target's
+swap chain. Capture is disabled by default.
 
 The filesystem resolver can be created with `CreateRadientFilesystemAssetResolver`
 and supplied through `RadientEngineCreateInfo.Assets.pAssetResolver`. Its optional

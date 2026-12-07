@@ -47,7 +47,7 @@ await test("installed browser export imports local/network GLTF and submits WebG
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 64;
     document.body.append(canvas);
-    const browser = await createRadientBrowser({canvas, assetBaseURL, moduleOptions: {files}});
+    const browser = await createRadientBrowser({assetBaseURL, moduleOptions: {files}});
     const owned: NativeObject[] = [];
     const keep = <T extends NativeObject>(object: T): T => { owned.push(object); return object; };
     const errors: string[] = [];
@@ -55,7 +55,7 @@ await test("installed browser export imports local/network GLTF and submits WebG
     try {
         const {api, engine} = browser;
         const renderer = keep(value(engine.CreateRenderer({})));
-        const target = keep(browser.createRenderTarget(renderer));
+        const target = keep(browser.createCanvasRenderTarget(renderer, canvas));
         const scene = keep(value(engine.CreateScene({})));
         const writer = keep(value(engine.CreateSceneWriter(scene)));
         const importer = keep(value(engine.CreateSceneImporter(writer)));
@@ -74,7 +74,7 @@ await test("installed browser export imports local/network GLTF and submits WebG
                 let rendered: number;
                 try { rendered = check(renderer.Render({pView: view})); }
                 finally { check(renderer.EndFrame()); }
-                browser.present();
+                browser.present(target);
                 await browser.device.queue.onSubmittedWorkDone();
                 await delay();
                 if (errors.length) throw new Error(errors.join("\n"));
@@ -92,7 +92,7 @@ await test("installed browser export imports local/network GLTF and submits WebG
                 throw new Error("Scene hierarchy was not instantiated");
             }
         }
-        browser.resize(80, 48);
+        target.resize(80, 48);
         if (target.GetSize().Width !== 80) throw new Error("Canvas resize failed");
     } finally {
         for (const object of owned.reverse()) object.dispose();

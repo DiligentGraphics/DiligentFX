@@ -96,10 +96,10 @@ async function render(importer, writer, asset, capture, deadline) {
         }
         const ready = imported === 0 && loaded === 0 && envLoaded === 0 && begun === 0 && status === 0;
         if (ready && capture) {
-            check(api.BeginBrowserImageCapture(browser.engine), "Begin capture");
+            check(api.BeginBrowserImageCapture(browser.engine, target), "Begin capture");
             capturing = true;
         }
-        browser.present();
+        browser.present(target);
         // Presentation and readback callbacks must run on the browser event loop.
         await browser.device.queue.onSubmittedWorkDone();
         await delay();
@@ -236,7 +236,7 @@ try {
     canvas.height = options.height;
     document.body.append(canvas);
     const environmentPath = "/assets/Environments/colosseum_1k.hdr";
-    browser = await createBrowser({canvas, enableCapture: true, moduleOptions: {
+    browser = await createBrowser({moduleOptions: {
         files: {[environmentPath]: await bytes(environmentPath)}, onRuntimeInitialized() { wasm = this; },
     }});
     browser.device.addEventListener("uncapturederror", event => gpuErrors.push(event.error.message));
@@ -246,7 +246,7 @@ try {
     manager = value(browser.engine.GetAssetManager());
     environment = value(manager.LoadTexture({URI: environmentPath}));
     renderer = value(browser.engine.CreateRenderer({EnableAsyncPipelineCompilation: true, PostFXTransitionDuration: 0}));
-    target = browser.createRenderTarget(renderer);
+    target = browser.createCanvasRenderTarget(renderer, canvas, {enableCapture: true});
     view = value(renderer.CreateView({pRenderTarget: target, ClearColor: {x: 0.05, y: 0.05, z: 0.05, w: 1},
         TemporalAntiAliasing: {Enabled: false}, Environment: {pEnvironmentMap: environment, Yaw: Math.PI / 2},
         Skybox: {Source: browser.api.RADIENT_SKYBOX_SOURCE.RADIENT_SKYBOX_SOURCE_PREFILTERED_ENVIRONMENT, MipLevel: 1}}));

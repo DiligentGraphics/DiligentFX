@@ -2,7 +2,7 @@
 import type {BrowserOptions, RadientBrowser} from "./dist/RadientBrowser.mjs";
 import {importRuntime} from "./runtime-loader.mjs";
 
-export type {RadientBrowser} from "./dist/RadientBrowser.mjs";
+export type {RadientBrowser, RadientCanvasRenderTarget, CanvasRenderTargetOptions} from "./dist/RadientBrowser.mjs";
 export type PackageBrowserOptions = BrowserOptions & {
     /** Absolute URL of copied runtime assets, ending in '/'. */
     assetBaseURL: string | URL;

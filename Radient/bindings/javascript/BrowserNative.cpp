@@ -31,29 +31,18 @@
 #    include "EngineFactoryWebGPU.h"
 #    include <webgpu/webgpu.h>
 #    include <emscripten/html5.h>
-
-extern "C" void RadientRegisterCanvas();
 #endif
 
 namespace Diligent
 {
 
-RADIENT_STATUS CreateRadientBrowserEngine(const RadientEngineCreateInfo& CreateInfo, IRadientEngine** ppEngine, Bool EnableCapture)
+RADIENT_STATUS CreateRadientBrowserEngine(const RadientEngineCreateInfo& CreateInfo, IRadientEngine** ppEngine)
 {
     if (ppEngine == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
     *ppEngine = nullptr;
 
 #if WEBGPU_SUPPORTED
-    // A module-local Emscripten event target avoids temporary selector strings
-    // and does not require the application to give its canvas a DOM id.
-    RadientRegisterCanvas();
-    static constexpr const char* CanvasTarget = "!radient-canvas";
-    int                          Width        = 0;
-    int                          Height       = 0;
-    if (emscripten_get_canvas_element_size(CanvasTarget, &Width, &Height) != EMSCRIPTEN_RESULT_SUCCESS || Width <= 0 || Height <= 0)
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-
     IEngineFactoryWebGPU* const   pFactory = GetEngineFactoryWebGPU();
     RefCntAutoPtr<IRenderDevice>  pDevice;
     RefCntAutoPtr<IDeviceContext> pContext;
@@ -66,71 +55,75 @@ RADIENT_STATUS CreateRadientBrowserEngine(const RadientEngineCreateInfo& CreateI
     if (!pDevice || !pContext)
         return RADIENT_STATUS_FAILED;
 
-    SwapChainDesc SCDesc;
-    SCDesc.Width  = static_cast<Uint32>(Width);
-    SCDesc.Height = static_cast<Uint32>(Height);
-    if (EnableCapture)
-        SCDesc.Usage |= SWAP_CHAIN_USAGE_COPY_SOURCE;
-    RefCntAutoPtr<ISwapChain> pSwapChain;
-    pFactory->CreateSwapChainWebGPU(pDevice, pContext, SCDesc, NativeWindow{CanvasTarget}, &pSwapChain);
-    if (!pSwapChain)
-        return RADIENT_STATUS_FAILED;
-
     RadientEngineCreateInfo CI   = CreateInfo;
     CI.Backend.pDevice           = pDevice;
     CI.Backend.pImmediateContext = pContext;
-    CI.Backend.pSwapChain        = pSwapChain;
     return CreateRadientEngine(CI, ppEngine);
 #else
     return RADIENT_STATUS_UNSUPPORTED;
 #endif
 }
 
-RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadientRenderer* pRenderer, IRadientRenderTarget** ppTarget)
+RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadientRenderer* pRenderer, const Char* CanvasSelector, IRadientRenderTarget** ppTarget, Bool EnableCapture)
 {
     if (ppTarget == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
     *ppTarget = nullptr;
-    if (pEngine == nullptr || pRenderer == nullptr)
+    if (pEngine == nullptr || pRenderer == nullptr || CanvasSelector == nullptr || *CanvasSelector == '\0')
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
+#if WEBGPU_SUPPORTED
     RefCntAutoPtr<IRadientBackend> pBackend;
-    RADIENT_STATUS                 Status = pEngine->GetBackend(&pBackend);
+    const RADIENT_STATUS           Status = pEngine->GetBackend(&pBackend);
     if (RADIENT_FAILED(Status))
         return Status;
+    IRenderDevice* const  pDevice  = pBackend->GetNativeDevice();
+    IDeviceContext* const pContext = pBackend->GetNativeImmediateContext();
+    if (pDevice == nullptr || pContext == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+
+    // The selector is registered only for this call. Explicit dimensions let
+    // WebGPU use the retained surface on resize without looking it up again.
+    int Width  = 0;
+    int Height = 0;
+    if (emscripten_get_canvas_element_size(CanvasSelector, &Width, &Height) != EMSCRIPTEN_RESULT_SUCCESS || Width <= 0 || Height <= 0)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    SwapChainDesc SCDesc;
+    SCDesc.Width  = static_cast<Uint32>(Width);
+    SCDesc.Height = static_cast<Uint32>(Height);
+    if (EnableCapture)
+        SCDesc.Usage |= SWAP_CHAIN_USAGE_COPY_SOURCE;
+    RefCntAutoPtr<ISwapChain> pSwapChain;
+    GetEngineFactoryWebGPU()->CreateSwapChainWebGPU(pDevice, pContext, SCDesc, NativeWindow{CanvasSelector}, &pSwapChain);
+    if (!pSwapChain)
+        return RADIENT_STATUS_FAILED;
 
     RadientRenderTargetDesc Desc;
     Desc.Name       = "Radient canvas";
-    Desc.pSwapChain = pBackend->GetNativeSwapChain();
-    if (Desc.pSwapChain == nullptr)
-        return RADIENT_STATUS_INVALID_OPERATION;
+    Desc.pSwapChain = pSwapChain;
     return pRenderer->CreateRenderTarget(Desc, ppTarget);
+#else
+    return RADIENT_STATUS_UNSUPPORTED;
+#endif
 }
 
-RADIENT_STATUS ResizeRadientCanvas(IRadientEngine* pEngine, Uint32 Width, Uint32 Height)
+RADIENT_STATUS ResizeRadientCanvas(IRadientRenderTarget* pTarget, Uint32 Width, Uint32 Height)
 {
-    if (pEngine == nullptr || Width == 0 || Height == 0)
+    if (pTarget == nullptr || Width == 0 || Height == 0)
         return RADIENT_STATUS_INVALID_ARGUMENT;
-    RefCntAutoPtr<IRadientBackend> pBackend;
-    RADIENT_STATUS                 Status = pEngine->GetBackend(&pBackend);
-    if (RADIENT_FAILED(Status))
-        return Status;
-    ISwapChain* const pSwapChain = pBackend->GetNativeSwapChain();
+    ISwapChain* const pSwapChain = pTarget->GetSwapChain();
     if (pSwapChain == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;
     pSwapChain->Resize(Width, Height);
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS PresentRadientCanvas(IRadientEngine* pEngine)
+RADIENT_STATUS PresentRadientCanvas(IRadientRenderTarget* pTarget)
 {
-    if (pEngine == nullptr)
+    if (pTarget == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
-    RefCntAutoPtr<IRadientBackend> pBackend;
-    RADIENT_STATUS                 Status = pEngine->GetBackend(&pBackend);
-    if (RADIENT_FAILED(Status))
-        return Status;
-    ISwapChain* const pSwapChain = pBackend->GetNativeSwapChain();
+    ISwapChain* const pSwapChain = pTarget->GetSwapChain();
     if (pSwapChain == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;
     pSwapChain->Present();

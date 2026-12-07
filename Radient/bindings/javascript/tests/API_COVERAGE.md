@@ -22,7 +22,7 @@ intentional language-specific checks and fixture loading.
 | `animation_tests.mjs` | Clip creation/reflection, binding creation/evaluation, every registry method, scene/material/pose/morph destinations, quaternion helpers |
 | `import_tests.mjs` | Scene loading and clip reflection; importer creation, ImportScene, InstantiateScene, ProcessPendingImports; GLTF/OBJ files, relative MTL dependencies and imported animation |
 | `renderer_tests.mjs` | Renderer/view creation and descriptions, render-target size, all view setters, retained scene/target snapshots, texture preview arguments and frame calls without a GPU |
-| `browser/bootstrap_tests.mjs` | Browser-only WebGPU device attachment with custom resource capacities, GPU resource updates before renderer creation, canvas target creation, texture preview upload and presentation outside a frame, frame submission, resize, shutdown, and failed-initialization cleanup |
+| `browser/bootstrap_tests.mjs` | Canvas-free WebGPU device attachment with custom resource capacities, GPU resource updates before renderer creation, explicit canvas target creation and reuse, texture preview upload and presentation outside a frame, frame submission, resize, shutdown, and failed-initialization cleanup |
 
 Native callbacks, externally supplied thread pools, importer implementations,
 custom component storage, and native Diligent GPU/backend objects are not exposed.

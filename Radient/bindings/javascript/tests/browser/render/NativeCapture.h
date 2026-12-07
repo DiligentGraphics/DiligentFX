@@ -43,7 +43,7 @@ struct BrowserImageComparison
     Uint32 MaxDifference   = 0;
 };
 
-RADIENT_STATUS BeginBrowserImageCapture(IRadientEngine* pEngine);
+RADIENT_STATUS BeginBrowserImageCapture(IRadientEngine* pEngine, IRadientRenderTarget* pTarget);
 RADIENT_STATUS SaveBrowserImageCapture(const char* Path);
 void           ReleaseBrowserImageCapture();
 RADIENT_STATUS CompareBrowserImages(const char* ActualPath, const char* ReferencePath, const char* DifferencePath, Uint32 MaxChannelError, float MaxBadPixelRatio, BrowserImageComparison& Result);

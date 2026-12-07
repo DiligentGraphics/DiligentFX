@@ -15,10 +15,18 @@ npx radient-copy-assets public/radient
 import createRadientBrowser from "@diligentgraphics/radient/browser";
 
 const browser = await createRadientBrowser({
-    canvas: document.querySelector<HTMLCanvasElement>("canvas")!,
     assetBaseURL: new URL("/radient/", location.href),
 });
+const {status, value: renderer} = browser.engine.CreateRenderer({});
+if (status < 0 || !renderer) throw new Error(`CreateRenderer failed: ${status}`);
+const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
+const target = browser.createCanvasRenderTarget(renderer, canvas);
 ```
+
+The WebGPU engine can initialize before a canvas exists. The target uses the
+canvas's initial pixel dimensions. Call `target.resize(width, height)` between
+frames to resize it and `browser.present(target)` after drawing, before returning
+to the browser event loop.
 
 Use your application's deployment prefix instead of `/` when hosting below a
 subdirectory. `assetBaseURL` must be absolute and end with `/`. Keep these files
@@ -43,15 +51,15 @@ Runtime file-picker mounting helpers are not included yet.
 The default engine uses one preloaded worker. Keep that default unless you build
 an SDK with a larger pool. Asset loading is asynchronous: poll status between
 frames while yielding to the browser. Release acquired interface wrappers with
-`dispose()`; garbage collection does not release native objects. Dispose scene,
-asset, renderer, and view wrappers before `browser.dispose()`.
+`dispose()`. Garbage collection does not release native objects. Dispose views
+before their render target and release all application objects, including the
+renderer, before calling `browser.dispose()`.
 
-For a texture preview, pass a texture asset and the canvas target from
-`browser.createRenderTarget(renderer)` to
+For a texture preview, pass a texture asset and the canvas target directly to
 `renderer.RenderTexture({pTexture: texture, pRenderTarget: target})`.
 The default view composites RGBA over a checkerboard. Use `DisplayMode` to
 inspect RGB or a single channel. Outside a scene frame, call
-`browser.updateGPUResources(false)` before drawing and `browser.present()`
+`browser.updateGPUResources(false)` before drawing and `browser.present(target)`
 before returning to the event loop. Retry on a later animation frame if the
 draw returns `browser.api.RADIENT_STATUS.RADIENT_STATUS_PENDING`.
 

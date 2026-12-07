@@ -70,15 +70,18 @@ bool WritePNG(const char* Path, const Uint8* Pixels, Uint32 Width, Uint32 Height
 
 } // namespace
 
-RADIENT_STATUS BeginBrowserImageCapture(IRadientEngine* pEngine)
+RADIENT_STATUS BeginBrowserImageCapture(IRadientEngine* pEngine, IRadientRenderTarget* pTarget)
 {
-    if (!pEngine)
+    if (!pEngine || !pTarget)
         return RADIENT_STATUS_INVALID_ARGUMENT;
+    ISwapChain* const pSwapChain = pTarget->GetSwapChain();
+    if (!pSwapChain || !(pSwapChain->GetDesc().Usage & SWAP_CHAIN_USAGE_COPY_SOURCE))
+        return RADIENT_STATUS_INVALID_OPERATION;
     if (State && State->Capture->GetNumPendingCaptures() != 0)
         return RADIENT_STATUS_INVALID_OPERATION;
     try
     {
-        // The engine is used only to access the native device/context/swap chain.
+        // The engine supplies the shared device and context for the target.
         RefCntAutoPtr<IRadientBackend> Backend;
         const RADIENT_STATUS           Status = pEngine->GetBackend(&Backend);
         if (RADIENT_FAILED(Status))
@@ -90,7 +93,7 @@ RADIENT_STATUS BeginBrowserImageCapture(IRadientEngine* pEngine)
             State->Capture = std::make_unique<ScreenCapture>(Backend->GetNativeDevice());
         }
         // Queue the copy before Present releases the current canvas texture.
-        State->Capture->Capture(Backend->GetNativeSwapChain(), State->Context, 0);
+        State->Capture->Capture(pSwapChain, State->Context, 0);
         return RADIENT_STATUS_OK;
     }
     catch (...)

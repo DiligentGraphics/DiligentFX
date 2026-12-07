@@ -1,20 +1,41 @@
-import loadRadient, {type PackageOptions, type Bindings} from "@diligentgraphics/radient";
-import createRadientBrowser, {type RadientBrowser} from "@diligentgraphics/radient/browser";
+import loadRadient, {type PackageOptions, type Bindings,
+    type IRadientRenderer, type IRadientRenderTarget} from "@diligentgraphics/radient";
+import createRadientBrowser, {type RadientBrowser,
+    type RadientCanvasRenderTarget, type CanvasRenderTargetOptions} from "@diligentgraphics/radient/browser";
 
 // Compile-only contract checks against declarations from the installed tarball.
 function checkTypes(canvas: HTMLCanvasElement, assets: URL) {
     const options: PackageOptions = {assetBaseURL: assets};
     const api: Promise<Bindings> = loadRadient(options);
-    const browser: Promise<RadientBrowser> = createRadientBrowser({canvas, assetBaseURL: assets});
+    const browser: Promise<RadientBrowser> = createRadientBrowser({assetBaseURL: assets});
     // @ts-expect-error The asset location is required.
     loadRadient({});
     // @ts-expect-error Asset locations must be strings or URLs.
     loadRadient({assetBaseURL: 123});
-    // @ts-expect-error Browser initialization requires a canvas.
-    createRadientBrowser({assetBaseURL: assets});
-    // @ts-expect-error A generic element is not a canvas.
-    createRadientBrowser({canvas: document.createElement("div"), assetBaseURL: assets});
+    // @ts-expect-error The package browser entry point still requires an asset location.
+    createRadientBrowser({});
+    // @ts-expect-error The canvas belongs to the render target.
+    createRadientBrowser({assetBaseURL: assets, canvas});
+    // @ts-expect-error Capture is configured per target.
+    createRadientBrowser({assetBaseURL: assets, enableCapture: true});
     return {api, browser};
+}
+
+function checkCanvasTarget(browser: RadientBrowser, renderer: IRadientRenderer, canvas: HTMLCanvasElement) {
+    const options: CanvasRenderTargetOptions = {enableCapture: true};
+    const target: RadientCanvasRenderTarget = browser.createCanvasRenderTarget(renderer, canvas, options);
+    const output: IRadientRenderTarget = target;
+    target.resize(target.canvas.width, target.canvas.height);
+    browser.present(target);
+    // @ts-expect-error A canvas is required.
+    browser.createCanvasRenderTarget(renderer);
+    // @ts-expect-error A generic element is not a canvas.
+    browser.createCanvasRenderTarget(renderer, document.createElement("div"));
+    // @ts-expect-error Presentation requires an explicit canvas target.
+    browser.present();
+    // @ts-expect-error An arbitrary render target need not be presentable.
+    browser.present(output);
+    target.dispose();
 }
 
 // @ts-expect-error Runtime loading is an internal helper, not a public export.

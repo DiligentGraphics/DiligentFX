@@ -33,21 +33,22 @@
 DILIGENT_BEGIN_NAMESPACE(Diligent)
 #include "../../../../DiligentCore/Primitives/interface/DefineRefMacro.h"
 
-/// Attaches to the module's preinitialized WebGPU device and canvas.
+/// Attaches to the module's preinitialized WebGPU device.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientBrowserEngine)(const RadientEngineCreateInfo REF CreateInfo,
-                                                                    IRadientEngine**                  ppEngine,
-                                                                    Bool EnableCapture                DEFAULT_VALUE(False));
+                                                                    IRadientEngine**                  ppEngine);
 
-/// Creates an immutable target that follows the engine's canvas swap chain.
+/// Creates a render target for the canvas registered under CanvasSelector.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientCanvasRenderTarget)(IRadientEngine*        pEngine,
                                                                          IRadientRenderer*      pRenderer,
-                                                                         IRadientRenderTarget** ppTarget);
+                                                                         const Char*            CanvasSelector,
+                                                                         IRadientRenderTarget** ppTarget,
+                                                                         Bool EnableCapture     DEFAULT_VALUE(False));
 
 /// Resizes the canvas swap chain between frames, in physical pixels.
-RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ResizeRadientCanvas)(IRadientEngine* pEngine, Uint32 Width, Uint32 Height);
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ResizeRadientCanvas)(IRadientRenderTarget* pTarget, Uint32 Width, Uint32 Height);
 
 /// Submits work and releases the canvas back buffer before yielding to the browser.
-RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(PresentRadientCanvas)(IRadientEngine* pEngine);
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(PresentRadientCanvas)(IRadientRenderTarget* pTarget);
 
 /// Cancels pending uploads before releasing the engine and its worker pool.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(StopRadientBrowserEngine)(IRadientEngine* pEngine);
