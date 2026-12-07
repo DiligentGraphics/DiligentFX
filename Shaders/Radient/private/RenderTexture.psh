@@ -1,0 +1,77 @@
+#include "FullScreenTriangleVSOutput.fxh"
+#include "AtlasSampling.fxh"
+#include "SRGBUtilities.fxh"
+
+Texture2DArray g_Texture;
+SamplerState   g_Texture_sampler;
+
+cbuffer cbRenderTextureAttribs
+{
+    float4 UVScaleBias;
+    float2 FitScale;
+    float  TextureSlice;
+    uint   MipLevelCount;
+    uint   DisplayMode;
+    uint   CoversEntireSlice;
+}
+
+float4 SampleTexture(float2 UV)
+{
+    if (CoversEntireSlice != 0u)
+        return g_Texture.Sample(g_Texture_sampler, float3(UV, TextureSlice));
+
+    SampleTextureAtlasAttribs Attribs;
+    Attribs.f2SmoothUV             = UV * UVScaleBias.xy;
+    Attribs.f2UV                   = Attribs.f2SmoothUV + UVScaleBias.zw;
+    Attribs.f2dSmoothUV_dx         = ddx(Attribs.f2SmoothUV);
+    Attribs.f2dSmoothUV_dy         = ddy(Attribs.f2SmoothUV);
+    Attribs.fSlice                 = TextureSlice;
+    Attribs.f4UVRegion             = UVScaleBias;
+    Attribs.fSmallestValidLevelDim = 4.0;
+    Attribs.MipLevelCount          = MipLevelCount;
+    Attribs.IsNonFilterable        = false;
+    Attribs.fMaxAnisotropy         = 1.0;
+    return SampleTextureAtlas(g_Texture, g_Texture_sampler, Attribs);
+}
+
+void main(in  FullScreenTriangleVSOutput VSOut,
+          out float4                     Color : SV_Target0)
+{
+    // The asset's first row is at the top, including on GL.
+    const float2 Pos   = VSOut.f2NormalizedXY * FitScale;
+    const float2 UV    = Pos * float2(0.5, -0.5) + float2(0.5, 0.5);
+    const float4 Texel = SampleTexture(UV);
+
+    float3 RGB;
+    if (max(abs(Pos.x), abs(Pos.y)) > 1.0)
+    {
+        RGB = float3(0.012, 0.012, 0.012);
+    }
+    else if (DisplayMode == 0u) // RGBA
+    {
+        const uint2 Tile = uint2(VSOut.f4PixelPos.xy) / 8u;
+        const float Gray = ((Tile.x ^ Tile.y) & 1u) != 0u ? 0.16 : 0.27;
+        RGB = lerp(float3(Gray, Gray, Gray), Texel.rgb, saturate(Texel.a));
+    }
+    else if (DisplayMode == 1u) // RGB
+    {
+        RGB = Texel.rgb;
+    }
+    else
+    {
+        // Single-channel previews display the stored value directly. Cancel
+        // the automatic sRGB encoding when writing to an sRGB target.
+        const float Value = Texel[DisplayMode - 2u];
+        RGB = float3(Value, Value, Value);
+#if OUTPUT_IS_SRGB
+        RGB = SRGBToLinear(RGB);
+#endif
+        Color = float4(RGB, 1.0);
+        return;
+    }
+
+#if CONVERT_OUTPUT_TO_SRGB
+    RGB = LinearToSRGB(RGB);
+#endif
+    Color = float4(RGB, 1.0);
+}

@@ -26,12 +26,14 @@
 
 #include "Render/RadientRendererImpl.hpp"
 #include "Render/RadientRenderPipeline.hpp"
+#include "Render/RadientTextureRenderer.hpp"
 #include "Core/RadientViewImpl.hpp"
 
 #include "Cast.hpp"
 #include "Errors.hpp"
 
 #include <algorithm>
+#include <exception>
 
 namespace Diligent
 {
@@ -241,6 +243,37 @@ RADIENT_STATUS RadientRendererImpl::EndFrame()
     m_FrameAttribs   = {};
     m_CurrentFrameID = InvalidRadientFrameID;
     return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientRendererImpl::RenderTexture(const RadientRenderTextureAttribs& Attribs)
+{
+    if (Attribs.pTexture == nullptr || Attribs.pRenderTarget == nullptr ||
+        Attribs.DisplayMode >= RADIENT_TEXTURE_DISPLAY_MODE_COUNT)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    const RadientRenderTargetDesc& TargetDesc = Attribs.pRenderTarget->GetDesc();
+    if (TargetDesc.pColorRTV == nullptr && TargetDesc.pSwapChain == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    IRenderDevice* const pDevice  = m_pBackend->GetNativeDevice();
+    IDeviceContext*      pContext = Attribs.pDeviceContext;
+    if (pContext == nullptr)
+        pContext = m_CurrentFrameID != InvalidRadientFrameID ? m_FrameAttribs.pDeviceContext : m_pBackend->GetNativeImmediateContext();
+    if (pDevice == nullptr || pContext == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+
+    try
+    {
+        if (!m_TextureRenderer)
+            m_TextureRenderer = std::make_unique<RadientTextureRenderer>();
+
+        return m_TextureRenderer->Render(pDevice, pContext, Attribs, m_Desc.EnableAsyncPipelineCompilation);
+    }
+    catch (const std::exception& e)
+    {
+        LOG_ERROR_MESSAGE("Failed to render Radient texture: ", e.what());
+        return RADIENT_STATUS_FAILED;
+    }
 }
 
 } // namespace Diligent

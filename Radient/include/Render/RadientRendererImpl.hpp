@@ -38,6 +38,7 @@ namespace Diligent
 {
 
 class RadientRenderPipeline;
+class RadientTextureRenderer;
 class RadientAssetManagerImpl;
 struct IThreadPool;
 
@@ -109,6 +110,8 @@ public:
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE EndFrame() override final;
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE RenderTexture(const RadientRenderTextureAttribs& Attribs) override final;
+
 private:
     UniqueIdHelper<RadientRendererImpl> m_UniqueID;
 
@@ -120,8 +123,9 @@ private:
     RadientFrameID      m_CurrentFrameID = InvalidRadientFrameID;
     RadientFrameID      m_NextFrameID    = 1;
 
-    RefCntAutoPtr<IRadientBackend>         m_pBackend;
-    std::unique_ptr<RadientRenderPipeline> m_RenderPipeline;
+    RefCntAutoPtr<IRadientBackend>          m_pBackend;
+    std::unique_ptr<RadientRenderPipeline>  m_RenderPipeline;
+    std::unique_ptr<RadientTextureRenderer> m_TextureRenderer;
 };
 
 } // namespace Diligent

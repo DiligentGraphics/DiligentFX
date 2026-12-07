@@ -43,6 +43,20 @@ void RadientRenderTarget_C_TestMacros(IRadientRenderTarget* pTarget)
     (void)pSwapChain;
 }
 
+void RadientRenderer_C_TestRenderTexture(IRadientRenderer* pRenderer, IRadientTextureAsset* pTexture, IRadientRenderTarget* pTarget)
+{
+    RadientRenderTextureAttribs Attribs = {0};
+    Attribs.pTexture                    = pTexture;
+    Attribs.pRenderTarget               = pTarget;
+    Attribs.pDeviceContext              = 0;
+    Attribs.DstRect.Width               = 64;
+    Attribs.DstRect.Height              = 32;
+    Attribs.DisplayMode                 = RADIENT_TEXTURE_DISPLAY_MODE_ALPHA;
+    Attribs.PreserveAspectRatio         = True;
+    Attribs.IsSRGB                      = False;
+    (void)IRadientRenderer_RenderTexture(pRenderer, &Attribs);
+}
+
 void RadientRenderer_C_TestMacros(IRadientRenderer* pRenderer)
 {
     const RadientRendererDesc* pDesc         = IRadientRenderer_GetDesc(pRenderer);

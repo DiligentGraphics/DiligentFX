@@ -54,10 +54,11 @@ struct RadientRendererDesc
     /// Renderer name.
     const Char* Name DEFAULT_INITIALIZER(nullptr);
 
-    /// Enables asynchronous geometry pipeline compilation.
+    /// Enables asynchronous compilation of geometry and texture preview pipelines.
     ///
     /// When enabled, geometry drawables are skipped until their pipeline state
-    /// is ready instead of blocking the render call.
+    /// is ready instead of blocking the render call. RenderTexture() returns
+    /// RADIENT_STATUS_PENDING while its pipeline is compiling.
     Bool EnableAsyncPipelineCompilation DEFAULT_INITIALIZER(True);
 
     /// Number of texture slots in each material SRB. Zero selects the default
@@ -141,6 +142,75 @@ struct RadientRenderAttribs
     IRadientView* pView DEFAULT_INITIALIZER(nullptr);
 };
 typedef struct RadientRenderAttribs RadientRenderAttribs;
+
+
+/// Selects the texture channels displayed by IRadientRenderer::RenderTexture().
+/// All modes write opaque output. Single-channel modes use the sampled
+/// channel value as the grayscale intensity, with zero as black and one as white.
+DILIGENT_TYPED_ENUM(RADIENT_TEXTURE_DISPLAY_MODE, Uint8)
+{
+    /// Composite straight-alpha color over a checkerboard.
+    RADIENT_TEXTURE_DISPLAY_MODE_RGBA = 0,
+
+    /// Show RGB even where the source alpha is zero.
+    RADIENT_TEXTURE_DISPLAY_MODE_RGB,
+
+    /// Show the red channel as grayscale.
+    RADIENT_TEXTURE_DISPLAY_MODE_RED,
+
+    /// Show the green channel as grayscale.
+    RADIENT_TEXTURE_DISPLAY_MODE_GREEN,
+
+    /// Show the blue channel as grayscale.
+    RADIENT_TEXTURE_DISPLAY_MODE_BLUE,
+
+    /// Show alpha as grayscale. Fully transparent texels appear black
+    /// and fully opaque texels appear white.
+    RADIENT_TEXTURE_DISPLAY_MODE_ALPHA,
+
+    /// Number of display modes. Passing this value to RenderTexture() is invalid.
+    RADIENT_TEXTURE_DISPLAY_MODE_COUNT
+};
+
+
+/// Attributes for IRadientRenderer::RenderTexture().
+struct RadientRenderTextureAttribs
+{
+    /// Required filterable 2D texture asset from this engine. For an atlased
+    /// texture, the renderer selects the asset's region and array slice.
+    IRadientTextureAsset* pTexture DEFAULT_INITIALIZER(nullptr);
+
+    /// Required color target on the renderer's device. Supply an explicit color
+    /// view or a swap chain. RGB and RGBA modes write sRGB-encoded color to
+    /// UNORM and sRGB targets and linear color to floating-point targets.
+    /// Single-channel modes write the sampled value to all three color channels
+    /// without gamma conversion. The depth buffer is unused.
+    IRadientRenderTarget* pRenderTarget DEFAULT_INITIALIZER(nullptr);
+
+    /// Optional context on the renderer's device. Defaults to the active frame's
+    /// context, or the backend's immediate context outside a frame.
+    IDeviceContext* pDeviceContext DEFAULT_INITIALIZER(nullptr);
+
+    /// Destination rectangle in pixels relative to the target's top-left corner.
+    /// All zeros select the entire target. Otherwise both dimensions must be
+    /// positive and the rectangle must fit entirely within the target.
+    /// Pixels outside the rectangle are preserved.
+    RadientRect DstRect;
+
+    /// Channels to display. The default composites RGBA over a checkerboard.
+    RADIENT_TEXTURE_DISPLAY_MODE DisplayMode DEFAULT_INITIALIZER(RADIENT_TEXTURE_DISPLAY_MODE_RGBA);
+
+    /// When true (the default), scale the image uniformly to fit DstRect,
+    /// center it, and fill unused space with dark gray. When false, stretch
+    /// the image to fill DstRect.
+    Bool PreserveAspectRatio DEFAULT_INITIALIZER(True);
+
+    /// In RGB and RGBA modes, use an sRGB view when true and available.
+    /// Otherwise use the linear view (the default). Single-channel modes
+    /// always use the linear view. Alpha is unaffected by sRGB decoding.
+    Bool IsSRGB DEFAULT_INITIALIZER(False);
+};
+typedef struct RadientRenderTextureAttribs RadientRenderTextureAttribs;
 
 
 // {E15BDBFE-2B5E-4A5A-AF6C-0B7DD326D182}
@@ -258,6 +328,44 @@ DILIGENT_BEGIN_INTERFACE(IRadientRenderer, IObject)
 
     /// Ends the current application render frame.
     VIRTUAL RADIENT_STATUS METHOD(EndFrame)(THIS) PURE;
+
+    /// Draws a 2D texture without requiring a scene, view, or active frame.
+    ///
+    /// Call on the render thread outside native render passes. The draw changes
+    /// the context's render targets, viewport, pipeline, and shader bindings.
+    /// It does not advance frame history, process uploads, flush the context,
+    /// or present the target.
+    ///
+    /// Returns RADIENT_STATUS_OK once the draw is recorded. Returns
+    /// RADIENT_STATUS_PENDING without drawing while the texture or pipeline
+    /// is being prepared. Outside a frame, advance uploads with
+    /// IRadientAssetManager::UpdateGPUResources() on the immediate context.
+    ///
+    /// Presenting the primary swap chain normally handles submission and
+    /// frame cleanup for its immediate context. If the application does not
+    /// present a primary swap chain on that context, call the following methods
+    /// once per offscreen batch of updates and draws, even if the preview is
+    /// still pending.
+    /// \code
+    /// pContext->Flush();
+    /// pContext->FinishFrame();
+    /// pDevice->ReleaseStaleResources();
+    /// \endcode
+    /// Flush() submits commands. FinishFrame() retires the context's dynamic
+    /// allocations, and ReleaseStaleResources() reclaims resources the GPU
+    /// has finished using. Presenting only a secondary swap chain does not
+    /// perform this frame cleanup.
+    ///
+    /// Returns RADIENT_STATUS_INVALID_ARGUMENT for a missing texture or color
+    /// target, an invalid display mode or rectangle, or a source texture also
+    /// used as the explicit color target. Returns RADIENT_STATUS_UNSUPPORTED for
+    /// an unsupported texture dimension or format, RADIENT_STATUS_INVALID_OPERATION
+    /// if the device or context is unavailable, and RADIENT_STATUS_OUT_OF_DATE
+    /// if the target has zero size or its current color view is unavailable.
+    /// Texture loading and upload errors propagate to the caller. Returns
+    /// RADIENT_STATUS_FAILED if the renderer cannot prepare the draw.
+    VIRTUAL RADIENT_STATUS METHOD(RenderTexture)(THIS_
+                                                 const RadientRenderTextureAttribs REF Attribs) PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -271,6 +379,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientRenderer_BeginFrame(This, ...)          CALL_IFACE_METHOD(RadientRenderer, BeginFrame,         This, __VA_ARGS__)
 #    define IRadientRenderer_Render(This, ...)              CALL_IFACE_METHOD(RadientRenderer, Render,             This, __VA_ARGS__)
 #    define IRadientRenderer_EndFrame(This)                 CALL_IFACE_METHOD(RadientRenderer, EndFrame,           This)
+#    define IRadientRenderer_RenderTexture(This, ...)       CALL_IFACE_METHOD(RadientRenderer, RenderTexture,      This, __VA_ARGS__)
 
 #endif
 
