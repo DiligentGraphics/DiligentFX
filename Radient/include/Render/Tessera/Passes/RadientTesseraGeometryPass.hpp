@@ -59,6 +59,13 @@ public:
                                         PBR_Renderer::PSO_FLAGS      OutputFlags                    = RadientTesseraGeometryRenderer::AllOutputFlags,
                                         PBR_Renderer::RenderPassType PassType                       = PBR_Renderer::RenderPassType::Main) noexcept;
 
+    // These views display opacity or depth directly, even for blended materials.
+    static constexpr bool ShouldBypassOIT(PBR_Renderer::DebugViewType DebugView) noexcept
+    {
+        return DebugView == PBR_Renderer::DebugViewType::Transparency ||
+            DebugView == PBR_Renderer::DebugViewType::SceneDepth;
+    }
+
     struct DrawableFilter
     {
         // Each word covers 64 consecutive drawable IDs, least significant bit first.

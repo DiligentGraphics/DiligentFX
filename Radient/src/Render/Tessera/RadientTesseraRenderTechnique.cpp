@@ -250,7 +250,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         return GeometryPassStatus;
 
     const bool UseOIT = pPBRRenderer->GetSettings().OITLayerCount > 0 &&
-        DebugView != PBR_Renderer::DebugViewType::Transparency &&
+        !RadientTesseraGeometryPass::ShouldBypassOIT(DebugView) &&
         !pSceneState->DrawableCache.GetDrawList(PBR_Renderer::ALPHA_MODE_BLEND).IsEmpty();
     if (UseOIT)
     {

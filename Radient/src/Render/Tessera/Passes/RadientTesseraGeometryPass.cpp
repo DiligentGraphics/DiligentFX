@@ -867,11 +867,11 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
         PSOFlags |= PBR_Renderer::PSO_FLAG_USE_MORPH_TARGETS;
     }
 
-    // Transparency displays material opacity as opaque grayscale. Keep the material in the
-    // blend draw list, but use an opaque PSO to avoid OIT sampling and additive blending.
+    // Keep the material in the blend draw list, but select the full G-buffer
+    // outputs and an opaque PSO when the debug view bypasses OIT.
     PBR_Renderer::ALPHA_MODE PSOAlphaMode = AlphaMode;
     if (AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND &&
-        m_DebugView == PBR_Renderer::DebugViewType::Transparency &&
+        ShouldBypassOIT(m_DebugView) &&
         pRenderer->GetSettings().OITLayerCount > 0)
     {
         PSOAlphaMode = PBR_Renderer::ALPHA_MODE_OPAQUE;
