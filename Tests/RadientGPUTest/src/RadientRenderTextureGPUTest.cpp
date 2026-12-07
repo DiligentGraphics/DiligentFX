@@ -78,13 +78,8 @@ protected:
             pAssets->Stop(pContext);
     }
 
-    // Start each test with a 2:1 texture drawn in the default RGBA mode.
-    // The centered 64x32 image should leave 16 dark gray rows above and below it.
-    // The red band stays opaque, the blue region blends with the checkerboard,
-    // and the transparent green region shows only the checkerboard.
-    void Initialize(Uint32 Width, TEXTURE_FORMAT Format, Bool GenerateMips = False)
+    void CreateTarget(TEXTURE_FORMAT Format)
     {
-        SourceWidth = Width;
         TextureDesc Desc;
         Desc.Name      = "Texture preview";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
@@ -104,6 +99,17 @@ protected:
         RadientRenderTargetDesc TargetDesc;
         TargetDesc.pColorRTV = pOutput->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
         ASSERT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
+        Attribs.pRenderTarget = pTarget;
+    }
+
+    // Start with a 2:1 texture drawn in the default RGBA mode.
+    // The centered 64x32 image should leave 16 dark gray rows above and below it.
+    // The red band stays opaque, the blue region blends with the checkerboard,
+    // and the transparent green region shows only the checkerboard.
+    void Initialize(Uint32 Width, TEXTURE_FORMAT Format, Bool GenerateMips = False)
+    {
+        ASSERT_NO_FATAL_FAILURE(CreateTarget(Format));
+        SourceWidth = Width;
 
         // The red top edge exposes vertical flips. Transparent green verifies
         // that RGB is available even at zero alpha.
@@ -132,9 +138,8 @@ protected:
         Data.SetGenerateMips(GenerateMips).AddMip(pBlob);
         ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pTexture)));
 
-        Attribs.pTexture      = pTexture;
-        Attribs.pRenderTarget = pTarget;
-        Attribs.IsSRGB        = True;
+        Attribs.pTexture = pTexture;
+        Attribs.IsSRGB   = True;
 
         ASSERT_NO_FATAL_FAILURE(RenderWhenReady());
         DrawReference(Centered);
@@ -336,6 +341,54 @@ TEST_F(RadientRenderTextureGPUTest, DrawsMipmappedAtlasRegionInsideFrame)
     EXPECT_EQ(pRenderer->EndFrame(), RADIENT_STATUS_OK);
     DrawReference(Attribs.DstRect);
     ASSERT_NO_FATAL_FAILURE(ExpectImage());
+}
+
+// A 256x1 or 1x256 texture fits into 64x64 at only a quarter pixel thick.
+// Expect one white row or column at index 31, the upper or left central pixel.
+// A 64x1 image fits at exactly one pixel and must not cover both central rows.
+TEST_F(RadientRenderTextureGPUTest, KeepsThinTexturesVisible)
+{
+    ASSERT_NO_FATAL_FAILURE(CreateTarget(TEX_FORMAT_RGBA8_UNORM));
+    constexpr Pixel White{255, 255, 255, 255};
+    constexpr Pixel Gray{29, 29, 29, 255};
+    for (const auto& Params : {TestTextureParams{256, 1}, TestTextureParams{1, 256}, TestTextureParams{64, 1}})
+    {
+        SCOPED_TRACE(::testing::Message() << Params.Width << "x" << Params.Height);
+        const std::vector<Pixel>  Source(Params.Width * Params.Height, White);
+        RadientDataBlobCreateInfo BlobCI;
+        BlobCI.pData = Source.data();
+        BlobCI.Size  = Source.size() * sizeof(Pixel);
+        RefCntAutoPtr<IRadientDataBlob> pBlob;
+        ASSERT_EQ(CreateRadientDataBlob(BlobCI, RADIENT_DATA_BLOB_STORAGE_MODE_COPY, &pBlob), RADIENT_STATUS_OK);
+        auto Data = MakeTextureData(pBlob, Params);
+        Data.SetGenerateMips(False);
+        RefCntAutoPtr<IRadientTextureAsset> pThinTexture;
+        ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pThinTexture)));
+
+        Attribs.pTexture = pThinTexture;
+        Attribs.DstRect  = FullTarget;
+        ASSERT_NO_FATAL_FAILURE(RenderWhenReady());
+
+        auto CheckImage = [&](Uint32 Center) {
+            const auto& Dst = Attribs.DstRect;
+            for (Uint32 Y = Dst.Y; Y < Dst.Y + Dst.Height; ++Y)
+            {
+                for (Uint32 X = Dst.X; X < Dst.X + Dst.Width; ++X)
+                {
+                    const Uint32 Coord = Params.Width == 1 ? X : Y;
+                    Expected[Y][X]     = Coord == Center ? White : Gray;
+                }
+            }
+            ASSERT_NO_FATAL_FAILURE(ExpectImage());
+        };
+        ASSERT_NO_FATAL_FAILURE(CheckImage(31));
+
+        // The odd-sized rectangle has a unique center at (27, 27). The parts
+        // of the previous white line outside the rectangle must remain visible.
+        Attribs.DstRect = {7, 5, 41, 45};
+        ASSERT_EQ(pRenderer->RenderTexture(Attribs), RADIENT_STATUS_OK);
+        ASSERT_NO_FATAL_FAILURE(CheckImage(27));
+    }
 }
 
 TEST_F(RadientRenderTextureGPUTest, FitsStandaloneTextureAndPreservesSurroundingPixels)

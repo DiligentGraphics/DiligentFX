@@ -9,6 +9,7 @@ cbuffer cbRenderTextureAttribs
 {
     float4 UVScaleBias;
     float2 FitScale;
+    float2 FitBias;
     float  TextureSlice;
     uint   MipLevelCount;
     uint   DisplayMode;
@@ -38,7 +39,7 @@ void main(in  FullScreenTriangleVSOutput VSOut,
           out float4                     Color : SV_Target0)
 {
     // The asset's first row is at the top, including on GL.
-    const float2 Pos   = VSOut.f2NormalizedXY * FitScale;
+    const float2 Pos   = VSOut.f2NormalizedXY * FitScale + FitBias;
     const float2 UV    = Pos * float2(0.5, -0.5) + float2(0.5, 0.5);
     const float4 Texel = SampleTexture(UV);
 

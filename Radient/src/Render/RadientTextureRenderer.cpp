@@ -48,6 +48,7 @@ struct alignas(16) TextureAttribs
 {
     float4 UVScaleBias;
     float2 FitScale;
+    float2 FitBias;
     float  TextureSlice;
     Uint32 MipLevelCount;
     Uint32 DisplayMode;
@@ -223,10 +224,34 @@ RADIENT_STATUS RadientTextureRenderer::Render(IRenderDevice*                    
         if (!Data)
             return RADIENT_STATUS_FAILED;
 
-        const float ScaleX      = static_cast<float>(Rect.Width) / Info.Width;
-        const float ScaleY      = static_cast<float>(Rect.Height) / Info.Height;
+        float2 FitScale{1.f, 1.f};
+        float2 FitBias{0.f, 0.f};
+        if (Attribs.PreserveAspectRatio)
+        {
+            // Snap a fitted dimension of one pixel or less to a single pixel center.
+            // For even extents, shift half a pixel left or up. In the shader's
+            // [-1, 1] image coordinates, half a pixel spans one unit in this case.
+            if (Uint64{Rect.Height} * Info.Width <= Info.Height)
+            {
+                FitScale.x = static_cast<float>(Rect.Width);
+                FitBias.x  = Rect.Width % 2 == 0 ? 1.f : 0.f;
+            }
+            else if (Uint64{Rect.Width} * Info.Height <= Info.Width)
+            {
+                FitScale.y = static_cast<float>(Rect.Height);
+                FitBias.y  = Rect.Height % 2 == 0 ? -1.f : 0.f;
+            }
+            else
+            {
+                const float ScaleX = static_cast<float>(Rect.Width) / Info.Width;
+                const float ScaleY = static_cast<float>(Rect.Height) / Info.Height;
+                FitScale           = {std::max(ScaleX / ScaleY, 1.f), std::max(ScaleY / ScaleX, 1.f)};
+            }
+        }
+
         Data->UVScaleBias       = Info.UVScaleBias;
-        Data->FitScale          = Attribs.PreserveAspectRatio ? float2{std::max(ScaleX / ScaleY, 1.f), std::max(ScaleY / ScaleX, 1.f)} : float2{1.f, 1.f};
+        Data->FitScale          = FitScale;
+        Data->FitBias           = FitBias;
         Data->TextureSlice      = Info.TextureSlice;
         Data->MipLevelCount     = Info.MipLevels;
         Data->DisplayMode       = Attribs.DisplayMode;

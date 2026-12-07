@@ -201,8 +201,10 @@ struct RadientRenderTextureAttribs
     RADIENT_TEXTURE_DISPLAY_MODE DisplayMode DEFAULT_INITIALIZER(RADIENT_TEXTURE_DISPLAY_MODE_RGBA);
 
     /// When true (the default), scale the image uniformly to fit DstRect,
-    /// center it, and fill unused space with dark gray. When false, stretch
-    /// the image to fill DstRect.
+    /// center it, and fill unused space with dark gray. A fitted dimension of
+    /// one pixel or less occupies one row or column. When two are equally close
+    /// to the center, the upper row or left column is used.
+    /// When false, stretch the image to fill DstRect.
     Bool PreserveAspectRatio DEFAULT_INITIALIZER(True);
 
     /// In RGB and RGBA modes, use an sRGB view when true and available.
