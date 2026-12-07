@@ -55,7 +55,13 @@ protected:
     static constexpr RadientRect Centered{0, 16, Size, 32};
     using Image = std::array<std::array<Pixel, Size>, Size>;
 
-    void SetUp() override
+    void TearDown() override
+    {
+        if (pAssets)
+            pAssets->Stop(pContext);
+    }
+
+    void CreateTarget(TEXTURE_FORMAT Format, Uint32 AtlasSize = Size)
     {
         GPUTestingEnvironment* const pEnv = GPUTestingEnvironment::GetInstance();
         pDevice                           = pEnv->GetDevice();
@@ -65,21 +71,12 @@ protected:
         CI.Backend.pDevice            = pDevice;
         CI.Backend.pImmediateContext  = pContext;
         CI.WorkerThreadCount          = 1;
-        CI.Resources.TextureAtlasSize = Size;
+        CI.Resources.TextureAtlasSize = AtlasSize;
         ASSERT_EQ(CreateRadientEngine(CI, &pEngine), RADIENT_STATUS_OK);
         ASSERT_EQ(pEngine->GetAssetManager(&pAssets), RADIENT_STATUS_OK);
 
         ASSERT_EQ(pEngine->CreateRenderer({}, &pRenderer), RADIENT_STATUS_OK);
-    }
 
-    void TearDown() override
-    {
-        if (pAssets)
-            pAssets->Stop(pContext);
-    }
-
-    void CreateTarget(TEXTURE_FORMAT Format)
-    {
         TextureDesc Desc;
         Desc.Name      = "Texture preview";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
@@ -100,6 +97,16 @@ protected:
         TargetDesc.pColorRTV = pOutput->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
         ASSERT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
         Attribs.pRenderTarget = pTarget;
+    }
+
+    static void AddMip(RadientTextureDataX& Data, const std::vector<Pixel>& Source)
+    {
+        RadientDataBlobCreateInfo BlobCI;
+        BlobCI.pData = Source.data();
+        BlobCI.Size  = Source.size() * sizeof(Pixel);
+        RefCntAutoPtr<IRadientDataBlob> pBlob;
+        ASSERT_EQ(CreateRadientDataBlob(BlobCI, RADIENT_DATA_BLOB_STORAGE_MODE_COPY, &pBlob), RADIENT_STATUS_OK);
+        Data.AddMip(pBlob);
     }
 
     // Start with a 2:1 texture drawn in the default RGBA mode.
@@ -129,13 +136,9 @@ protected:
             }
         }
 
-        RadientDataBlobCreateInfo BlobCI;
-        BlobCI.pData = Source.data();
-        BlobCI.Size  = Source.size() * sizeof(Pixel);
-        RefCntAutoPtr<IRadientDataBlob> pBlob;
-        ASSERT_EQ(CreateRadientDataBlob(BlobCI, RADIENT_DATA_BLOB_STORAGE_MODE_COPY, &pBlob), RADIENT_STATUS_OK);
         RadientTextureDataX Data{Width, Height, RADIENT_TEXTURE_FORMAT_RGBA8_UNORM};
-        Data.SetGenerateMips(GenerateMips).AddMip(pBlob);
+        Data.SetGenerateMips(GenerateMips);
+        ASSERT_NO_FATAL_FAILURE(AddMip(Data, Source));
         ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pTexture)));
 
         Attribs.pTexture = pTexture;
@@ -343,6 +346,86 @@ TEST_F(RadientRenderTextureGPUTest, DrawsMipmappedAtlasRegionInsideFrame)
     ASSERT_NO_FATAL_FAILURE(ExpectImage());
 }
 
+// At 1:1 a checkerboard must stay sharp all the way to each edge, even in
+// regions only two or three rows high. At 4:1, each 4x4 square should become
+// one pixel, while a repeating black-white-white-black row should average
+// to gray. The red channel shows the stored values without sRGB conversion.
+TEST_F(RadientRenderTextureGPUTest, PreservesAtlasTexelDetail)
+{
+    ASSERT_NO_FATAL_FAILURE(CreateTarget(TEX_FORMAT_RGBA8_UNORM, 256));
+    Attribs.DisplayMode = RADIENT_TEXTURE_DISPLAY_MODE_RED;
+
+    auto CheckPattern = [&](Uint32 Width, Uint32 Height, Uint32 Scale) {
+        SCOPED_TRACE(::testing::Message() << Width << "x" << Height << " at 1/" << Scale);
+        const bool         Average = Height == 1;
+        std::vector<Pixel> Source(Width * Height);
+        for (Uint32 Y = 0; Y < Height; ++Y)
+        {
+            for (Uint32 X = 0; X < Width; ++X)
+            {
+                const bool White      = Average ? (X % 4 == 1 || X % 4 == 2) : (X / Scale + Y / Scale) % 2 == 0;
+                Source[Y * Width + X] = White ? Pixel{255, 255, 255, 255} : Pixel{0, 0, 0, 255};
+            }
+        }
+
+        RadientTextureDataX Data{Width, Height, RADIENT_TEXTURE_FORMAT_RGBA8_UNORM};
+        Data.SetGenerateMips(Scale > 1);
+        ASSERT_NO_FATAL_FAILURE(AddMip(Data, Source));
+        RefCntAutoPtr<IRadientTextureAsset> pAtlasTexture;
+        ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pAtlasTexture)));
+        Attribs.pTexture = pAtlasTexture;
+        Attribs.DstRect  = {0, 0, Width / Scale, std::max(Height / Scale, 1u)};
+        ASSERT_NO_FATAL_FAILURE(RenderWhenReady());
+        ASSERT_EQ(RadientTextureAssetManager::GetTextureBindingIdentity(pAtlasTexture).StandaloneResourceId, 0u);
+
+        for (Uint32 Y = 0; Y < Attribs.DstRect.Height; ++Y)
+        {
+            for (Uint32 X = 0; X < Attribs.DstRect.Width; ++X)
+            {
+                Expected[Y][X] = Average ? Pixel{128, 128, 128, 255} : Source[(Y * Width + X) * Scale];
+            }
+        }
+        ASSERT_NO_FATAL_FAILURE(ExpectImage());
+    };
+
+    // Initialize the entire target before overlaying the smaller patterns.
+    ASSERT_NO_FATAL_FAILURE(CheckPattern(64, 64, 1));
+    ASSERT_NO_FATAL_FAILURE(CheckPattern(64, 32, 1));
+    ASSERT_NO_FATAL_FAILURE(CheckPattern(64, 2, 1));
+    ASSERT_NO_FATAL_FAILURE(CheckPattern(64, 3, 1));
+    ASSERT_NO_FATAL_FAILURE(CheckPattern(128, 8, 4));
+    ASSERT_NO_FATAL_FAILURE(CheckPattern(256, 1, 4));
+}
+
+// Stretch a non-power-of-two region to 64x64. A horizontal footprint of
+// 95/64 texels should interpolate between the two supplied mips. A larger
+// footprint must clamp to mip 1 without sampling the unpopulated mip tail.
+TEST_F(RadientRenderTextureGPUTest, BlendsOnlyUploadedAtlasMips)
+{
+    ASSERT_NO_FATAL_FAILURE(CreateTarget(TEX_FORMAT_RGBA8_UNORM, 128));
+    RadientTextureDataX Data{95, 7, RADIENT_TEXTURE_FORMAT_RGBA8_UNORM};
+    Data.SetGenerateMips(False);
+    ASSERT_NO_FATAL_FAILURE(AddMip(Data, std::vector<Pixel>(95 * 7, Pixel{0, 0, 0, 255})));
+    ASSERT_NO_FATAL_FAILURE(AddMip(Data, std::vector<Pixel>(47 * 3, Pixel{255, 255, 255, 255})));
+    ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pTexture)));
+    Attribs.pTexture            = pTexture;
+    Attribs.DisplayMode         = RADIENT_TEXTURE_DISPLAY_MODE_RED;
+    Attribs.PreserveAspectRatio = False;
+    ASSERT_NO_FATAL_FAILURE(RenderWhenReady());
+    ASSERT_EQ(RadientTextureAssetManager::GetTextureBindingIdentity(pTexture).StandaloneResourceId, 0u);
+
+    const Uint8 Gray = static_cast<Uint8>(std::lround(255.f * std::log2(95.f / Size)));
+    for (auto& Row : Expected)
+        Row.fill(Pixel{Gray, Gray, Gray, 255});
+    ASSERT_NO_FATAL_FAILURE(ExpectImage());
+
+    Attribs.DstRect = {0, 0, 16, 8};
+    ASSERT_EQ(pRenderer->RenderTexture(Attribs), RADIENT_STATUS_OK);
+    for (Uint32 Y = 0; Y < Attribs.DstRect.Height; ++Y)
+        std::fill_n(Expected[Y].begin(), Attribs.DstRect.Width, Pixel{255, 255, 255, 255});
+    ASSERT_NO_FATAL_FAILURE(ExpectImage());
+}
+
 // A 256x1 or 1x256 texture fits into 64x64 at only a quarter pixel thick.
 // Expect one white row or column at index 31, the upper or left central pixel.
 // A 64x1 image fits at exactly one pixel and must not cover both central rows.
@@ -354,14 +437,9 @@ TEST_F(RadientRenderTextureGPUTest, KeepsThinTexturesVisible)
     for (const auto& Params : {TestTextureParams{256, 1}, TestTextureParams{1, 256}, TestTextureParams{64, 1}})
     {
         SCOPED_TRACE(::testing::Message() << Params.Width << "x" << Params.Height);
-        const std::vector<Pixel>  Source(Params.Width * Params.Height, White);
-        RadientDataBlobCreateInfo BlobCI;
-        BlobCI.pData = Source.data();
-        BlobCI.Size  = Source.size() * sizeof(Pixel);
-        RefCntAutoPtr<IRadientDataBlob> pBlob;
-        ASSERT_EQ(CreateRadientDataBlob(BlobCI, RADIENT_DATA_BLOB_STORAGE_MODE_COPY, &pBlob), RADIENT_STATUS_OK);
-        auto Data = MakeTextureData(pBlob, Params);
+        RadientTextureDataX Data{Params.Width, Params.Height, RADIENT_TEXTURE_FORMAT_RGBA8_UNORM};
         Data.SetGenerateMips(False);
+        ASSERT_NO_FATAL_FAILURE(AddMip(Data, std::vector<Pixel>(Params.Width * Params.Height, White)));
         RefCntAutoPtr<IRadientTextureAsset> pThinTexture;
         ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pThinTexture)));
 

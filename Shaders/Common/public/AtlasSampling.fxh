@@ -221,4 +221,62 @@ float4 SampleTextureAtlas(Texture2DArray            Atlas,
     return f4Color;
 }
 
+// Region contains the base-level size (xy) and origin (zw) in atlas texels.
+float4 SampleTextureAtlasLinearClampMip(Texture2DArray Atlas,
+                                        SamplerState   Atlas_sampler,
+                                        float2         UV,
+                                        float          Slice,
+                                        uint2          AtlasSize,
+                                        uint4          Region,
+                                        uint           Mip)
+{
+    // Match the upload layout. Odd dimensions round down, and a single row
+    // or column still occupies a full texel at every uploaded level.
+    float2 MipSize      = float2(max(Region.xy >> Mip, uint2(1, 1)));
+    float2 MipOrigin    = float2(Region.zw >> Mip);
+    float2 AtlasMipSize = float2(max(AtlasSize >> Mip, uint2(1, 1)));
+    float2 Texel        = clamp(UV * MipSize, float2(0.5, 0.5), MipSize - 0.5);
+    return Atlas.SampleLevel(Atlas_sampler, float3((MipOrigin + Texel) / AtlasMipSize, Slice), float(Mip));
+}
+
+/// Samples an atlas region like a standalone texture with trilinear filtering
+/// and clamp addressing. The region must use the same mip placement as
+/// IDynamicTextureAtlas. No anisotropic filtering or mean-color fallback is used.
+///
+/// \param [in] Atlas         - Texture atlas.
+/// \param [in] Atlas_sampler - Linear sampler with no LOD bias or LOD restrictions.
+/// \param [in] UV            - Continuous, image-relative coordinates before clamping.
+/// \param [in] Slice         - Texture array slice.
+/// \param [in] UVScaleBias   - Normalized image size (xy) and origin (zw) in the atlas.
+/// \param [in] MipLevelCount - Number of consecutive uploaded levels, including mip zero.
+float4 SampleTextureAtlasLinearClamp(Texture2DArray Atlas,
+                                     SamplerState   Atlas_sampler,
+                                     float2         UV,
+                                     float          Slice,
+                                     float4         UVScaleBias,
+                                     uint           MipLevelCount)
+{
+    uint2 AtlasSize;
+    uint  SliceCount;
+    Atlas.GetDimensions(AtlasSize.x, AtlasSize.y, SliceCount);
+    uint4 Region = uint4(round(UVScaleBias * float4(AtlasSize, AtlasSize)));
+
+    // Compute the footprint before clamping so edge pixels use the same LOD.
+    float2 GradX      = ddx(UV) * float2(Region.xy);
+    float2 GradY      = ddy(UV) * float2(Region.xy);
+    float  MaxGradSqr = max(dot(GradX, GradX), dot(GradY, GradY));
+    float  LOD        = min(0.5 * log2(max(MaxGradSqr, 1.0)), float(MipLevelCount - 1u));
+
+    // The two levels have different texel centers, so clamp each independently.
+    uint   FineMip = uint(LOD);
+    float4 Color   = SampleTextureAtlasLinearClampMip(Atlas, Atlas_sampler, UV, Slice, AtlasSize, Region, FineMip);
+    float  Weight  = LOD - float(FineMip);
+    if (Weight > 0.0)
+    {
+        float4 Coarse = SampleTextureAtlasLinearClampMip(Atlas, Atlas_sampler, UV, Slice, AtlasSize, Region, FineMip + 1u);
+        Color = lerp(Color, Coarse, Weight);
+    }
+    return Color;
+}
+
 #endif //_ATLAS_SAMPLING_FXH_

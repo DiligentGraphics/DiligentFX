@@ -16,32 +16,17 @@ cbuffer cbRenderTextureAttribs
     uint   CoversEntireSlice;
 }
 
-float4 SampleTexture(float2 UV)
-{
-    if (CoversEntireSlice != 0u)
-        return g_Texture.Sample(g_Texture_sampler, float3(UV, TextureSlice));
-
-    SampleTextureAtlasAttribs Attribs;
-    Attribs.f2SmoothUV             = UV * UVScaleBias.xy;
-    Attribs.f2UV                   = Attribs.f2SmoothUV + UVScaleBias.zw;
-    Attribs.f2dSmoothUV_dx         = ddx(Attribs.f2SmoothUV);
-    Attribs.f2dSmoothUV_dy         = ddy(Attribs.f2SmoothUV);
-    Attribs.fSlice                 = TextureSlice;
-    Attribs.f4UVRegion             = UVScaleBias;
-    Attribs.fSmallestValidLevelDim = 4.0;
-    Attribs.MipLevelCount          = MipLevelCount;
-    Attribs.IsNonFilterable        = false;
-    Attribs.fMaxAnisotropy         = 1.0;
-    return SampleTextureAtlas(g_Texture, g_Texture_sampler, Attribs);
-}
-
 void main(in  FullScreenTriangleVSOutput VSOut,
           out float4                     Color : SV_Target0)
 {
     // The asset's first row is at the top, including on GL.
-    const float2 Pos   = VSOut.f2NormalizedXY * FitScale + FitBias;
-    const float2 UV    = Pos * float2(0.5, -0.5) + float2(0.5, 0.5);
-    const float4 Texel = SampleTexture(UV);
+    const float2 Pos = VSOut.f2NormalizedXY * FitScale + FitBias;
+    const float2 UV  = Pos * float2(0.5, -0.5) + float2(0.5, 0.5);
+    float4 Texel;
+    if (CoversEntireSlice != 0u)
+        Texel = g_Texture.Sample(g_Texture_sampler, float3(UV, TextureSlice));
+    else
+        Texel = SampleTextureAtlasLinearClamp(g_Texture, g_Texture_sampler, UV, TextureSlice, UVScaleBias, MipLevelCount);
 
     float3 RGB;
     if (max(abs(Pos.x), abs(Pos.y)) > 1.0)
