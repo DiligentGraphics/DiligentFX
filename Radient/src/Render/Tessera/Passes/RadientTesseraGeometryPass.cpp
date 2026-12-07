@@ -344,6 +344,7 @@ RadientTesseraGeometryPass::ExecutionResult RadientTesseraGeometryPass::Execute(
         return Status;
     };
 
+    RadientMatrix4x4 PreviousTransform;
     for (const auto& BatchEntry : DrawableBatches)
     {
         const DrawableBatch& Batch = BatchEntry.second;
@@ -469,21 +470,20 @@ RadientTesseraGeometryPass::ExecutionResult RadientTesseraGeometryPass::Execute(
                 pNodeTransform       = &SkinnedNodeTransform;
             }
 
-            void* const            pPrimitiveAttribs = static_cast<Uint8*>(pMappedPrimitiveData) + PrimitiveAttribsOffset;
-            const RadientMatrix4x4 PreviousTransform = FrameHistory.UpdateDrawableTransform(
-                Drawable.DrawableID,
-                Drawable.Generation,
-                *pNodeTransform);
-            const float4x4& NodeTransform     = reinterpret_cast<const float4x4&>(*pNodeTransform);
-            const float4x4& PrevNodeTransform = reinterpret_cast<const float4x4&>(PreviousTransform);
-            const float4    CustomData{};
+            void* const  pPrimitiveAttribs = static_cast<Uint8*>(pMappedPrimitiveData) + PrimitiveAttribsOffset;
+            const float4 CustomData{};
 
             GLTF_PBR_Renderer::PBRPrimitiveShaderAttribsData AttribsData;
             AttribsData.PSOFlags       = Batch.PSOFlags;
-            AttribsData.NodeMatrix     = &NodeTransform;
-            AttribsData.PrevNodeMatrix = &PrevNodeTransform;
+            AttribsData.NodeMatrix     = reinterpret_cast<const float4x4*>(pNodeTransform);
             AttribsData.CustomData     = &CustomData;
             AttribsData.CustomDataSize = sizeof(CustomData);
+            // Only the main pass advances history, even when its current PSO omits motion vectors.
+            if (!IsOITLayers)
+            {
+                PreviousTransform          = FrameHistory.UpdateDrawableTransform(Drawable.DrawableID, Drawable.Generation, *pNodeTransform);
+                AttribsData.PrevNodeMatrix = reinterpret_cast<const float4x4*>(&PreviousTransform);
+            }
             if (pSkinAttachment != nullptr)
             {
                 const RadientTesseraSkinData& SkinData = pSkinAttachment->SkinData;
