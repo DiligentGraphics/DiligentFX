@@ -644,7 +644,7 @@ TEST(RadientMaterialAssetManagerGPUTest, InitialShaderDataMustBeValidatedAfterWo
     while (RadientMaterialAssetManager::GetGPUResourceStatus(pMaterial) == RADIENT_STATUS_PENDING &&
            std::chrono::steady_clock::now() < Deadline)
     {
-        pAssetManager->UpdateGPUResources(pDevice, pContext);
+        ASSERT_EQ(pAssetManager->UpdateGPUResources(pContext), RADIENT_STATUS_OK);
         pContext->Flush();
         pContext->FinishFrame();
         TestingEnvironment::YieldExecution();
@@ -756,7 +756,7 @@ TEST(RadientMaterialAssetManagerGPUTest, UpdatesShaderDataInEachRendererWithoutR
     while (RadientMaterialAssetManager::GetGPUResourceStatus(pMaterial) == RADIENT_STATUS_PENDING &&
            std::chrono::steady_clock::now() < Deadline)
     {
-        pAssetManager->UpdateGPUResources(pDevice, pContext);
+        ASSERT_EQ(pAssetManager->UpdateGPUResources(pContext), RADIENT_STATUS_OK);
         pContext->Flush();
         pContext->FinishFrame();
         TestingEnvironment::YieldExecution(1);

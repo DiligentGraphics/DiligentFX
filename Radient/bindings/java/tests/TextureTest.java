@@ -45,6 +45,8 @@ public final class TextureTest {
                 var created = f.manager.LoadTexture(info);
                 var texture = f.asset(created.ppTexture, created.returnValue);
                 source.close();
+                // CPU engines accept the same update call without a graphics context.
+                ok(UpdateRadientGPUResources(f.engine, true));
                 data.Width = 999;
                 data.pMipLevels = new RadientTextureMipData[0];
                 f.ready(texture);

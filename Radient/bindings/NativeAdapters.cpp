@@ -25,10 +25,34 @@
  */
 
 #include "NativeAdapters.hpp"
+#include "RefCntAutoPtr.hpp"
 #include "../include/Assets/RadientMaterialDefinitionImpl.hpp"
 
 namespace Diligent
 {
+RADIENT_STATUS UpdateRadientGPUResources(IRadientEngine* pEngine, Bool FlushContext)
+{
+    if (pEngine == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    RefCntAutoPtr<IRadientBackend> pBackend;
+    RADIENT_STATUS                 Status = pEngine->GetBackend(&pBackend);
+    if (RADIENT_FAILED(Status))
+        return Status;
+
+    RefCntAutoPtr<IRadientAssetManager> pAssets;
+    Status = pEngine->GetAssetManager(&pAssets);
+    if (RADIENT_FAILED(Status))
+        return Status;
+
+    IDeviceContext* const pContext = pBackend->GetNativeImmediateContext();
+    Status = pAssets->UpdateGPUResources(pContext);
+    if (FlushContext && pContext != nullptr && RADIENT_SUCCEEDED(Status))
+        pContext->Flush();
+
+    return Status;
+}
+
 namespace RadientBindings
 {
 Uint64 GetMaterialDefaultByteCount(const RadientMaterialParameterDesc& Desc)

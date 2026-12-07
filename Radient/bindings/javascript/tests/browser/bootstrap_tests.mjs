@@ -117,6 +117,8 @@ export function registerTests({test, assert}) {
         const errors = [];
         browser.device.addEventListener("uncapturederror", event => errors.push(event.error.message));
         const {RADIENT_STATUS_OK: OK} = browser.api.RADIENT_STATUS;
+        // Uploads can advance before the application has a renderer or a frame.
+        browser.updateGPUResources(true);
         const result = browser.engine.CreateRenderer({});
         assert.equal(result.status, OK);
         const renderer = result.value;
@@ -164,5 +166,6 @@ export function registerTests({test, assert}) {
         assert.equal((await browser.device.lost).reason, "destroyed");
         browser.dispose(); // Idempotent, including the unconditional cleanup.
         assert.throws(() => browser.resize(80, 40), Error);
+        assert.throws(() => browser.updateGPUResources(true), Error);
     });
 }

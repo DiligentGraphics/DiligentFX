@@ -167,6 +167,7 @@ void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
         (void)Format;
         (void)MipLevels;
     }
+    Status = IRadientAssetManager_UpdateGPUResources(pAssetManager, 0);
     Status = IRadientAssetManager_LoadScene(pAssetManager, &SceneLoadInfo, &pScene);
     if (pScene != 0)
     {

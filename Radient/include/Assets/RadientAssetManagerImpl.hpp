@@ -120,6 +120,8 @@ public:
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE Stop(IDeviceContext* pContext) override final;
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE UpdateGPUResources(IDeviceContext* pContext) override final;
+
     // Creates the mesh services supplied to importer implementations. This
     // capability is not exposed by the public asset-manager interface.
     RefCntAutoPtr<IRadientMeshImportServices> CreateMeshImportServices();
@@ -143,9 +145,6 @@ public:
     // the texture.
     static ITextureView* GetTextureSRV(IRadientTextureAsset*  pTexture,
                                        RadientTextureViewType ViewType = RadientTextureViewType::Linear);
-
-    RADIENT_STATUS UpdateGPUResources(IRenderDevice*  pDevice,
-                                      IDeviceContext* pContext);
 
     GLTF::ResourceManager*          GetResourceManager() const;
     RadientTextureAssetManagerStats GetTextureManagerStats() const;

@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include "NativeBindings.h"
 #include "RadientMaterials.h"
 
 namespace Diligent

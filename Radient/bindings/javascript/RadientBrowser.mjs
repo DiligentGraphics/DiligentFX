@@ -74,6 +74,10 @@ export default async function createRadientBrowser({
             check(result.status, "Creating the canvas render target");
             return result.value;
         },
+        updateGPUResources(flushContext) {
+            alive();
+            check(api.UpdateRadientGPUResources(engine, flushContext), "Updating GPU resources");
+        },
         // Call between frames. Existing render targets follow the swap chain.
         resize(width, height) {
             alive();

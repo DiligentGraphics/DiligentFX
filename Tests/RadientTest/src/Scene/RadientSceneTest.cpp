@@ -1096,7 +1096,11 @@ TEST(RadientAssetManagerTest, MethodsFailAfterStop)
               RADIENT_STATUS_OK);
     ASSERT_NE(pSourceMaterialDefinition, nullptr);
 
+    // A CPU-only manager needs no context, but still rejects updates after shutdown.
+    EXPECT_EQ(pAssetManager->UpdateGPUResources(nullptr), RADIENT_STATUS_OK);
     EXPECT_EQ(pAssetManager->Stop(nullptr), RADIENT_STATUS_OK);
+    EXPECT_EQ(pAssetManager->UpdateGPUResources(nullptr), RADIENT_STATUS_INVALID_OPERATION);
+
     RefCntAutoPtr<IRadientMeshAsset>               pMesh;
     RefCntAutoPtr<IRadientMaterialDefinitionAsset> pMaterialDefinition;
     RefCntAutoPtr<IRadientMaterialAsset>           pMaterial;

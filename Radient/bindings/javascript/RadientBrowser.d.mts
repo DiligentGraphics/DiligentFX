@@ -19,6 +19,12 @@ export interface RadientBrowser {
     /** Observe device.lost and uncapturederror here; automatic recovery is not provided. */
     readonly device: GPUDevice;
     createRenderTarget(renderer: IRadientRenderer): IRadientRenderTarget;
+    /**
+     * Advance queued GPU uploads between frames. Pass true to submit all recorded
+     * commands while rendering is paused, or false to defer submission until a
+     * later update with true or the next present(). BeginFrame already advances uploads.
+     */
+    updateGPUResources(flushContext: boolean): void;
     /** Resize between frames using physical pixel dimensions. */
     resize(width: number, height: number): void;
     /** Present after EndFrame, before yielding to the browser event loop. */

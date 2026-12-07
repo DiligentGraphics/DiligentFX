@@ -111,6 +111,12 @@ native access. Java callers supply every input argument, including native defaul
 arguments. See the [generic Java backend](../../../BuildTools/Bindings/java/README.md)
 for unsigned integer mappings and other marshalling and ownership rules.
 
+`UpdateRadientGPUResources(engine, flushContext)` advances uploads and returns
+the native status. Pass `true` to submit all commands on the immediate context
+without waiting for GPU completion. Pass `false` to defer submission until a
+later flush or presentation. On the CPU-only engines created by the current
+Java bindings, either value returns `RADIENT_STATUS_OK` without doing any GPU work.
+
 ## Integration coverage
 
 The tests in `tests/` use real Radient objects and print each case to the console.

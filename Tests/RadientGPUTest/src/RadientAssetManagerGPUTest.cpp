@@ -94,7 +94,6 @@ bool WaitForPendingCopyCommandEnqueueCallbacks(RadientAssetManagerImpl& AssetMan
 }
 
 bool WaitForTextureManagerIdle(RadientAssetManagerImpl& AssetManager,
-                               IRenderDevice*           pDevice,
                                IDeviceContext*          pContext)
 {
     const auto Deadline = std::chrono::steady_clock::now() + TextureManagerWaitTimeout;
@@ -110,7 +109,8 @@ bool WaitForTextureManagerIdle(RadientAssetManagerImpl& AssetManager,
 
         if (Stats.PendingCopyCommandEnqueueCallbacks != 0)
         {
-            AssetManager.UpdateGPUResources(pDevice, pContext);
+            if (RADIENT_FAILED(AssetManager.UpdateGPUResources(pContext)))
+                return false;
             pContext->Flush();
             pContext->FinishFrame();
         }
@@ -321,7 +321,9 @@ TEST(RadientAssetManagerGPUTest, UsesEngineResourceManagerSettings)
     auto* pAssetManager = static_cast<RadientAssetManagerImpl*>(pAssets.RawPtr());
     auto* pResources    = pAssetManager->GetResourceManager();
     ASSERT_NE(pResources, nullptr);
-    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDevice(), pEnv->GetDeviceContext()));
+    // The asset manager requires an explicit context even when the engine has one.
+    EXPECT_EQ(pAssets->UpdateGPUResources(nullptr), RADIENT_STATUS_INVALID_ARGUMENT);
+    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDeviceContext()));
 
     ASSERT_NE(pResources->GetIndexBuffer(), nullptr);
     EXPECT_EQ(pResources->GetIndexBuffer()->GetDesc().Size, Resources.IndexBufferSize);
@@ -403,7 +405,7 @@ TEST(RadientAssetManagerGPUTest, ZeroPoolSizesSelectEngineDefaults)
     auto* pAssetManager = static_cast<RadientAssetManagerImpl*>(pAssets.RawPtr());
     auto* pResources    = pAssetManager->GetResourceManager();
     ASSERT_NE(pResources, nullptr);
-    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDevice(), pEnv->GetDeviceContext()));
+    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDeviceContext()));
 
     constexpr RadientResourceManagerCreateInfo Defaults{};
     ASSERT_NE(pResources->GetIndexBuffer(), nullptr);
@@ -469,7 +471,7 @@ TEST(RadientAssetManagerGPUTest, RoundsEngineResourceSettingsUp)
         auto* pAssetManager = static_cast<RadientAssetManagerImpl*>(pAssets.RawPtr());
         auto* pResources    = pAssetManager->GetResourceManager();
         ASSERT_NE(pResources, nullptr);
-        ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDevice(), pEnv->GetDeviceContext()));
+        ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDeviceContext()));
 
         const GLTF::ResourceManager::VertexLayoutKey Layout{{sizeof(float) * 3, BIND_VERTEX_BUFFER}};
         auto                                         pVertices = pResources->AllocateVertices(Layout, 3);
@@ -539,7 +541,7 @@ TEST(RadientAssetManagerGPUTest, EngineAllowsLazyTextureAtlasWithoutSizeLimit)
     EXPECT_EQ(pResources->GetAtlasDesc(TEX_FORMAT_RGBA8_TYPELESS).Width, EngineCI.Resources.TextureAtlasSize);
     EXPECT_EQ(pResources->GetAtlasDesc(TEX_FORMAT_RGBA32_FLOAT).Width, EngineCI.Resources.TextureAtlasSize);
     EXPECT_NE(pResources->AllocateTextureSpace(TEX_FORMAT_RGBA8_TYPELESS, 16, 16), nullptr);
-    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDevice(), pEnv->GetDeviceContext()));
+    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pEnv->GetDeviceContext()));
     EXPECT_EQ(pAssets->Stop(pEnv->GetDeviceContext()), RADIENT_STATUS_OK);
 }
 
@@ -585,7 +587,7 @@ TEST(RadientAssetManagerGPUTest, InitializesDefaultMaterialTextures)
 
     // Default textures use the normal asynchronous texture path and become
     // material dependencies before the first material is created.
-    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pDevice, pContext));
+    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pContext));
     EXPECT_EQ(RadientMaterialAssetManager::GetLoadStatus(pMaterial), RADIENT_STATUS_OK);
     EXPECT_EQ(RadientMaterialAssetManager::GetGPUResourceStatus(pMaterial), RADIENT_STATUS_OK);
 
@@ -652,7 +654,7 @@ TEST(RadientAssetManagerGPUTest, TesseraMaterialWaitsForPreparedSRB)
 
     RefCntAutoPtr<RadientAssetManagerImpl> pAssetManager = RadientAssetManagerImpl::Create(AssetManagerCI);
     ASSERT_NE(pAssetManager, nullptr);
-    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pDevice, pContext));
+    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pContext));
 
     {
         RadientTesseraGeometryRenderer Renderer{8, pAssetManager->GetDefaultMaterialTextures()};
@@ -737,7 +739,7 @@ TEST(RadientAssetManagerGPUTest, MapsDefaultsForAllSupportedMaterialTextures)
     RefCntAutoPtr<IRadientMaterialAsset> pDefaultMaterial;
     ASSERT_EQ(CreateStandardMaterialAsset(*pAssetManager, {}, &pDefaultMaterial), RADIENT_STATUS_OK);
     ASSERT_NE(pDefaultMaterial, nullptr);
-    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pDevice, pContext));
+    ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pContext));
 
     const RadientMaterialAssetView DefaultMaterialData =
         RadientMaterialAssetManager::GetMaterialView(pDefaultMaterial);
@@ -825,7 +827,7 @@ TEST(RadientAssetManagerGPUTest, SceneWithMissingTexturesUsesDefaultsForAllSuppo
 
     // The missing texture remains failed, but both materials resolve through
     // their semantic defaults and allow the scene source load to succeed.
-    ASSERT_EQ(RadientGPUTest::WaitForSceneGPUResources(*pAssetManager, pScene, pDevice, pContext), RADIENT_STATUS_OK);
+    ASSERT_EQ(RadientGPUTest::WaitForSceneGPUResources(*pAssetManager, pScene, pContext), RADIENT_STATUS_OK);
     EXPECT_EQ(RadientAssetManagerImpl::GetSceneLoadStatus(pScene), RADIENT_STATUS_OK);
 
     const RadientImport::ImportedDocument* pImportedScene = RadientAssetManagerImpl::GetImportedScene(pScene);
@@ -913,7 +915,7 @@ TEST(RadientAssetManagerGPUTest, SceneWithMissingDDSTextureUsesDefault)
     EXPECT_TRUE(IsPendingOrOK(pAssetManager->LoadScene(LoadInfo, &pScene)));
     ASSERT_NE(pScene, nullptr);
 
-    ASSERT_EQ(RadientGPUTest::WaitForSceneGPUResources(*pAssetManager, pScene, pDevice, pContext), RADIENT_STATUS_OK);
+    ASSERT_EQ(RadientGPUTest::WaitForSceneGPUResources(*pAssetManager, pScene, pContext), RADIENT_STATUS_OK);
     EXPECT_EQ(RadientAssetManagerImpl::GetSceneLoadStatus(pScene), RADIENT_STATUS_OK);
 
     const RadientImport::ImportedDocument* pImportedScene = RadientAssetManagerImpl::GetImportedScene(pScene);
@@ -1052,7 +1054,7 @@ TEST(RadientAssetManagerGPUTest, StopShutsDownUploadManagerForBlockedTextureUplo
 
         // Default material textures are submitted during asset-manager initialization.
         // Drain them so this test observes only the upload scheduled below.
-        ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pDevice, pContext));
+        ASSERT_TRUE(WaitForTextureManagerIdle(*pAssetManager, pContext));
 
         EXPECT_TRUE(IsPendingOrOK(pAssetManager->LoadTexture(MakeTextureLoadInfo(TextureData), &pTexture)));
         ASSERT_NE(pTexture, nullptr);

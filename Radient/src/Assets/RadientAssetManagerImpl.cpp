@@ -896,29 +896,22 @@ ITextureView* RadientAssetManagerImpl::GetTextureSRV(IRadientTextureAsset*  pTex
     return RadientTextureAssetManager::GetTextureSRV(pTextureAsset, ViewType);
 }
 
-RADIENT_STATUS RadientAssetManagerImpl::UpdateGPUResources(IRenderDevice*  pDevice,
-                                                           IDeviceContext* pContext)
+RADIENT_STATUS RadientAssetManagerImpl::UpdateGPUResources(IDeviceContext* pContext)
 {
-    if (pDevice == nullptr)
+    if (m_Stopped.load(std::memory_order_acquire))
+        return RADIENT_STATUS_INVALID_OPERATION;
+
+    if (m_pDevice == nullptr)
         return RADIENT_STATUS_OK;
 
     if (pContext == nullptr)
-        return RADIENT_STATUS_OUT_OF_DATE;
-
-    if (m_pDevice == nullptr)
-        return RADIENT_STATUS_INVALID_OPERATION;
-
-    if (m_pDevice != pDevice)
-    {
-        UNEXPECTED("Radient asset manager device changed. This should never happen.");
-        return RADIENT_STATUS_INVALID_OPERATION;
-    }
+        return RADIENT_STATUS_INVALID_ARGUMENT;
 
     if (m_pUploadManager != nullptr)
         m_pUploadManager->RenderThreadUpdate(pContext);
 
     if (m_pResourceManager != nullptr)
-        m_pResourceManager->UpdateAllResources(pDevice, pContext);
+        m_pResourceManager->UpdateAllResources(m_pDevice, pContext);
 
     return RADIENT_STATUS_OK;
 }

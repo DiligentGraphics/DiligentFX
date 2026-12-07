@@ -41,8 +41,6 @@ struct IGPUUploadManager;
 struct IRenderDevice;
 struct IThreadPool;
 
-class RadientAssetManagerImpl;
-
 namespace Testing
 {
 
@@ -136,10 +134,9 @@ void ProcessUploads(IGPUUploadManager&    UploadManager,
 
 // Waits for scene GPU resources while pumping uploads on the calling render thread.
 // The asset manager's tasks must be serviced by worker threads.
-RADIENT_STATUS WaitForSceneGPUResources(RadientAssetManagerImpl& AssetManager,
-                                        IRadientSceneAsset*      pScene,
-                                        IRenderDevice*           pDevice,
-                                        IDeviceContext*          pContext);
+RADIENT_STATUS WaitForSceneGPUResources(IRadientAssetManager& AssetManager,
+                                        IRadientSceneAsset*   pScene,
+                                        IDeviceContext*       pContext);
 
 // Returns true when the texture manager has no pending CPU-side load work.
 bool IsTextureManagerIdle(const RadientTextureAssetManagerStats& Stats);

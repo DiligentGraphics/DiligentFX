@@ -1131,7 +1131,8 @@ DILIGENT_BEGIN_INTERFACE(IRadientAssetManager, IObject)
     ///
     /// The method must be called before destroying a GPU-backed asset manager. pContext must be the
     /// device context used by the renderer/update path and must not be used concurrently while Stop()
-    /// is executing.
+    /// is executing. Stop() does not release the internal GPU upload manager's reference to
+    /// the context. That reference is released when the upload manager is destroyed.
     ///
     /// This method does not wait for CPU tasks to finish and does not stop or join the thread pool.
     /// In-flight imports may continue after it returns and retain the manager and its pool.
@@ -1141,6 +1142,28 @@ DILIGENT_BEGIN_INTERFACE(IRadientAssetManager, IObject)
     VIRTUAL RADIENT_STATUS METHOD(Stop)(THIS_
                                         IDeviceContext* pContext) PURE;
 
+    /// Processes queued GPU uploads and updates shared GPU resources without
+    /// beginning a frame. IRadientRenderer::BeginFrame() does this automatically.
+    ///
+    /// Call on the render thread between frames. Serialize calls with rendering
+    /// and Stop(). The internal GPU upload manager retains a strong reference
+    /// to the first context it receives until the upload manager is destroyed.
+    ///
+    /// This method does not flush the context. If rendering is paused, call
+    /// IDeviceContext::Flush() after each batch of updates so upload fences
+    /// can complete and staging pages can be reused.
+    ///
+    /// \param [in] pContext - Immediate context for the asset manager's device.
+    ///                       Use the same context as for rendering and Stop().
+    ///                       May be null for a CPU-only asset manager.
+    ///
+    /// Returns RADIENT_STATUS_OK if the update completed successfully.
+    /// This does not guarantee that all GPU uploads have completed.
+    /// On a CPU-only asset manager the call succeeds without doing any work.
+    /// Returns RADIENT_STATUS_INVALID_ARGUMENT if a GPU-backed manager receives
+    /// a null context, or RADIENT_STATUS_INVALID_OPERATION after Stop().
+    VIRTUAL RADIENT_STATUS METHOD(UpdateGPUResources)(THIS_
+                                                      IDeviceContext* pContext) PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -1159,6 +1182,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientAssetManager_RegisterSceneAssetImporter(This, ...) CALL_IFACE_METHOD(RadientAssetManager, RegisterSceneAssetImporter, This, __VA_ARGS__)
 #    define IRadientAssetManager_LoadScene(This, ...)          CALL_IFACE_METHOD(RadientAssetManager, LoadScene,      This, __VA_ARGS__)
 #    define IRadientAssetManager_Stop(This, ...)               CALL_IFACE_METHOD(RadientAssetManager, Stop,           This, __VA_ARGS__)
+#    define IRadientAssetManager_UpdateGPUResources(This, ...) CALL_IFACE_METHOD(RadientAssetManager, UpdateGPUResources, This, __VA_ARGS__)
 
 #endif
 

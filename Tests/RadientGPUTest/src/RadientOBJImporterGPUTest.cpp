@@ -233,7 +233,7 @@ TEST(RadientOBJImporterGPUTest, ImportsTexturedSceneAndUploadsSharedGeometry)
     ASSERT_TRUE(IsPendingOrOK(pImporter->ImportScene(LoadInfo, {}, pSceneAsset.GetAddressOfEmpty(), RootEntity)));
     ASSERT_NE(pSceneAsset, nullptr);
     ASSERT_NE(RootEntity, InvalidRadientEntityID);
-    ASSERT_EQ(WaitForSceneGPUResources(AssetManager, pSceneAsset, pDevice, pContext), RADIENT_STATUS_OK);
+    ASSERT_EQ(WaitForSceneGPUResources(*pAssets, pSceneAsset, pContext), RADIENT_STATUS_OK);
     ASSERT_EQ(RadientAssetManagerImpl::GetSceneLoadStatus(pSceneAsset), RADIENT_STATUS_OK);
     ASSERT_TRUE(RADIENT_SUCCEEDED(pImporter->ProcessPendingImports()));
     ASSERT_TRUE(RADIENT_SUCCEEDED(pWriter->CommitChanges()));

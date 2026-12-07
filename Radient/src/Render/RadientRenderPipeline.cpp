@@ -66,7 +66,7 @@ RADIENT_STATUS RadientRenderPipeline::BeginFrame(const RadientFrameAttribs& Fram
     RADIENT_STATUS AssetStatus = RADIENT_STATUS_OK;
     if (pDevice != nullptr && pContext != nullptr)
     {
-        AssetStatus = m_pAssetManager->UpdateGPUResources(pDevice, pContext);
+        AssetStatus = m_pAssetManager->UpdateGPUResources(pContext);
         if (RADIENT_FAILED(AssetStatus))
             return AssetStatus;
     }

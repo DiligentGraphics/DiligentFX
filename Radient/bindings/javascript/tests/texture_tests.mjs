@@ -13,6 +13,8 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
             pMipLevels: [{pDataBlob: bytes, ByteOffset: BigInt(f.data.number("texture.firstOffset")), Stride: f.data.number("texture.firstStride")}, {pDataBlob: bytes, ByteOffset: BigInt(f.data.number("texture.secondOffset"))}], MipLevelCount: 2};
         const texture = f.asset(f.manager.LoadTexture({URI: f.data.string("texture.uri"), EncodedTextureIsSRGB: true, pTextureData: data}));
         bytes.dispose();
+        // CPU engines accept the same update call without a graphics context.
+        assert.equal(api.UpdateRadientGPUResources(f.engine, true), OK);
         data.Width = 999;
         data.pMipLevels.length = 0;
         await f.ready(texture);

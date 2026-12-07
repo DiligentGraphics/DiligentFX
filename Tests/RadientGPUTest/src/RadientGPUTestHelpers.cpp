@@ -270,16 +270,15 @@ void ProcessUploads(IGPUUploadManager&    UploadManager,
         PumpUploadManager(UploadManager, Context);
 }
 
-RADIENT_STATUS WaitForSceneGPUResources(RadientAssetManagerImpl& AssetManager,
-                                        IRadientSceneAsset*      pScene,
-                                        IRenderDevice*           pDevice,
-                                        IDeviceContext*          pContext)
+RADIENT_STATUS WaitForSceneGPUResources(IRadientAssetManager& AssetManager,
+                                        IRadientSceneAsset*   pScene,
+                                        IDeviceContext*       pContext)
 {
     const std::chrono::steady_clock::time_point Deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds{10};
     do
     {
-        const RADIENT_STATUS UpdateStatus = AssetManager.UpdateGPUResources(pDevice, pContext);
+        const RADIENT_STATUS UpdateStatus = AssetManager.UpdateGPUResources(pContext);
         if (RADIENT_FAILED(UpdateStatus))
             return UpdateStatus;
         pContext->Flush();

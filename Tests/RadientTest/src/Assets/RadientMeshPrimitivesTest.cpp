@@ -178,6 +178,11 @@ public:
         return RADIENT_STATUS_INVALID_OPERATION;
     }
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE UpdateGPUResources(IDeviceContext*) override final
+    {
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE Stop(IDeviceContext*) override final
     {
         return RADIENT_STATUS_OK;

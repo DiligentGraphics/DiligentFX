@@ -408,6 +408,17 @@ renderer.dispose();
 browser.dispose();
 ```
 
+When rendering is paused, call `browser.updateGPUResources(true)` on the render
+thread between frames to advance queued uploads and submit all commands on the
+immediate context. Submission does not wait for GPU completion. To batch updates,
+pass `false` and submit later with `browser.updateGPUResources(true)` or
+`browser.present()`. Without submission, uploads can stall when staging pages
+run out. During normal rendering, `BeginFrame()` already advances uploads.
+
+The browser helper throws on failure. The underlying
+`api.UpdateRadientGPUResources(engine, flushContext)` returns the native status.
+On CPU-only engines it returns `RADIENT_STATUS_OK` without doing any GPU work.
+
 `moduleOptions` accepts the same options as `Radient.mjs`, including virtual
 filesystem `files` for asset loading. `engineCreateInfo` supplies engine options;
 the default is one worker, matching `RADIENT_BINDINGS_PTHREAD_POOL_SIZE`. Use a

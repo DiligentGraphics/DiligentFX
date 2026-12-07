@@ -14,7 +14,7 @@ intentional language-specific checks and fixture loading.
 | `scene_tests.mjs` | Engine/scene/writer creation and resource configuration; hierarchy, names, flags, visibility, transforms, revisions and commit |
 | `components_tests.mjs` | Camera/light getters/setters; component presence and removal |
 | `mesh_tests.mjs` | Asset manager access/description; asset identity/type/status; mesh creation/description; cube/sphere helpers; vertex-size helpers; scene mesh and renderer getters/setters |
-| `texture_tests.mjs` | LoadTexture from encoded bytes and supplied mips; texture description; load status, validation and blob lifetime |
+| `texture_tests.mjs` | LoadTexture from encoded bytes and supplied mips; texture description; CPU-only `UpdateRadientGPUResources`; load status, validation and blob lifetime |
 | `material_tests.mjs` | Standard definitions, all parameter reflection/lookup methods, material creation/definition/version/texture access, surface queries, scene material bindings |
 | `material_edit_tests.mjs` | Material parameter reads, reusable writers, SetParameter/SetTexture/Commit, surface writers and standard texture-parameter helper |
 | `skinning_tests.mjs` | Skeleton/skin creation and descriptions; every pose and pose-writer method, native-sized matrix outputs, scene skin component |
@@ -22,7 +22,7 @@ intentional language-specific checks and fixture loading.
 | `animation_tests.mjs` | Clip creation/reflection, binding creation/evaluation, every registry method, scene/material/pose/morph destinations, quaternion helpers |
 | `import_tests.mjs` | Scene loading and clip reflection; importer creation, ImportScene, InstantiateScene, ProcessPendingImports; GLTF/OBJ files, relative MTL dependencies and imported animation |
 | `renderer_tests.mjs` | Renderer/view creation and descriptions, render-target size, all view setters, retained scene/target snapshots, frame calls without a GPU |
-| `browser/bootstrap_tests.mjs` | Browser-only WebGPU device attachment with custom resource capacities, canvas target creation, frame submission, resize, shutdown, and failed-initialization cleanup |
+| `browser/bootstrap_tests.mjs` | Browser-only WebGPU device attachment with custom resource capacities, GPU resource updates before renderer creation, canvas target creation, frame submission, resize, shutdown, and failed-initialization cleanup |
 
 Native callbacks, externally supplied thread pools, importer implementations,
 custom component storage, and native Diligent GPU/backend objects are not exposed.
