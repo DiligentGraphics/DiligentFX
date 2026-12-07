@@ -25,7 +25,10 @@ export interface RadientBrowser {
     readonly engine: IRadientEngine;
     /** Observe device.lost and uncapturederror here; automatic recovery is not provided. */
     readonly device: GPUDevice;
-    /** Create a target using the canvas's current pixel dimensions. */
+    /**
+     * Use the canvas's current pixel dimensions. Requires an unconfigured WebGPU
+     * context with getConfiguration(). The target and its views retain exclusive use.
+     */
     createCanvasRenderTarget(renderer: IRadientRenderer, canvas: HTMLCanvasElement,
                              options?: CanvasRenderTargetOptions): RadientCanvasRenderTarget;
     /**

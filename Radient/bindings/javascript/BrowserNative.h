@@ -37,10 +37,9 @@ DILIGENT_BEGIN_NAMESPACE(Diligent)
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientBrowserEngine)(const RadientEngineCreateInfo REF CreateInfo,
                                                                     IRadientEngine**                  ppEngine);
 
-/// Creates a render target for the canvas registered under CanvasSelector.
+/// Creates a render target for the canvas temporarily registered by RadientBrowser.mjs.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientCanvasRenderTarget)(IRadientEngine*        pEngine,
                                                                          IRadientRenderer*      pRenderer,
-                                                                         const Char*            CanvasSelector,
                                                                          IRadientRenderTarget** ppTarget,
                                                                          Bool EnableCapture     DEFAULT_VALUE(False));
 

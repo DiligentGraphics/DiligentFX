@@ -364,6 +364,11 @@ Build with `-DDILIGENT_NO_WEBGPU=OFF`. The browser entry point,
 It requests a WebGPU adapter and device asynchronously and creates a GPU-backed
 engine in a new Wasm module. Initialization requires no canvas. When ready to
 draw, pass an `HTMLCanvasElement` to `browser.createCanvasRenderTarget()`.
+The canvas must have an unconfigured WebGPU context, and the browser must
+support `GPUCanvasContext.getConfiguration()` to verify that it is available.
+Leave the context under Radient's control until the target and all views
+referencing it have been released. The generated factory is an internal bridge
+and cannot select a canvas directly.
 Use HTTPS or localhost and serve the cross-origin isolation headers required by
 Wasm workers.
 

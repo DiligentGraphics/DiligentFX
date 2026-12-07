@@ -30,7 +30,16 @@
 #if WEBGPU_SUPPORTED
 #    include "EngineFactoryWebGPU.h"
 #    include <webgpu/webgpu.h>
+#    include <emscripten/em_js.h>
 #    include <emscripten/html5.h>
+
+// Check the registration before Emscripten can fall back to document.querySelector.
+// The generated factory is also callable directly, including from a raw Wasm module.
+EM_JS(bool, IsRadientCanvasAvailable, (const char* selector), {
+    const canvas = specialHTMLTargets[UTF8ToString(selector)];
+    return typeof HTMLCanvasElement !== "undefined" && canvas instanceof HTMLCanvasElement &&
+           canvas.getContext("webgpu")?.getConfiguration?.() === null;
+});
 #endif
 
 namespace Diligent
@@ -64,15 +73,19 @@ RADIENT_STATUS CreateRadientBrowserEngine(const RadientEngineCreateInfo& CreateI
 #endif
 }
 
-RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadientRenderer* pRenderer, const Char* CanvasSelector, IRadientRenderTarget** ppTarget, Bool EnableCapture)
+RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadientRenderer* pRenderer, IRadientRenderTarget** ppTarget, Bool EnableCapture)
 {
     if (ppTarget == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
     *ppTarget = nullptr;
-    if (pEngine == nullptr || pRenderer == nullptr || CanvasSelector == nullptr || *CanvasSelector == '\0')
+    if (pEngine == nullptr || pRenderer == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
 #if WEBGPU_SUPPORTED
+    static constexpr char CanvasSelector[] = "!radient-canvas";
+    if (!IsRadientCanvasAvailable(CanvasSelector))
+        return RADIENT_STATUS_INVALID_OPERATION;
+
     RefCntAutoPtr<IRadientBackend> pBackend;
     const RADIENT_STATUS           Status = pEngine->GetBackend(&pBackend);
     if (RADIENT_FAILED(Status))

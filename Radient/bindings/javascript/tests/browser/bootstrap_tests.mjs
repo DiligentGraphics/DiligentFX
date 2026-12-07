@@ -142,7 +142,10 @@ export function registerTests({test, assert}) {
     }
     test("WebGPU engine starts without a canvas, presents, resizes, and replaces a canvas target", async t => {
         const {default: createRadientBrowser} = await import("/generated/RadientBrowser.mjs");
-        const browser = await createRadientBrowser({engineCreateInfo: {Resources: {
+        let wasm;
+        const browser = await createRadientBrowser({moduleOptions: {
+            onRuntimeInitialized() { wasm = this; },
+        }, engineCreateInfo: {Resources: {
             IndexBufferSize: 4096, MaxIndexBufferSize: 65536n,
             MorphTargetBufferSize: 4096, MaxMorphTargetBufferSize: 65536n,
             VertexPoolSize: 1024,
@@ -159,28 +162,61 @@ export function registerTests({test, assert}) {
         assert.equal(result.status, OK);
         const renderer = result.value;
         t.after(() => renderer.dispose());
+        const {CreateRadientCanvasRenderTarget, RADIENT_STATUS} = browser.api;
+        function checkRejectedRegistration(canvas) {
+            // Even direct access to the module must not let an invalid canvas reach Emdawn.
+            const selector = "!radient-canvas";
+            assert.equal(wasm.specialHTMLTargets[selector], undefined);
+            if (canvas) wasm.specialHTMLTargets[selector] = canvas;
+            try {
+                const rejected = CreateRadientCanvasRenderTarget(browser.engine, renderer);
+                assert.equal(rejected.status, RADIENT_STATUS.RADIENT_STATUS_INVALID_OPERATION);
+                assert.equal(rejected.value, null);
+            } finally {
+                delete wasm.specialHTMLTargets[selector];
+            }
+        }
+        checkRejectedRegistration();
         assert.throws(() => browser.createCanvasRenderTarget(renderer, document.createElement("div")), TypeError);
         const occupied = document.createElement("canvas");
         occupied.getContext("2d");
         assert.throws(() => browser.createCanvasRenderTarget(renderer, occupied), Error);
+        checkRejectedRegistration(occupied);
         const canvas = document.createElement("canvas");
         canvas.width = 0;
         canvas.height = 32;
         assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), RangeError);
         canvas.width = 48;
+        const context = canvas.getContext("webgpu");
+        Object.defineProperty(context, "getConfiguration", {value: undefined, configurable: true});
+        try {
+            assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
+            checkRejectedRegistration(canvas);
+        } finally {
+            delete context.getConfiguration;
+        }
+        assert.equal(context.getConfiguration(), null);
+        // Argument conversion can fail after registration but before entering Wasm.
+        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas, {enableCapture: 1}), TypeError);
+        checkRejectedRegistration();
         const preview = browser.createCanvasRenderTarget(renderer, canvas);
         t.after(() => preview.dispose());
         assert.equal(preview.canvas, canvas);
         assert.deepEqual(preview.GetSize(), {Width: 48, Height: 32});
         assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
+        checkRejectedRegistration(canvas);
+        assert.equal(context.getConfiguration().device, browser.device);
         await checkTexturePreview(browser, renderer, preview, assert);
         preview.dispose();
 
         // Reuse the canvas and engine for a scene after releasing the standalone preview.
         document.body.append(canvas);
         t.after(() => canvas.remove());
+        canvas.id = "radient-owned-canvas";
         const target = browser.createCanvasRenderTarget(renderer, canvas);
         t.after(() => target.dispose());
+        assert.throws(() => CreateRadientCanvasRenderTarget(browser.engine, renderer, "#radient-owned-canvas"), TypeError);
+        checkRejectedRegistration();
         assert.throws(() => preview.resize(12, 16), Error);
         assert.equal(canvas.width, 48);
         assert.equal(canvas.height, 32);
@@ -219,9 +255,13 @@ export function registerTests({test, assert}) {
         browser.present(target);
         await browser.device.queue.onSubmittedWorkDone();
         assert.deepEqual(errors, []);
-        view.dispose();
-        scene.dispose();
+        // The view retains the native swap chain after the JS target is disposed.
         target.dispose();
+        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
+        view.dispose();
+        assert.equal(context.getConfiguration(), null);
+        browser.createCanvasRenderTarget(renderer, canvas).dispose();
+        scene.dispose();
         renderer.dispose();
         browser.dispose();
         assert.equal((await browser.device.lost).reason, "destroyed");

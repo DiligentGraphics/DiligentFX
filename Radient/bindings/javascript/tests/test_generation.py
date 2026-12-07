@@ -129,7 +129,7 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("readonly RADIENT_TEXTURE_DISPLAY_MODE_ALPHA: 5;", types)
         self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientEngineCreateInfo): Result<IRadientEngine | null>", types)
         self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, pRenderer: IRadientRenderer, "
-                      "CanvasSelector: string, EnableCapture?: boolean): Result<IRadientRenderTarget | null>", types)
+                      "EnableCapture?: boolean): Result<IRadientRenderTarget | null>", types)
         self.assertIn("ResizeRadientCanvas(pTarget: IRadientRenderTarget, Width: number, Height: number): number", types)
         self.assertIn("PresentRadientCanvas(pTarget: IRadientRenderTarget): number", types)
         for native in ("pDeviceContext", "pSwapChain", "pColorRTV", "pDepthDSV", "GetColorRTV", "GetDepthDSV"):

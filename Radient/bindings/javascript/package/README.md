@@ -23,8 +23,11 @@ const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
 const target = browser.createCanvasRenderTarget(renderer, canvas);
 ```
 
-The WebGPU engine can initialize before a canvas exists. The target uses the
-canvas's initial pixel dimensions. Call `target.resize(width, height)` between
+The WebGPU engine can initialize before a canvas exists. Canvas targets require
+`GPUCanvasContext.getConfiguration()` and exclusive use of an unconfigured WebGPU
+context. Release the target and all views that reference it before reusing the
+canvas. The target uses the canvas's initial pixel dimensions.
+Call `target.resize(width, height)` between
 frames to resize it and `browser.present(target)` after drawing, before returning
 to the browser event loop.
 

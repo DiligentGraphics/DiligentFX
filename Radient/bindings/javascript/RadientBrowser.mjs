@@ -72,14 +72,17 @@ export default async function createRadientBrowser({
             validateSize(canvas.width, canvas.height);
             const context = canvas.getContext("webgpu");
             if (!context) throw new Error("The canvas is unavailable for WebGPU");
-            if (context.getConfiguration?.()) throw new Error("The canvas is already configured for WebGPU");
+            if (typeof context.getConfiguration !== "function") {
+                throw new Error("Canvas ownership requires GPUCanvasContext.getConfiguration()");
+            }
+            if (context.getConfiguration() !== null) throw new Error("The canvas is already configured for WebGPU");
 
             // WebGPU resolves the element synchronously, even for a detached canvas without a DOM id.
             const selector = "!radient-canvas";
             wasm.specialHTMLTargets[selector] = canvas;
             let result;
             try {
-                result = api.CreateRadientCanvasRenderTarget(engine, renderer, selector, enableCapture);
+                result = api.CreateRadientCanvasRenderTarget(engine, renderer, enableCapture);
             } finally {
                 delete wasm.specialHTMLTargets[selector];
             }
