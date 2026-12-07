@@ -117,17 +117,26 @@ without waiting for GPU completion. Pass `false` to defer submission until a
 later flush or presentation. On the CPU-only engines created by the current
 Java bindings, either value returns `RADIENT_STATUS_OK` without doing any GPU work.
 
+`IRadientRenderer.RenderTexture(attribs)` requires both `pTexture` and
+`pRenderTarget` in `RadientRenderTextureAttribs`. The default `DstRect` is an
+all-zero `RadientRect`, which selects the whole target. By default, the preview
+preserves the aspect ratio, samples the linear view, and composites RGBA over
+a checkerboard. Set `DisplayMode` to a `RADIENT_TEXTURE_DISPLAY_MODE` constant
+to select RGB or a single channel. Java-created targets have no backing color
+view or swap chain, so passing one returns `RADIENT_STATUS_INVALID_ARGUMENT`.
+
 ## Integration coverage
 
 The tests in `tests/` use real Radient objects and print each case to the console.
-They run with `-Xcheck:jni` and require no GPU or browser. The 47 cases mirror the
-existing JavaScript suites, using the same input and expected-value
-[fixtures](../tests/integration/README.md). CTest supplies the fixture path.
+They run with `-Xcheck:jni` and require no GPU or browser. The Java and JavaScript
+suites share input and expected-value [fixtures](../tests/integration/README.md).
+CTest supplies the fixture path.
 
 - `ExportsTest`: invalid IDs, scalar constant types, interface-ID fields, independent
   aggregate snapshots, and the active morph-target limit.
 - `RendererTest`: CPU renderer/view descriptors, retained references, all view-effect
-  settings and defaults, frame calls, and null-view rejection.
+  settings and defaults, frame calls, null-view rejection, texture preview defaults,
+  and validation of texture and target inputs.
 - `DataBlobTest`: copied and zero-initialized data, empty scopes, access exclusion,
   resize, interface queries, and lifetimes after wrapper closure.
 - `SceneTest`: CPU engine creation, UTF-8 names, hierarchy enumeration, scalar and

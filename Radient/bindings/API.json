@@ -24,10 +24,7 @@
       "Diligent::RadientSurfaceMaterialDefinitionDesc",
       "Diligent::RadientPostProcessMaterialDefinitionDesc",
       "Diligent::RadientComputeMaterialDefinitionDesc",
-      "Diligent::RadientCustomComponentData",
-      "Diligent::RADIENT_TEXTURE_DISPLAY_MODE",
-      "Diligent::RadientRect",
-      "Diligent::RadientRenderTextureAttribs"
+      "Diligent::RadientCustomComponentData"
     ],
     "include": [
       "Diligent::RADIENT_MAX_ACTIVE_MORPH_TARGET_COUNT",
@@ -96,7 +93,6 @@
       "methods": {"GetDesc": {"result": {"lifetime": "object"}}}
     },
     "Diligent::IRadientRenderer": {
-      "exclude_methods": ["RenderTexture"],
       "methods": {"GetDesc": {"result": {"lifetime": "object"}}}
     },
     "Diligent::IRadientView": {
@@ -118,6 +114,12 @@
     },
     "Diligent::RadientRenderAttribs": {
       "fields": {"pView": {"nullable": false}}
+    },
+    "Diligent::RadientRenderTextureAttribs": {
+      "fields": {
+        "pTexture": {"nullable": false},
+        "pRenderTarget": {"nullable": false}
+      }
     },
     "Diligent::IRadientScene": {
       "methods": {

@@ -54,6 +54,48 @@ function trackInitializationResources(t) {
     return {workers, intervals, devices, destroyedDevices, get workerCount() { return workerCount; }};
 }
 
+// Draw before the first scene frame. The upload is initially pending, and only
+// an in-bounds rectangle should succeed once the texture and pipeline are ready.
+async function checkTexturePreview(browser, renderer, target, assert) {
+    const {api} = browser;
+    const {RADIENT_STATUS_OK: OK, RADIENT_STATUS_PENDING: PENDING,
+        RADIENT_STATUS_INVALID_ARGUMENT: INVALID} = api.RADIENT_STATUS;
+    const owned = [];
+    function value(result) {
+        if (result.value) owned.push(result.value);
+        assert.ok(result.status === OK || result.status === PENDING);
+        assert.ok(result.value);
+        return result.value;
+    }
+    try {
+        const manager = value(browser.engine.GetAssetManager());
+        const blob = value(api.CreateRadientDataBlob({Size: 4n, pData: new Uint8Array([255, 0, 0, 128])}));
+        const pTexture = value(manager.LoadTexture({pTextureData: {
+            Width: 1, Height: 1, Format: api.RADIENT_TEXTURE_FORMAT.RADIENT_TEXTURE_FORMAT_RGBA8_UNORM,
+            MipLevelCount: 1, pMipLevels: [{pDataBlob: blob}],
+        }}));
+        const preview = {pTexture, pRenderTarget: target};
+        const modes = api.RADIENT_TEXTURE_DISPLAY_MODE;
+        assert.equal(renderer.RenderTexture({...preview, DisplayMode: modes.RADIENT_TEXTURE_DISPLAY_MODE_COUNT}), INVALID);
+        assert.equal(renderer.RenderTexture({...preview, DstRect: {X: 47, Y: 0, Width: 2, Height: 1}}), INVALID);
+        assert.equal(renderer.RenderTexture(preview), PENDING);
+        const alpha = {...preview, DstRect: {X: 2, Y: 3, Width: 16, Height: 8},
+            DisplayMode: modes.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA, PreserveAspectRatio: false, IsSRGB: true};
+        const deadline = Date.now() + 15000;
+        let status = PENDING;
+        while (status === PENDING && Date.now() < deadline) {
+            browser.updateGPUResources(true);
+            status = renderer.RenderTexture(alpha);
+            if (status === PENDING) await new Promise(resolve => setTimeout(resolve, 1));
+        }
+        assert.equal(status, OK);
+        browser.present();
+        await browser.device.queue.onSubmittedWorkDone();
+    } finally {
+        for (const object of owned.reverse()) object.dispose();
+    }
+}
+
 export function registerTests({test, assert}) {
     for (const [name, options, injectFailure] of [
         ["initial Wasm memory allocation failure", {}, t => {
@@ -125,6 +167,7 @@ export function registerTests({test, assert}) {
         t.after(() => renderer.dispose());
         const target = browser.createRenderTarget(renderer);
         t.after(() => target.dispose());
+        await checkTexturePreview(browser, renderer, target, assert);
         const sceneResult = browser.engine.CreateScene({});
         assert.equal(sceneResult.status, OK);
         const scene = sceneResult.value;

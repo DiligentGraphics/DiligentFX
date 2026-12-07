@@ -177,6 +177,39 @@ public final class RendererTest {
             }
         });
 
+        run("texture previews marshal assets, targets and display settings outside a frame", () -> {
+            try (AssetFixture f = new AssetFixture()) {
+                var created = f.engine.CreateRenderer(new RadientRendererDesc());
+                var renderer = f.value(created.ppRenderer, created.returnValue);
+                var createdTarget = renderer.CreateRenderTarget(new RadientRenderTargetDesc());
+                var target = f.value(createdTarget.ppTarget, createdTarget.returnValue);
+                RadientTextureLoadInfo info = new RadientTextureLoadInfo();
+                info.pDataBlob = f.blob(Fixtures.assetBytes("colors.tga"));
+                var loaded = f.manager.LoadTexture(info);
+
+                RadientRenderTextureAttribs preview = new RadientRenderTextureAttribs();
+                descriptorEqual(new RadientRect(), preview.DstRect);
+                equal(RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_RGBA, preview.DisplayMode);
+                equal(true, preview.PreserveAspectRatio);
+                equal(false, preview.IsSRGB);
+                preview.pTexture = f.ready(f.asset(loaded.ppTexture, loaded.returnValue));
+                throwsType(IllegalArgumentException.class, () -> renderer.RenderTexture(preview));
+                preview.pRenderTarget = target;
+                // The native renderer rejects this CPU target because it has no color attachment.
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, renderer.RenderTexture(preview));
+                preview.DstRect.X = 2;
+                preview.DstRect.Y = 3;
+                preview.DstRect.Width = 16;
+                preview.DstRect.Height = 8;
+                preview.DisplayMode = RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA;
+                preview.PreserveAspectRatio = false;
+                preview.IsSRGB = true;
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, renderer.RenderTexture(preview));
+                preview.pTexture = null;
+                throwsType(IllegalArgumentException.class, () -> renderer.RenderTexture(preview));
+            }
+        });
+
         run("frame calls marshal times and view references without a GPU", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientFrameAttribs frame = new RadientFrameAttribs();

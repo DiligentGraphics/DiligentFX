@@ -44,6 +44,7 @@
     "Diligent::ISwapChain",
     "Diligent::ITextureView",
     "Diligent::RadientFrameAttribs::pDeviceContext",
+    "Diligent::RadientRenderTextureAttribs::pDeviceContext",
     "Diligent::RadientRenderTargetDesc::pSwapChain",
     "Diligent::RadientRenderTargetDesc::pColorRTV",
     "Diligent::RadientRenderTargetDesc::pDepthDSV",

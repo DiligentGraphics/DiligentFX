@@ -27,7 +27,7 @@ export interface RadientBrowser {
     updateGPUResources(flushContext: boolean): void;
     /** Resize between frames using physical pixel dimensions. */
     resize(width: number, height: number): void;
-    /** Present after EndFrame, before yielding to the browser event loop. */
+    /** Present after EndFrame or a standalone texture draw, before yielding to the browser event loop. */
     present(): void;
     /** Stop uploads and release the engine/device after disposing application objects. */
     dispose(): void;

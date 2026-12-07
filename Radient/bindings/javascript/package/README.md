@@ -46,6 +46,15 @@ frames while yielding to the browser. Release acquired interface wrappers with
 `dispose()`; garbage collection does not release native objects. Dispose scene,
 asset, renderer, and view wrappers before `browser.dispose()`.
 
+For a texture preview, pass a texture asset and the canvas target from
+`browser.createRenderTarget(renderer)` to
+`renderer.RenderTexture({pTexture: texture, pRenderTarget: target})`.
+The default view composites RGBA over a checkerboard. Use `DisplayMode` to
+inspect RGB or a single channel. Outside a scene frame, call
+`browser.updateGPUResources(false)` before drawing and `browser.present()`
+before returning to the event loop. Retry on a later animation frame if the
+draw returns `browser.api.RADIENT_STATUS.RADIENT_STATUS_PENDING`.
+
 For CPU-only use, import the default loader from `@diligentgraphics/radient` with
 `{assetBaseURL, ...moduleOptions}`. It returns the generated API. In Node,
 `assetBaseURL` can be a `file:` URL. GPU browser initialization uses the separate

@@ -1,6 +1,9 @@
+import {createAssetFixture} from "./asset_test_helpers.mjs";
 import {readFixtures} from "./fixtures.mjs";
 
-export function registerTests({test, assert, api, constants, testData}) {
+export const assetFiles = ["colors.tga"];
+
+export function registerTests({test, assert, api, constants, testData, assets}) {
     const data = readFixtures(testData);
     const {RADIENT_STATUS_OK: OK, RADIENT_STATUS_NO_CHANGE: NO_CHANGE,
         RADIENT_STATUS_INVALID_ARGUMENT: INVALID_ARGUMENT} = constants.RADIENT_STATUS;
@@ -153,6 +156,24 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.deepEqual(Array.from(empty.value.pEntities), []);
         assert.ok(selected.value.pEntities instanceof BigUint64Array);
         assert.deepEqual(Array.from(selected.value.pEntities), [first.value, second.value]);
+    });
+
+    test("texture previews marshal assets, targets and display settings outside a frame", async t => {
+        const f = createAssetFixture(t, api, assert, constants, testData);
+        const renderer = f.keep(f.value(f.engine.CreateRenderer({})));
+        const pRenderTarget = f.keep(f.value(renderer.CreateRenderTarget({})));
+        const pTexture = await f.ready(f.asset(f.manager.LoadTexture({pDataBlob: f.blob(assets["colors.tga"])})));
+        // Omitted fields retain their native defaults. Explicit null handles are rejected by JS.
+        assert.equal(renderer.RenderTexture({pTexture}), INVALID_ARGUMENT);
+        assert.throws(() => renderer.RenderTexture({pTexture, pRenderTarget: null}), TypeError);
+        assert.throws(() => renderer.RenderTexture({pTexture: null, pRenderTarget}), TypeError);
+        // The native renderer rejects this CPU target because it has no color attachment.
+        assert.equal(renderer.RenderTexture({pTexture, pRenderTarget}), INVALID_ARGUMENT);
+        assert.equal(renderer.RenderTexture({
+            pTexture, pRenderTarget, DstRect: {X: 2, Y: 3, Width: 16, Height: 8},
+            DisplayMode: constants.RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA,
+            PreserveAspectRatio: false, IsSRGB: true,
+        }), INVALID_ARGUMENT);
     });
 
     test("frame calls marshal times and view references without a GPU", t => {

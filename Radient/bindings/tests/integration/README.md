@@ -8,7 +8,7 @@ their respective test files; test operations are not moved behind native helpers
 | Java | JavaScript | Shared cases |
 | --- | --- | --- |
 | `ExportsTest.java` | `exports_tests.mjs` | 3: invalid IDs and integer types, interface-ID fields and constant isolation, morph-target limit |
-| `RendererTest.java` | `renderer_tests.mjs` | 4: CPU renderer/view descriptors and retained references, effect settings/defaults, grid settings, frame calls and invalid arguments |
+| `RendererTest.java` | `renderer_tests.mjs` | 6: CPU renderer/view descriptors and retained references, effect settings/defaults, grid settings, selection outlines and entities, texture preview arguments, frame calls and invalid arguments |
 | `DataBlobTest.java` | `data_blob_tests.mjs` | 11: owning copies, zero initialization, empty scopes, API exclusions, invalid ranges, native size rejection, read-only queries, shared access state, resize, retained scopes, cleanup after exceptions |
 | `SceneTest.java` | `scene_tests.mjs` | 6: resource configuration, names/defaults, hierarchy, transforms/reparenting, visibility/flags, retained scenes |
 | `ComponentsTest.java` | `components_tests.mjs` | 3: all camera fields, all light fields, defaults/validation/removal |

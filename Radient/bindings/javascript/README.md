@@ -437,6 +437,42 @@ submission, resizing an existing target, and shutdown. This smoke test requires
 a working browser WebGPU adapter and fails if one is unavailable. The golden-image
 suite below covers rendered glTF scenes.
 
+### Texture previews
+
+`renderer.RenderTexture()` draws a filterable 2D texture asset from the same
+engine into an existing render target. It requires no scene, view, or active
+frame. JavaScript uses the engine's immediate context automatically.
+
+For a standalone preview, call this function from `requestAnimationFrame`
+with the browser, renderer, and canvas target created above. Keep the wrappers
+alive and retry on the next animation frame if it returns `false`.
+
+```js
+function drawAlpha(texture) {
+    browser.updateGPUResources(false);
+    const status = renderer.RenderTexture({
+        pTexture: texture,
+        pRenderTarget: target,
+        DisplayMode: api.RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA,
+    });
+    // Submit uploads even when the texture or pipeline is still pending.
+    browser.present();
+    if (status === api.RADIENT_STATUS.RADIENT_STATUS_PENDING) return false;
+    if (status !== api.RADIENT_STATUS.RADIENT_STATUS_OK) throw new Error(`RenderTexture failed: ${status}`);
+    return true;
+}
+```
+
+Omit `DisplayMode` for RGBA over a checkerboard. RGB ignores alpha, and each
+individual channel displays as grayscale. Set `IsSRGB: true` to decode sRGB
+color when available in RGB or RGBA mode. By default the image fits the full
+target with its aspect ratio preserved. Pass `DstRect: {X, Y, Width, Height}`
+in physical pixels from the top left to restrict the draw, or set
+`PreserveAspectRatio: false` to stretch the image.
+
+To overlay a preview on a scene, call `RenderTexture()` after `Render()` and
+before `EndFrame()`. Use the frame's existing upload update and presentation.
+
 ## Browser golden-image tests
 
 Build `RadientBrowserRenderTest` in a WebGPU-enabled Emscripten configuration.

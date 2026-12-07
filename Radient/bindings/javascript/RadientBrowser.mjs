@@ -86,7 +86,7 @@ export default async function createRadientBrowser({
             if (canvas.height !== height) canvas.height = height;
             check(api.ResizeRadientCanvas(engine, width, height), "Resizing the canvas");
         },
-        // Call after EndFrame, before awaiting or returning to the event loop.
+        // Present the frame or standalone texture draw before yielding to the event loop.
         present() {
             alive();
             check(api.PresentRadientCanvas(engine), "Presenting the canvas");

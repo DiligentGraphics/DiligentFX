@@ -124,6 +124,9 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("BeginFrame(Attribs: RadientFrameAttribs): number", types)
         self.assertIn("Render(Attribs: RadientRenderAttribs): number", types)
         self.assertIn("pView?: IRadientView;", types)
+        self.assertIn("RenderTexture(Attribs: RadientRenderTextureAttribs): number", types)
+        self.assertIn("DstRect?: RadientRect;", types)
+        self.assertIn("readonly RADIENT_TEXTURE_DISPLAY_MODE_ALPHA: 5;", types)
         self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientEngineCreateInfo, EnableCapture?: boolean)", types)
         for native in ("pDeviceContext", "pSwapChain", "pColorRTV", "pDepthDSV", "GetColorRTV", "GetDepthDSV"):
             self.assertNotIn(native, types)
