@@ -21,20 +21,23 @@ function checkTypes(canvas: HTMLCanvasElement, assets: URL) {
     return {api, browser};
 }
 
-function checkCanvasTarget(browser: RadientBrowser, renderer: IRadientRenderer, canvas: HTMLCanvasElement) {
+function checkCanvasTarget(browser: RadientBrowser, renderer: IRadientRenderer, canvas: HTMLCanvasElement,
+                           preview: RadientCanvasRenderTarget) {
     const options: CanvasRenderTargetOptions = {enableCapture: true};
     const target: RadientCanvasRenderTarget = browser.createCanvasRenderTarget(renderer, canvas, options);
     const output: IRadientRenderTarget = target;
     target.resize(target.canvas.width, target.canvas.height);
+    browser.present();
     browser.present(target);
+    browser.present(target, preview);
     // @ts-expect-error A canvas is required.
     browser.createCanvasRenderTarget(renderer);
     // @ts-expect-error A generic element is not a canvas.
     browser.createCanvasRenderTarget(renderer, document.createElement("div"));
-    // @ts-expect-error Presentation requires an explicit canvas target.
-    browser.present();
     // @ts-expect-error An arbitrary render target need not be presentable.
     browser.present(output);
+    // @ts-expect-error Every argument in a batch must be a canvas target.
+    browser.present(target, output);
     target.dispose();
 }
 

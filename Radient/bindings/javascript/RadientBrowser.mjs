@@ -104,10 +104,9 @@ export default async function createRadientBrowser({
             alive();
             check(api.UpdateRadientGPUResources(engine, flushContext), "Updating GPU resources");
         },
-        // Present the frame or standalone texture draw before yielding to the event loop.
-        present(target) {
+        present(...targets) {
             alive();
-            check(api.PresentRadientCanvas(target), "Presenting the canvas");
+            check(api.PresentRadientFrame(engine, targets, targets.length), "Presenting the frame");
         },
         // Dispose views, renderers, scenes, and assets first. Stop cancels uploads
         // so engine destruction cannot wait for staging space on this thread.

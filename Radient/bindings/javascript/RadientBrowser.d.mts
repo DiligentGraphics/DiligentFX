@@ -34,11 +34,14 @@ export interface RadientBrowser {
     /**
      * Advance queued GPU uploads between frames. Pass true to submit all recorded
      * commands while rendering is paused, or false to defer submission until a
-     * later update with true or the next present(target). BeginFrame already advances uploads.
+     * later update with true or the next present call. BeginFrame already advances uploads.
      */
     updateGPUResources(flushContext: boolean): void;
-    /** Present after EndFrame or a standalone texture draw, before yielding to the browser event loop. */
-    present(target: RadientCanvasRenderTarget): void;
+    /**
+     * Complete one batch after EndFrame or standalone draws, before yielding to the browser.
+     * Pass each canvas target used by the batch exactly once. Omit targets for offscreen work.
+     */
+    present(...targets: RadientCanvasRenderTarget[]): void;
     /** Stop uploads and release the engine/device after disposing application objects. */
     dispose(): void;
 }

@@ -3,5 +3,12 @@
   "headers": ["Radient/bindings/javascript/BrowserNative.h"],
   "exports": {
     "headers": ["Radient/bindings/javascript/BrowserNative.h"]
+  },
+  "declarations": {
+    "Diligent::PresentRadientFrame": {
+      "parameters": {
+        "ppTargets": {"length": "TargetCount"}
+      }
+    }
   }
 }

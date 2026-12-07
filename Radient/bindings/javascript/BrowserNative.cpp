@@ -103,8 +103,9 @@ RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadient
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
     SwapChainDesc SCDesc;
-    SCDesc.Width  = static_cast<Uint32>(Width);
-    SCDesc.Height = static_cast<Uint32>(Height);
+    SCDesc.Width     = static_cast<Uint32>(Width);
+    SCDesc.Height    = static_cast<Uint32>(Height);
+    SCDesc.IsPrimary = false; // PresentRadientFrame completes the shared context once for all canvases.
     if (EnableCapture)
         SCDesc.Usage |= SWAP_CHAIN_USAGE_COPY_SOURCE;
     RefCntAutoPtr<ISwapChain> pSwapChain;
@@ -132,14 +133,38 @@ RADIENT_STATUS ResizeRadientCanvas(IRadientRenderTarget* pTarget, Uint32 Width, 
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS PresentRadientCanvas(IRadientRenderTarget* pTarget)
+RADIENT_STATUS PresentRadientFrame(IRadientEngine* pEngine, IRadientRenderTarget* const* ppTargets, Uint32 TargetCount)
 {
-    if (pTarget == nullptr)
+    if (pEngine == nullptr || (TargetCount != 0 && ppTargets == nullptr))
         return RADIENT_STATUS_INVALID_ARGUMENT;
-    ISwapChain* const pSwapChain = pTarget->GetSwapChain();
-    if (pSwapChain == nullptr)
+
+    RefCntAutoPtr<IRadientBackend> pBackend;
+    const RADIENT_STATUS           Status = pEngine->GetBackend(&pBackend);
+    if (RADIENT_FAILED(Status))
+        return Status;
+    IRenderDevice* const  pDevice  = pBackend->GetNativeDevice();
+    IDeviceContext* const pContext = pBackend->GetNativeImmediateContext();
+    if (pDevice == nullptr || pContext == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;
-    pSwapChain->Present();
+
+    // Check the entire batch before submitting anything or releasing a back buffer.
+    for (Uint32 i = 0; i < TargetCount; ++i)
+    {
+        if (ppTargets[i] == nullptr)
+            return RADIENT_STATUS_INVALID_ARGUMENT;
+        ISwapChain* const pSwapChain = ppTargets[i]->GetSwapChain();
+        if (pSwapChain == nullptr || pSwapChain->GetDesc().IsPrimary)
+            return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
+    // WebGPU Present flushes the context and releases that canvas's current texture.
+    if (TargetCount == 0)
+        pContext->Flush();
+    for (Uint32 i = 0; i < TargetCount; ++i)
+        ppTargets[i]->GetSwapChain()->Present();
+
+    pContext->FinishFrame();
+    pDevice->ReleaseStaleResources();
     return RADIENT_STATUS_OK;
 }
 

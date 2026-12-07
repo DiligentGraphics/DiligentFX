@@ -414,12 +414,20 @@ renderer.dispose();
 browser.dispose();
 ```
 
+Call `browser.present(...targets)` once from the main render loop after drawing
+and before yielding to the browser. Include each canvas used by the batch exactly
+once. The adapter processes targets in order without checking for duplicates.
+All browser swap chains are non-primary, so the adapter performs frame cleanup
+once after presenting the targets. Each swap chain can still submit GPU commands
+separately. For a batch without a canvas, `browser.present()` flushes the
+immediate context and performs the same cleanup.
+
 When rendering is paused, call `browser.updateGPUResources(true)` on the render
 thread between frames to advance queued uploads and submit all commands on the
 immediate context. Submission does not wait for GPU completion. To batch updates,
 pass `false` and submit later with `browser.updateGPUResources(true)` or
-`browser.present(target)`. Without submission, uploads can stall when staging pages
-run out. During normal rendering, `BeginFrame()` already advances uploads.
+`browser.present(...targets)`. Without submission, uploads can stall when staging
+pages run out. During normal rendering, `BeginFrame()` already advances uploads.
 
 The browser helper throws on failure. The underlying
 `api.UpdateRadientGPUResources(engine, flushContext)` returns the native status.
@@ -442,10 +450,10 @@ is responsible for device recovery.
 
 Renderer and view methods are exercised without a GPU in both Node and the
 browser. WebGPU-enabled builds additionally register
-`Radient-JavaScript-Browser-WebGPU`, which checks real device attachment, frame
-submission, resizing an existing target, and shutdown. This smoke test requires
-a working browser WebGPU adapter and fails if one is unavailable. The golden-image
-suite below covers rendered glTF scenes.
+`Radient-JavaScript-Browser-WebGPU`, which checks real device attachment, headless
+and multi-canvas presentation, resizing an existing target, and shutdown. This
+test requires a working browser WebGPU adapter and fails if one is unavailable.
+The golden-image suite below covers rendered glTF scenes.
 
 ### Texture previews
 
@@ -480,9 +488,11 @@ target with its aspect ratio preserved. Pass `DstRect: {X, Y, Width, Height}`
 in physical pixels from the top left to restrict the draw, or set
 `PreserveAspectRatio: false` to stretch the image.
 
-To overlay a preview on a scene, draw it to the same target after `Render()`
-and before `browser.present(target)`. The draw can run before or after
-`EndFrame()`. The scene's `BeginFrame()` already advances uploads.
+When rendering a scene and a preview together, `BeginFrame()` already advances
+uploads. Draw the preview after `Render()`, either before or after `EndFrame()`.
+For an overlay on the scene canvas, keep `browser.present(target)`. For a
+separate preview canvas, call `browser.present(target, previewTarget)` from the
+main loop after both draws. The preview component only records its draw.
 
 ## Browser golden-image tests
 

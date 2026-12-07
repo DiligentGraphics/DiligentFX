@@ -91,6 +91,8 @@ async function checkTexturePreview(browser, renderer, target, assert) {
         assert.equal(status, OK);
         browser.present(target);
         await browser.device.queue.onSubmittedWorkDone();
+        // Keep the ready texture for the scene + preview frames below.
+        return pTexture.QueryInterface(api.IRadientTextureAsset);
     } finally {
         for (const object of owned.reverse()) object.dispose();
     }
@@ -140,7 +142,7 @@ export function registerTests({test, assert}) {
             assert.equal(resources.intervals.size, 0, "Dependency timers must not retain the failed module");
         });
     }
-    test("WebGPU engine starts without a canvas, presents, resizes, and replaces a canvas target", async t => {
+    test("WebGPU engine presents without a canvas, presents multiple canvases, and reuses targets", async t => {
         const {default: createRadientBrowser} = await import("/generated/RadientBrowser.mjs");
         let wasm;
         const browser = await createRadientBrowser({moduleOptions: {
@@ -156,8 +158,19 @@ export function registerTests({test, assert}) {
         const errors = [];
         browser.device.addEventListener("uncapturederror", event => errors.push(event.error.message));
         const {RADIENT_STATUS_OK: OK} = browser.api.RADIENT_STATUS;
+        const {queue} = browser.device;
+        const submit = queue.submit;
+        let submissions = 0;
+        queue.submit = function(commands) {
+            ++submissions;
+            return submit.call(this, commands);
+        };
+        t.after(() => { delete queue.submit; });
         // Uploads can advance before the application has a canvas, renderer, or frame.
-        browser.updateGPUResources(true);
+        browser.updateGPUResources(false);
+        const beforePresent = submissions;
+        browser.present();
+        assert.ok(submissions > beforePresent);
         const result = browser.engine.CreateRenderer({});
         assert.equal(result.status, OK);
         const renderer = result.value;
@@ -206,7 +219,8 @@ export function registerTests({test, assert}) {
         assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
         checkRejectedRegistration(canvas);
         assert.equal(context.getConfiguration().device, browser.device);
-        await checkTexturePreview(browser, renderer, preview, assert);
+        const pTexture = await checkTexturePreview(browser, renderer, preview, assert);
+        t.after(() => pTexture.dispose());
         preview.dispose();
 
         // Reuse the canvas and engine for a scene after releasing the standalone preview.
@@ -230,6 +244,18 @@ export function registerTests({test, assert}) {
         assert.equal(viewResult.status, OK);
         const view = viewResult.value;
         t.after(() => view.dispose());
+        const previewTarget = browser.createCanvasRenderTarget(renderer, document.createElement("canvas"));
+        t.after(() => previewTarget.dispose());
+        const anotherPreview = browser.createCanvasRenderTarget(renderer, document.createElement("canvas"));
+        t.after(() => anotherPreview.dispose());
+        const previewContext = previewTarget.canvas.getContext("webgpu");
+        const acquire = previewContext.getCurrentTexture;
+        let acquisitions = 0;
+        previewContext.getCurrentTexture = function() {
+            ++acquisitions;
+            return acquire.call(this);
+        };
+        t.after(() => { delete previewContext.getCurrentTexture; });
         assert.deepEqual(target.GetSize(), {Width: 48, Height: 32});
         assert.ok(renderer.BeginFrame({Time: 1, DeltaTime: 1 / 60}) >= 0);
         try {
@@ -237,7 +263,19 @@ export function registerTests({test, assert}) {
         } finally {
             assert.equal(renderer.EndFrame(), OK);
         }
-        browser.present(target);
+        assert.equal(renderer.RenderTexture({pTexture, pRenderTarget: previewTarget}), OK);
+        const beforeInvalid = submissions;
+        assert.throws(() => browser.present(target, preview), Error);
+        assert.equal(submissions, beforeInvalid, "Invalid lists must not present the first canvas");
+        // Repeating a target, including through an alias, must not reacquire its back buffer.
+        const alias = previewTarget.QueryInterface(browser.api.IRadientRenderTarget);
+        try {
+            browser.present(previewTarget, target, target, alias);
+        } finally {
+            alias.dispose();
+        }
+        assert.ok(submissions > beforeInvalid);
+        assert.equal(acquisitions, 1, "Presentation must not reacquire the preview texture");
         await browser.device.queue.onSubmittedWorkDone();
 
         target.resize(80, 40);
@@ -252,9 +290,15 @@ export function registerTests({test, assert}) {
         } finally {
             assert.equal(renderer.EndFrame(), OK);
         }
-        browser.present(target);
+        assert.equal(renderer.RenderTexture({pTexture, pRenderTarget: previewTarget}), OK);
+        assert.equal(acquisitions, 2, "The second canvas must reacquire its texture after presentation");
+        assert.equal(renderer.RenderTexture({pTexture, pRenderTarget: anotherPreview}), OK);
+        browser.present(previewTarget, target, anotherPreview);
         await browser.device.queue.onSubmittedWorkDone();
         assert.deepEqual(errors, []);
+        anotherPreview.dispose();
+        previewTarget.dispose();
+        pTexture.dispose();
         // The view retains the native swap chain after the JS target is disposed.
         target.dispose();
         assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);

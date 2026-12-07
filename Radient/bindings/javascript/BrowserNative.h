@@ -46,8 +46,12 @@ RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientCanvasRenderTarget)(IRadien
 /// Resizes the canvas swap chain between frames, in physical pixels.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ResizeRadientCanvas)(IRadientRenderTarget* pTarget, Uint32 Width, Uint32 Height);
 
-/// Submits work and releases the canvas back buffer before yielding to the browser.
-RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(PresentRadientCanvas)(IRadientRenderTarget* pTarget);
+/// Presents the supplied canvases and completes one frame on the engine's immediate context.
+/// Supply each swap chain once. The target list is processed in order without deduplication.
+/// With no canvases, submits pending offscreen work and performs the same frame cleanup.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(PresentRadientFrame)(IRadientEngine*              pEngine,
+                                                             IRadientRenderTarget* const* ppTargets,
+                                                             Uint32                       TargetCount);
 
 /// Cancels pending uploads before releasing the engine and its worker pool.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(StopRadientBrowserEngine)(IRadientEngine* pEngine);

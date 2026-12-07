@@ -27,9 +27,13 @@ The WebGPU engine can initialize before a canvas exists. Canvas targets require
 `GPUCanvasContext.getConfiguration()` and exclusive use of an unconfigured WebGPU
 context. Release the target and all views that reference it before reusing the
 canvas. The target uses the canvas's initial pixel dimensions.
-Call `target.resize(width, height)` between
-frames to resize it and `browser.present(target)` after drawing, before returning
-to the browser event loop.
+Call `target.resize(width, height)` between frames to resize it.
+
+After drawing, call `browser.present(target)` once from the main loop before
+returning to the browser event loop. For multiple canvases, include each used
+target exactly once in the same call, e.g. `browser.present(target, previewTarget)`.
+Each canvas can submit GPU work separately. Frame cleanup runs once per call.
+For work without a canvas, `browser.present()` flushes commands and finishes the frame.
 
 Use your application's deployment prefix instead of `/` when hosting below a
 subdirectory. `assetBaseURL` must be absolute and end with `/`. Keep these files
@@ -61,7 +65,8 @@ renderer, before calling `browser.dispose()`.
 For a texture preview, pass a texture asset and the canvas target directly to
 `renderer.RenderTexture({pTexture: texture, pRenderTarget: target})`.
 The default view composites RGBA over a checkerboard. Use `DisplayMode` to
-inspect RGB or a single channel. Outside a scene frame, call
+inspect RGB or a single channel. `RenderTexture()` requires no active scene
+frame. For a standalone preview, call
 `browser.updateGPUResources(false)` before drawing and `browser.present(target)`
 before returning to the event loop. Retry on a later animation frame if the
 draw returns `browser.api.RADIENT_STATUS.RADIENT_STATUS_PENDING`.

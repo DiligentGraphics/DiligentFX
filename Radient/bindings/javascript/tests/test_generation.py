@@ -131,7 +131,8 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, pRenderer: IRadientRenderer, "
                       "EnableCapture?: boolean): Result<IRadientRenderTarget | null>", types)
         self.assertIn("ResizeRadientCanvas(pTarget: IRadientRenderTarget, Width: number, Height: number): number", types)
-        self.assertIn("PresentRadientCanvas(pTarget: IRadientRenderTarget): number", types)
+        self.assertIn("PresentRadientFrame(pEngine: IRadientEngine, ppTargets: ReadonlyArray<IRadientRenderTarget>, "
+                      "TargetCount: number): number", types)
         for native in ("pDeviceContext", "pSwapChain", "pColorRTV", "pDepthDSV", "GetColorRTV", "GetDepthDSV"):
             self.assertNotIn(native, types)
 
