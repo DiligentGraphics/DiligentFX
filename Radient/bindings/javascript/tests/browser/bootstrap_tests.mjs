@@ -69,9 +69,19 @@ async function checkTexturePreview(browser, renderer, target, assert) {
     }
     try {
         const manager = value(browser.engine.GetAssetManager());
-        const blob = value(api.CreateRadientDataBlob({Size: 4n, pData: new Uint8Array([64, 128, 192, 128])}));
+        // Draw one texel per pixel. Red identifies the column, green the row,
+        // and alpha varies along both axes so both display modes expose crop errors.
+        const DstRect = {X: 2, Y: 3, Width: 16, Height: 8};
+        const source = new Uint8Array(DstRect.Width * DstRect.Height * 4);
+        for (let y = 0; y < DstRect.Height; ++y) {
+            for (let x = 0; x < DstRect.Width; ++x) {
+                source.set([32 + 12 * x, 48 + 24 * y, 224 - 8 * x - 10 * y, 32 + 4 * x + 22 * y],
+                    (y * DstRect.Width + x) * 4);
+            }
+        }
+        const blob = value(api.CreateRadientDataBlob({Size: BigInt(source.byteLength), pData: source}));
         const pTexture = value(manager.LoadTexture({pTextureData: {
-            Width: 1, Height: 1, Format: api.RADIENT_TEXTURE_FORMAT.RADIENT_TEXTURE_FORMAT_RGBA8_UNORM,
+            Width: DstRect.Width, Height: DstRect.Height, Format: api.RADIENT_TEXTURE_FORMAT.RADIENT_TEXTURE_FORMAT_RGBA8_UNORM,
             MipLevelCount: 1, pMipLevels: [{pDataBlob: blob}],
         }}));
         const preview = {pTexture, pRenderTarget: target};
@@ -79,7 +89,7 @@ async function checkTexturePreview(browser, renderer, target, assert) {
         assert.equal(renderer.RenderTexture({...preview, DisplayMode: modes.RADIENT_TEXTURE_DISPLAY_MODE_COUNT}), INVALID);
         assert.equal(renderer.RenderTexture({...preview, DstRect: {X: 47, Y: 0, Width: 2, Height: 1}}), INVALID);
         assert.equal(renderer.RenderTexture(preview), PENDING);
-        const alpha = {...preview, DstRect: {X: 2, Y: 3, Width: 16, Height: 8},
+        const alpha = {...preview, DstRect,
             DisplayMode: modes.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA, PreserveAspectRatio: false, IsSRGB: true};
         const deadline = Date.now() + 15000;
         let status = PENDING;
@@ -91,7 +101,7 @@ async function checkTexturePreview(browser, renderer, target, assert) {
         assert.equal(status, OK);
         browser.present(target);
         await browser.device.queue.onSubmittedWorkDone();
-        await checkPixelReadback(browser, renderer, target, alpha, assert);
+        await checkPixelReadback(browser, renderer, target, alpha, source, assert);
         // Keep the ready texture for the scene + preview frames below.
         return pTexture.QueryInterface(api.IRadientTextureAsset);
     } finally {
@@ -101,21 +111,31 @@ async function checkTexturePreview(browser, renderer, target, assert) {
 
 // Read two small crops from successive frames. Map exposes tightly packed bytes
 // even when the GPU aligns each staging row to a much larger boundary.
-async function checkPixelReadback(browser, renderer, target, preview, assert) {
+async function checkPixelReadback(browser, renderer, target, preview, source, assert) {
     const {api} = browser;
     const {RADIENT_STATUS_OK: OK, RADIENT_STATUS_PENDING: PENDING,
         RADIENT_STATUS_INVALID_OPERATION: BUSY} = api.RADIENT_STATUS;
     const created = browser.engine.CreatePixelReadback();
     assert.equal(created.status, OK);
     const readback = created.value;
-    const request = {pRenderTarget: target, pReadback: readback, SrcRect: {X: 3, Y: 4, Width: 5, Height: 3}};
+    const SrcRect = {X: 4, Y: 4, Width: 5, Height: 3};
+    const request = {pRenderTarget: target, pReadback: readback, SrcRect};
     try {
         assert.deepEqual(readback.Map(), {status: BUSY, value: null});
         const modes = api.RADIENT_TEXTURE_DISPLAY_MODE;
-        for (const [DisplayMode, pixel] of [
-            [modes.RADIENT_TEXTURE_DISPLAY_MODE_RGB, [64, 128, 192, 255]],
-            [modes.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA, [128, 128, 128, 255]],
-        ]) {
+        for (const DisplayMode of [modes.RADIENT_TEXTURE_DISPLAY_MODE_RGB, modes.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA]) {
+            // Translate the canvas crop back to the source texture, starting at texel (2, 1).
+            const expected = new Uint8Array(SrcRect.Width * SrcRect.Height * 4);
+            for (let y = 0; y < SrcRect.Height; ++y) {
+                for (let x = 0; x < SrcRect.Width; ++x) {
+                    const u = SrcRect.X - preview.DstRect.X + x;
+                    const v = SrcRect.Y - preview.DstRect.Y + y;
+                    const offset = (v * preview.DstRect.Width + u) * 4;
+                    const [r, g, b, a] = source.subarray(offset, offset + 4);
+                    expected.set(DisplayMode === modes.RADIENT_TEXTURE_DISPLAY_MODE_RGB ? [r, g, b, 255] : [a, a, a, 255],
+                        (y * SrcRect.Width + x) * 4);
+                }
+            }
             assert.equal(renderer.RenderTexture({...preview, DisplayMode}), OK);
             assert.equal(renderer.ReadPixels(request), OK);
             assert.deepEqual(readback.Map(), {status: PENDING, value: null});
@@ -130,17 +150,16 @@ async function checkPixelReadback(browser, renderer, target, preview, assert) {
             const bytes = result.value;
             try {
                 const desc = readback.GetDesc();
-                assert.equal(desc.Width, 5);
-                assert.equal(desc.Height, 3);
+                assert.equal(desc.Width, SrcRect.Width);
+                assert.equal(desc.Height, SrcRect.Height);
                 assert.equal(desc.Format, api.RADIENT_TEXTURE_FORMAT.RADIENT_TEXTURE_FORMAT_RGBA8_UNORM_SRGB);
                 assert.equal(renderer.ReadPixels(request), BUSY);
-                const expected = new Uint8Array(Array(15).fill(pixel).flat());
                 assert.equal(bytes.byteLength, expected.length);
                 assert.deepEqual(bytes.toUint8Array(), expected);
                 const partial = new Uint8Array(25);
                 bytes.copyTo(partial, 18);
                 assert.deepEqual(partial, expected.slice(18, 43));
-                assert.equal(bytes.readByte(40), pixel[0]);
+                assert.equal(bytes.readByte(40), expected[40]);
             } finally {
                 bytes.dispose();
             }
