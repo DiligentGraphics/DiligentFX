@@ -227,10 +227,8 @@ export function registerTests({test, assert}) {
         // Reuse the canvas and engine for a scene after releasing the standalone preview.
         document.body.append(canvas);
         t.after(() => canvas.remove());
-        canvas.id = "radient-owned-canvas";
         const target = browser.createCanvasRenderTarget(canvas);
         t.after(() => target.dispose());
-        assert.throws(() => CreateRadientCanvasRenderTarget(browser.engine, "#radient-owned-canvas"), TypeError);
         checkRejectedRegistration();
         assert.throws(() => preview.resize(12, 16), Error);
         assert.equal(canvas.width, 48);

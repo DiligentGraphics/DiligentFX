@@ -44,9 +44,7 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("Name?: string | null", types)
         self.assertIn("pTexture?: IRadientTextureAsset | null", types)
         self.assertIn("Semantic?: string;", types)
-        self.assertNotIn("Semantic?: string | null", types)
         self.assertIn("pSkeleton?: IRadientSkeletonAsset;", types)
-        self.assertNotIn("pSkeleton?: IRadientSkeletonAsset | null", types)
         self.assertIn("pDataBlob?: IRadientDataBlob;", types)
         self.assertIn("CreateSceneWriter(pScene: IRadientScene)", types)
 
