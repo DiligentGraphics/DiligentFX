@@ -98,7 +98,9 @@ async function render(importer, writer, asset, capture, deadline) {
         if (capturing) {
             // Record the copy while the target still owns this frame's back buffer.
             readback ??= value(browser.engine.CreatePixelReadback(), "CreatePixelReadback");
-            check(renderer.ReadPixels({pRenderTarget: target, pReadback: readback}), "ReadPixels");
+            const readStatus = renderer.ReadPixels({pRenderTarget: target, pReadback: readback});
+            if (readStatus !== api.RADIENT_STATUS.RADIENT_STATUS_OK)
+                throw new Error(`ReadPixels: status ${readStatus}`);
         }
         browser.present(target);
         // Presentation and readback callbacks must run on the browser event loop.
