@@ -289,6 +289,21 @@ for (const shared of [false, true]) {
     });
 }
 
+test("row scopes skip padding for both stride directions and partial copies", t => {
+    const heap = new Uint8Array([0, 1, 2, 3, 99, 4, 5, 6, 99, 7, 8, 9]);
+    for (const [address, stride, expected] of [[1, 4, [1, 2, 3, 4, 5, 6, 7, 8, 9]],
+                                               [9, -4, [7, 8, 9, 4, 5, 6, 1, 2, 3]]]) {
+        const scope = createByteAccess(heap, () => heap, address, 9, false, () => OK, 3, stride);
+        t.after(() => scope.dispose());
+        assert.deepEqual(scope.toUint8Array(), new Uint8Array(expected));
+        for (let i = 0; i < expected.length; ++i) assert.equal(scope.readByte(i), expected[i]);
+        const part = new Uint8Array(6);
+        scope.copyTo(part, 2);
+        assert.deepEqual(part, new Uint8Array(expected.slice(2, 8)));
+        assert.throws(() => scope.copyTo(part, 4), RangeError);
+    }
+});
+
 test("active byte scopes remain usable after real Wasm memory growth", t => {
     const object = buffer(t);
     const writer = write(t, object);

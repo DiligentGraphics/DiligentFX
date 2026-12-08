@@ -358,27 +358,34 @@ export function createBindings(wasm, schema, constants = {}) {
     function acquireBytes(spec, owner, self, args) {
         if (args.length !== 0) throw new TypeError("Expected 0 arguments");
         const object = pointer(self, owner);
-        const output = wasm._malloc(4) >>> 0;
+        const outputSize = spec.rows ? 16 : 4;
+        const output = wasm._malloc(outputSize) >>> 0;
         if (!output) throw new Error("Could not allocate byte access output");
         let acquired = false;
         let transferred = false;
         wasm._binding_AddRef(object);
         try {
-            getHeap().fill(0, output, output + 4);
+            getHeap().fill(0, output, output + outputSize);
             const status = wasm[spec.acquire](object, output);
             if (status !== spec.success) return {status, value: null};
             acquired = true;
-            const length = byteLength(BigInt.asUintN(64, wasm[spec.size](object)));
+            const size = spec.rows ? 0 : byteLength(BigInt.asUintN(64, wasm[spec.size](object)));
             const heap = getHeap();
-            const address = new DataView(heap.buffer).getUint32(output, true);
-            if (length !== 0 && (address === 0 || address > heap.byteLength ||
-                                length > heap.byteLength - address)) {
+            const view = new DataView(heap.buffer);
+            const address = view.getUint32(output, true);
+            const rowBytes = spec.rows ? view.getUint32(output + 4, true) : size;
+            const rows = spec.rows ? view.getUint32(output + 8, true) : 1;
+            const stride = spec.rows ? view.getInt32(output + 12, true) : size;
+            const length = byteLength(rowBytes * rows);
+            const last = address + (rows - 1) * stride;
+            if (length !== 0 && (Math.min(address, last) <= 0 || Math.abs(stride) < rowBytes ||
+                                 Math.max(address, last) + rowBytes > heap.byteLength)) {
                 throw new RangeError("Native byte access is outside Wasm memory");
             }
             const value = createByteAccess(heap, getHeap, address, length, spec.writable, () => {
                 try { return wasm[spec.release](object); }
                 finally { wasm._binding_Release(object); }
-            });
+            }, rowBytes, stride);
             transferred = true;
             return {status, value};
         } finally {

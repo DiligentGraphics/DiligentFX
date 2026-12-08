@@ -27,6 +27,7 @@
 #pragma once
 
 #include <jni.h>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -427,6 +428,36 @@ public:
         Data = static_cast<const unsigned char*>(Pointer);
         Size = static_cast<size_t>(ByteCount);
     }
+    void SetRows(JNIEnv* Env, const void* Pointer, std::uint32_t Width, std::uint32_t Rows, std::ptrdiff_t Stride)
+    {
+        const std::uint64_t Length = std::uint64_t{Width} * Rows;
+        Require(Env, Pointer && Width && Rows && Length <= (std::numeric_limits<size_t>::max)() &&
+                    Length <= static_cast<std::uint64_t>((std::numeric_limits<jlong>::max)()),
+                "Mapped byte range is not representable");
+        Data = static_cast<const unsigned char*>(Pointer);
+        Size = static_cast<size_t>(Length);
+        if (Stride != static_cast<std::int64_t>(Width))
+        {
+            RowBytes  = Width;
+            RowStride = Stride;
+        }
+    }
+
+    const unsigned char* At(size_t Offset) const
+    {
+        if (!RowBytes)
+            return Data + Offset;
+        return Data + static_cast<std::ptrdiff_t>(Offset / RowBytes) * RowStride + Offset % RowBytes;
+    }
+
+    size_t ContiguousBytes(size_t Offset, size_t Count) const
+    {
+        if (!RowBytes)
+            return Count;
+        const size_t Remaining = RowBytes - Offset % RowBytes;
+        return Count < Remaining ? Count : Remaining;
+    }
+
     void CheckRange(JNIEnv* Env, jlong Offset, size_t Count) const
     {
         Require(Env, Offset >= 0 && static_cast<std::uint64_t>(Offset) <= Size &&
@@ -445,7 +476,9 @@ public:
     const bool           Writable;
 
 private:
-    void* m_Owner;
+    size_t         RowBytes  = 0;
+    std::ptrdiff_t RowStride = 0;
+    void*          m_Owner;
     std::int32_t (*m_End)(void*);
     void (*m_DropOwner)(void*);
 };

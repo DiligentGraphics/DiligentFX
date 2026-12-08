@@ -574,6 +574,17 @@ class Generator(BindingAPI):
 
     def scoped_bytes(self, d, owner, spec):
         name = owner + "::" + d["name"]
+        if "rows" in spec:
+            acquire = self.export(symbol(name), cpp_type(d["result"]["type"]),
+                ['uintptr_t self', 'uintptr_t output'],
+                f'return {spec["rows"]}(reinterpret_cast<{owner}*>(self), *reinterpret_cast<const void**>(output),\n'
+                '        *reinterpret_cast<uint32_t*>(output + 4), *reinterpret_cast<uint32_t*>(output + 8),\n'
+                '        *reinterpret_cast<std::ptrdiff_t*>(output + 12));')
+            release = self.export(symbol(name) + '_Release', 'int32_t', ['uintptr_t self'],
+                f'reinterpret_cast<{owner}*>(self)->{spec["release"]}(); return {spec["success"]};')
+            return {"scope": {"acquire": acquire, "release": release, "rows": True,
+                              "writable": False, "success": spec["success"]},
+                    "ts": f'{d["name"]}(): Result<ReadByteAccess | null>;'}
         acquire = self.export(symbol(name), cpp_type(d["result"]["type"]),
             ['uintptr_t self', 'uintptr_t output'],
             f'return reinterpret_cast<{owner}*>(self)->{d["name"]}('

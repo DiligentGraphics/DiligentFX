@@ -29,11 +29,18 @@
 #include "NativeBindings.h"
 #include "RadientMaterials.h"
 
+#include <cstddef>
+#include <cstdint>
+
 namespace Diligent
 {
 namespace RadientBindings
 {
 // Counts are computed natively so language wrappers never need to know ABI sizes or addresses.
 Uint64 GetMaterialDefaultByteCount(const RadientMaterialParameterDesc& Desc);
+
+// A successful mapping stays open until the managed byte scope releases it.
+RADIENT_STATUS MapPixelRows(IRadientPixelReadback* pReadback, const void*& Data,
+                            std::uint32_t& RowBytes, std::uint32_t& Rows, std::ptrdiff_t& Stride);
 } // namespace RadientBindings
 } // namespace Diligent

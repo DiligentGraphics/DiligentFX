@@ -71,6 +71,13 @@ frame. For a standalone preview, call
 before returning to the event loop. Retry on a later animation frame if the
 draw returns `browser.api.RADIENT_STATUS.RADIENT_STATUS_PENDING`.
 
+To read pixels, create the target with `{enableCapture: true}` and allocate a
+reusable readback with `browser.engine.CreatePixelReadback()`. Call
+`renderer.ReadPixels({pRenderTarget: target, pReadback: readback})` before
+presentation. Poll `readback.Map()` on later frames while pending. On success,
+`value.toUint8Array()` copies tightly packed rows in the source format.
+Call `value.dispose()` in a `finally` block to unmap before reuse.
+
 For CPU-only use, import the default loader from `@diligentgraphics/radient` with
 `{assetBaseURL, ...moduleOptions}`. It returns the generated API. In Node,
 `assetBaseURL` can be a `file:` URL. GPU browser initialization uses the separate

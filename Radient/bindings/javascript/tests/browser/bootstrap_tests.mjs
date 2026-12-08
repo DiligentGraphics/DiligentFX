@@ -69,7 +69,7 @@ async function checkTexturePreview(browser, renderer, target, assert) {
     }
     try {
         const manager = value(browser.engine.GetAssetManager());
-        const blob = value(api.CreateRadientDataBlob({Size: 4n, pData: new Uint8Array([255, 0, 0, 128])}));
+        const blob = value(api.CreateRadientDataBlob({Size: 4n, pData: new Uint8Array([64, 128, 192, 128])}));
         const pTexture = value(manager.LoadTexture({pTextureData: {
             Width: 1, Height: 1, Format: api.RADIENT_TEXTURE_FORMAT.RADIENT_TEXTURE_FORMAT_RGBA8_UNORM,
             MipLevelCount: 1, pMipLevels: [{pDataBlob: blob}],
@@ -91,10 +91,63 @@ async function checkTexturePreview(browser, renderer, target, assert) {
         assert.equal(status, OK);
         browser.present(target);
         await browser.device.queue.onSubmittedWorkDone();
+        await checkPixelReadback(browser, renderer, target, alpha, assert);
         // Keep the ready texture for the scene + preview frames below.
         return pTexture.QueryInterface(api.IRadientTextureAsset);
     } finally {
         for (const object of owned.reverse()) object.dispose();
+    }
+}
+
+// Read two small crops from successive frames. Map exposes tightly packed bytes
+// even when the GPU aligns each staging row to a much larger boundary.
+async function checkPixelReadback(browser, renderer, target, preview, assert) {
+    const {api} = browser;
+    const {RADIENT_STATUS_OK: OK, RADIENT_STATUS_PENDING: PENDING,
+        RADIENT_STATUS_INVALID_OPERATION: BUSY} = api.RADIENT_STATUS;
+    const created = browser.engine.CreatePixelReadback();
+    assert.equal(created.status, OK);
+    const readback = created.value;
+    const request = {pRenderTarget: target, pReadback: readback, SrcRect: {X: 3, Y: 4, Width: 5, Height: 3}};
+    try {
+        assert.deepEqual(readback.Map(), {status: BUSY, value: null});
+        const modes = api.RADIENT_TEXTURE_DISPLAY_MODE;
+        for (const [DisplayMode, pixel] of [
+            [modes.RADIENT_TEXTURE_DISPLAY_MODE_RGB, [64, 128, 192, 255]],
+            [modes.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA, [128, 128, 128, 255]],
+        ]) {
+            assert.equal(renderer.RenderTexture({...preview, DisplayMode}), OK);
+            assert.equal(renderer.ReadPixels(request), OK);
+            assert.deepEqual(readback.Map(), {status: PENDING, value: null});
+            browser.present(target);
+            const deadline = Date.now() + 15000;
+            let result;
+            do {
+                await new Promise(resolve => setTimeout(resolve, 1));
+                result = readback.Map();
+            } while (result.status === PENDING && Date.now() < deadline);
+            assert.equal(result.status, OK);
+            const bytes = result.value;
+            try {
+                const desc = readback.GetDesc();
+                assert.equal(desc.Width, 5);
+                assert.equal(desc.Height, 3);
+                assert.equal(desc.Format, api.RADIENT_TEXTURE_FORMAT.RADIENT_TEXTURE_FORMAT_RGBA8_UNORM_SRGB);
+                assert.equal(renderer.ReadPixels(request), BUSY);
+                const expected = new Uint8Array(Array(15).fill(pixel).flat());
+                assert.equal(bytes.byteLength, expected.length);
+                assert.deepEqual(bytes.toUint8Array(), expected);
+                const partial = new Uint8Array(25);
+                bytes.copyTo(partial, 18);
+                assert.deepEqual(partial, expected.slice(18, 43));
+                assert.equal(bytes.readByte(40), pixel[0]);
+            } finally {
+                bytes.dispose();
+            }
+            assert.throws(() => bytes.readByte(0), Error);
+        }
+    } finally {
+        readback.dispose();
     }
 }
 
@@ -208,7 +261,7 @@ export function registerTests({test, assert}) {
         // Argument conversion can fail after registration but before entering Wasm.
         assert.throws(() => browser.createCanvasRenderTarget(canvas, {enableCapture: 1}), TypeError);
         checkRejectedRegistration();
-        const preview = browser.createCanvasRenderTarget(canvas);
+        const preview = browser.createCanvasRenderTarget(canvas, {enableCapture: true});
         t.after(() => preview.dispose());
         assert.equal(preview.canvas, canvas);
         assert.deepEqual(preview.GetSize(), {Width: 48, Height: 32});

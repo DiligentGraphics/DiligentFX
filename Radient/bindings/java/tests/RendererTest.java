@@ -16,6 +16,17 @@ public final class RendererTest {
     }
 
     public static void main(String[] args) {
+        run("pixel readback requires a GPU-backed engine", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                var result = f.engine.CreatePixelReadback();
+                equal(RADIENT_STATUS_INVALID_OPERATION, result.returnValue);
+                equal(null, result.ppReadback);
+                var attribs = new RadientReadPixelsAttribs();
+                attribs.pRenderTarget = f.target;
+                throwsType(IllegalArgumentException.class, () -> f.renderer.ReadPixels(attribs));
+            }
+        });
+
         run("renderer and view descriptors retain interfaces and copy settings", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 equal(Fixtures.string("renderer.name"), f.renderer.GetDesc().Name);

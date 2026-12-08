@@ -495,6 +495,44 @@ For an overlay on the scene canvas, keep `browser.present(target)`. For a
 separate preview canvas, call `browser.present(target, previewTarget)` from the
 main loop after both draws. The preview component only records its draw.
 
+## Pixel readback
+
+Create a canvas target with `{enableCapture: true}` and a reusable readback with
+`browser.engine.CreatePixelReadback()`. After drawing, call `ReadPixels()`
+before the main loop presents the target. The copy reads the current back
+buffer. Omit `SrcRect` for the full view or specify `{X, Y, Width, Height}`
+in physical pixels from the top left.
+
+```js
+const {RADIENT_STATUS_OK: OK, RADIENT_STATUS_PENDING: PENDING} = browser.api.RADIENT_STATUS;
+const created = browser.engine.CreatePixelReadback();
+if (created.status !== OK) throw new Error("Could not create pixel readback");
+const readback = created.value;
+
+// In the main loop, after drawing the frame to capture.
+const status = renderer.ReadPixels({pRenderTarget: target, pReadback: readback});
+browser.present(target);
+if (status !== OK) throw new Error("Could not record pixel readback");
+
+// Call once per subsequent frame until this returns an image.
+function pollPixels() {
+    const {status, value: bytes} = readback.Map();
+    if (status === PENDING) return null;
+    if (status !== OK) throw new Error("Could not map pixels");
+    try {
+        return {desc: readback.GetDesc(), pixels: bytes.toUint8Array()};
+    } finally {
+        bytes.dispose();
+    }
+}
+```
+
+`Map()` never waits. Yield to the browser between attempts. The read-only
+scope exposes tightly packed rows from top to bottom in `GetDesc().Format`.
+Use `copyTo()` to reuse an existing array. Disposing the scope calls native
+`Unmap()` and allows the next `ReadPixels()` on this object. Each readback
+supports one outstanding copy. Call `readback.dispose()` at shutdown.
+
 ## Browser golden-image tests
 
 Build `RadientBrowserRenderTest` in a WebGPU-enabled Emscripten configuration.

@@ -113,6 +113,8 @@ class BindingAPI:
 
     def validate_scope(self, name, spec):
         """Scope adapters describe API semantics explicitly, never by method name."""
+        if isinstance(spec, dict) and "rows" in spec:
+            return self.validate_row_scope(name, spec)
         if not isinstance(spec, dict) or spec.keys() != {"release", "size", "success"}:
             raise ModelError(f"{name}: scoped bytes require only release, size, and success")
         if type(spec["success"]) is not int:
@@ -147,6 +149,28 @@ class BindingAPI:
         if not -(2 ** 31) <= spec["success"] < 2 ** 31:
             raise ModelError(f"{name}: scoped access requires a 32-bit signed status")
         return dict(spec, writable=not byte["const"])
+
+    def validate_row_scope(self, name, spec):
+        """A native adapter describes a read-only mapping with signed row stride."""
+        if (spec.keys() != {"rows", "release", "success"} or not isinstance(spec["rows"], str) or
+                not re.fullmatch(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*", spec["rows"]) or
+                type(spec["success"]) is not int or not -(2 ** 31) <= spec["success"] < 2 ** 31 or
+                not isinstance(spec["release"], str)):
+            raise ModelError(f"{name}: invalid scoped row adapter")
+        owner, _, acquire = name.rpartition("::")
+        methods = self.interface_methods(owner)
+        begin, end = methods.get(acquire), methods.get(spec["release"])
+        if (not begin or not end or len(begin["parameters"]) != 1 or end["parameters"] or
+                any(m.get("policy", {}).get("binding") != "manual" for m in (begin, end)) or
+                self.types.get(unalias(begin["result"]["type"]).get("name"), {}).get("policy", {}).get("role") != "status" or
+                self.scalar(begin["result"]["type"]) != "i32" or unalias(end["result"]["type"])["kind"] != "void"):
+            raise ModelError(f"{name}: expected a manual status acquisition and void release")
+        param = begin["parameters"][0]
+        output = unalias(param["type"])
+        if (output["kind"] != "reference" or unalias(output["target"]).get("name") not in self.native_only or
+                param.get("policy", {}).get("direction") != "out"):
+            raise ModelError(f"{name}: expected a native-only mapping output")
+        return dict(spec, writable=False)
 
     def interface_method_owners(self, name, method):
         """Enumerate every declaration of a method throughout the inheritance chain."""

@@ -125,6 +125,23 @@ a checkerboard. Set `DisplayMode` to a `RADIENT_TEXTURE_DISPLAY_MODE` constant
 to select RGB or a single channel. Java-created targets have no backing color
 view or swap chain, so passing one returns `RADIENT_STATUS_INVALID_ARGUMENT`.
 
+## Pixel readback
+
+`IRadientEngine.CreatePixelReadback()` requires a GPU-backed engine. The
+current Java bootstrap creates a CPU-only engine, so creation returns
+`RADIENT_STATUS_INVALID_OPERATION` there.
+
+With a GPU-backed engine, set `pReadback` and `pRenderTarget` in
+`RadientReadPixelsAttribs` and call `renderer.ReadPixels(attribs)` before
+presentation. An all-zero `SrcRect` selects the full view. Poll
+`readback.Map()` on the render thread after submission, allowing the backend
+to process events between attempts. While pending, `returnValue` is
+`RADIENT_STATUS_PENDING` and `Pixels` is null.
+
+On success, use `try (ReadByteScope bytes = mapped.Pixels)` to read tightly
+packed rows in top-to-bottom order and in `readback.GetDesc().Format`.
+Closing the scope calls native `Unmap()` and makes the readback reusable.
+
 ## Integration coverage
 
 The tests in `tests/` use real Radient objects and print each case to the console.

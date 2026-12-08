@@ -36,6 +36,13 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         return {engine, renderer, target, scene, view, snapshot, value};
     }
 
+    test("pixel readback requires a GPU-backed engine", t => {
+        const {engine, renderer, target} = fixture(t);
+        assert.deepEqual(engine.CreatePixelReadback(),
+            {status: constants.RADIENT_STATUS.RADIENT_STATUS_INVALID_OPERATION, value: null});
+        assert.equal(renderer.ReadPixels({pRenderTarget: target}), INVALID_ARGUMENT);
+    });
+
     test("renderer and view descriptors retain interfaces and copy settings", t => {
         const {renderer, target, scene, view, snapshot} = fixture(t);
         assert.equal(renderer.GetDesc().Name, data.string("renderer.name"));

@@ -1,5 +1,5 @@
 import loadRadient, {type PackageOptions, type Bindings,
-    type IRadientRenderTarget} from "@diligentgraphics/radient";
+    type IRadientRenderer, type IRadientRenderTarget, type IRadientPixelReadback, type ReadByteAccess} from "@diligentgraphics/radient";
 import createRadientBrowser, {type RadientBrowser,
     type RadientCanvasRenderTarget, type CanvasRenderTargetOptions} from "@diligentgraphics/radient/browser";
 
@@ -21,4 +21,23 @@ function checkCanvasTarget(browser: RadientBrowser, canvas: HTMLCanvasElement,
     browser.present(target, preview);
     const output: IRadientRenderTarget = target;
     output.dispose();
+}
+
+function checkReadback(browser: RadientBrowser, renderer: IRadientRenderer, target: RadientCanvasRenderTarget) {
+    const readback: IRadientPixelReadback | null = browser.engine.CreatePixelReadback().value;
+    if (!readback) return;
+    const request = () => renderer.ReadPixels({
+        pReadback: readback, pRenderTarget: target, SrcRect: {X: 1, Y: 2, Width: 3, Height: 4},
+    });
+    const poll = () => {
+        const bytes: ReadByteAccess | null = readback.Map().value;
+        if (!bytes) return;
+        try {
+            const pixels: Uint8Array = bytes.toUint8Array();
+            return {pixels, desc: readback.GetDesc()};
+        } finally {
+            bytes.dispose();
+        }
+    };
+    return {readback, request, poll};
 }

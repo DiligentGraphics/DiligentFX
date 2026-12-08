@@ -840,18 +840,28 @@ class Generator(BindingAPI):
         result, fields = self.emit_result_class(fn, owner, [], returns, [SCALARS["i32"], scope_info])
         writable = str(spec["writable"]).lower()
         data_type = "void*" if spec["writable"] else "const void*"
+        release = f'static_cast<{owner}*>(Owner)->{spec["release"]}();'
+        if "rows" in spec:
+            release += f' return {spec["success"]};'
+            acquire = ["std::uint32_t RowBytes = 0, Rows = 0;", "std::ptrdiff_t Stride = 0;",
+                       f'const jint Status = {spec["rows"]}(Owner, Data, RowBytes, Rows, Stride);']
+            setup = "Scope->SetRows(Env, Data, RowBytes, Rows, Stride);"
+        else:
+            release = "return " + release
+            acquire = [f"const jint Status = Owner->{name}(&Data);"]
+            setup = f'Scope->SetData(Env, Data, Owner->{spec["size"]}());'
         lines = [f"Owned<{owner}> SelfNative;",
                  f'ReadInterface(Env, Self, SelfNative, "{self.state_signature}", false, {self.interface_casts[owner]});',
                  "std::unique_ptr<ByteScope> Scope{new ByteScope{SelfNative.Ptr,",
-                 f'    [](void* Owner) -> std::int32_t {{ return static_cast<{owner}*>(Owner)->{spec["release"]}(); }},',
+                 f'    [](void* Owner) -> std::int32_t {{ {release} }},',
                  f"    [](void* Owner) {{ static_cast<{owner}*>(Owner)->Release(); }}, {writable}" + "}};",
                  f"{owner}* Owner = SelfNative.Ptr;", "SelfNative.Ptr = nullptr;",
-                 f"{data_type} Data = nullptr;", f"const jint Status = Owner->{name}(&Data);",
+                 f"{data_type} Data = nullptr;", *acquire,
                  f'Scope->Acquired = Status == {spec["success"]};',
                  f'jobject Result = NewObject(Env, "{self.path}${result[0]}");',
                  f'Env->SetIntField(Result, Field(Env, Result, "{fields[0]}", "I"), Status);', "Check(Env);",
                  "if (Scope->Acquired)", "{",
-                 f'    Scope->SetData(Env, Data, Owner->{spec["size"]}());',
+                 f"    {setup}",
                  f'    const LocalRef<jobject> Access{{Env, NewObject(Env, "{self.path}${scope_class}")}};',
                  '    const jfieldID PointerField = Field(Env, Access.Get(), "pointer", "J");',
                  f'    Env->SetObjectField(Result, Field(Env, Result, "{fields[1]}", "{scope_info[2]}"), Access.Get());',
@@ -868,7 +878,7 @@ class Generator(BindingAPI):
         scope = "ByteScope& Scope = *reinterpret_cast<ByteScope*>(static_cast<std::uintptr_t>(Pointer));"
         size = self.native_method(SCALARS["i64"], pointer, [scope, "return static_cast<jlong>(Scope.Size);"])
         read = self.native_method(SCALARS["i32"], pointer + [("long", "jlong", "Offset")],
-                                 [scope, "Scope.CheckRange(Env, Offset, 1);", "return Scope.Data[static_cast<size_t>(Offset)];"])
+                                 [scope, "Scope.CheckRange(Env, Offset, 1);", "return *Scope.At(static_cast<size_t>(Offset));"])
         write = self.native_method(SCALARS["void"], pointer + [("long", "jlong", "Offset"), ("int", "jint", "Value")],
                                   [scope, 'Require(Env, Scope.Writable, "Byte scope is read-only");',
                                    'Require(Env, Value >= 0 && Value <= 255, "Expected an unsigned byte value");',
@@ -879,9 +889,13 @@ class Generator(BindingAPI):
                                   'Require(Env, !Write || Scope.Writable, "Byte scope is read-only");',
                                   "const jsize Count = Env->GetArrayLength(Bytes);", "Check(Env);",
                                   "Scope.CheckRange(Env, Offset, static_cast<size_t>(Count));", "if (Count != 0)", "{",
-                                  "    const unsigned char* Data = Scope.Data + static_cast<size_t>(Offset);",
-                                  "    if (Write)", "        Env->GetByteArrayRegion(Bytes, 0, Count, reinterpret_cast<jbyte*>(const_cast<unsigned char*>(Data)));",
-                                  "    else", "        Env->SetByteArrayRegion(Bytes, 0, Count, reinterpret_cast<const jbyte*>(Data));", "    Check(Env);", "}"])
+                                  "    size_t Pos = static_cast<size_t>(Offset);",
+                                  "    for (jsize Done = 0; Done < Count;)", "    {",
+                                  "        const jsize Chunk = static_cast<jsize>(Scope.ContiguousBytes(Pos, Count - Done));",
+                                  "        const unsigned char* Data = Scope.At(Pos);",
+                                  "        if (Write)", "            Env->GetByteArrayRegion(Bytes, Done, Chunk, reinterpret_cast<jbyte*>(const_cast<unsigned char*>(Data)));",
+                                  "        else", "            Env->SetByteArrayRegion(Bytes, Done, Chunk, reinterpret_cast<const jbyte*>(Data));",
+                                  "        Check(Env);", "        Pos += Chunk;", "        Done += Chunk;", "    }", "}"])
         release = self.native_method(SCALARS["i32"], pointer,
                                      ["const std::unique_ptr<ByteScope> Scope{reinterpret_cast<ByteScope*>(static_cast<std::uintptr_t>(Pointer))};",
                                       "return Scope->Release();"])

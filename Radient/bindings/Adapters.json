@@ -18,6 +18,11 @@
     }
   },
   "scoped_bytes": {
+    "Diligent::IRadientPixelReadback::Map": {
+      "release": "Unmap",
+      "rows": "Diligent::RadientBindings::MapPixelRows",
+      "success": 0
+    },
     "Diligent::IRadientDataBlob::BeginRead": {
       "release": "EndRead",
       "size": "GetSize",
@@ -44,6 +49,8 @@
     "Diligent::ISwapChain",
     "Diligent::ITextureView",
     "Diligent::RadientFrameAttribs::pDeviceContext",
+    "Diligent::RadientReadPixelsAttribs::pDeviceContext",
+    "Diligent::RadientMappedPixels",
     "Diligent::RadientRenderTextureAttribs::pDeviceContext",
     "Diligent::RadientRenderTargetDesc::pSwapChain",
     "Diligent::RadientRenderTargetDesc::pColorRTV",

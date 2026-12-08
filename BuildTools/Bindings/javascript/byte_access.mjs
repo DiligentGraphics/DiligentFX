@@ -42,7 +42,7 @@ export function byteLength(value) {
     return value;
 }
 
-export function createByteAccess(view, getHeap, address, length, writable, release) {
+export function createByteAccess(view, getHeap, address, length, writable, release, rowBytes = length, stride = rowBytes) {
     let releaseStatus;
 
     function heap(offset, count) {
@@ -58,21 +58,35 @@ export function createByteAccess(view, getHeap, address, length, writable, relea
         return view;
     }
 
+    // Logical offsets skip padding and follow the source's signed row stride.
+    function position(offset) {
+        return address + offset + Math.floor(offset / rowBytes) * (stride - rowBytes);
+    }
+
+    function copy(target, offset) {
+        const source = heap(offset, target.byteLength);
+        const buffer = getBuffer.call(source);
+        for (let written = 0; written < target.byteLength;) {
+            const remaining = target.byteLength - written;
+            const count = stride === rowBytes ? remaining : Math.min(remaining, rowBytes - offset % rowBytes);
+            setBytes.call(target, new ByteArray(buffer, position(offset), count), written);
+            written += count;
+            offset += count;
+        }
+    }
+
     const access = {
         get disposed() { return view === null; },
         get byteLength() { heap(0, 0); return length; },
-        readByte(index) { return heap(index, 1)[address + index]; },
+        readByte(index) { return heap(index, 1)[position(index)]; },
         copyTo(destination, sourceOffset = 0) {
-            const target = byteArray(destination);
-            const source = heap(sourceOffset, target.byteLength);
-            // Never pass a native view to a caller-provided set() implementation.
-            setBytes.call(target, new ByteArray(getBuffer.call(source), address + sourceOffset, target.byteLength));
+            copy(byteArray(destination), sourceOffset);
         },
         toUint8Array() {
-            const source = heap(0, length);
-            const copy = new ByteArray(length);
-            setBytes.call(copy, new ByteArray(getBuffer.call(source), address, length));
-            return copy;
+            heap(0, 0);
+            const bytes = new ByteArray(length);
+            copy(bytes, 0);
+            return bytes;
         },
         dispose() {
             if (view !== null) {

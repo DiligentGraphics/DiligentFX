@@ -92,6 +92,14 @@
       "exclude_methods": ["GetColorRTV", "GetDepthDSV", "GetSwapChain"],
       "methods": {"GetDesc": {"result": {"lifetime": "object"}}}
     },
+    "Diligent::RadientMappedPixels": {"binding": "external", "reason": "The scoped mapping adapter handles borrowed memory and signed row strides."},
+    "Diligent::IRadientPixelReadback": {
+      "methods": {
+        "GetDesc": {"result": {"lifetime": "object"}},
+        "Map": {"binding": "manual", "reason": "Return a retained read-only byte scope over the mapped rows."},
+        "Unmap": {"binding": "manual", "reason": "Closing the mapping releases the native pixels."}
+      }
+    },
     "Diligent::IRadientRenderer": {
       "methods": {"GetDesc": {"result": {"lifetime": "object"}}}
     },
@@ -114,6 +122,12 @@
     },
     "Diligent::RadientRenderAttribs": {
       "fields": {"pView": {"nullable": false}}
+    },
+    "Diligent::RadientReadPixelsAttribs": {
+      "fields": {
+        "pRenderTarget": {"nullable": false},
+        "pReadback": {"nullable": false}
+      }
     },
     "Diligent::RadientRenderTextureAttribs": {
       "fields": {

@@ -26,7 +26,11 @@
 
 #include "NativeAdapters.hpp"
 #include "RefCntAutoPtr.hpp"
+#include "GraphicsAccessories.hpp"
 #include "../include/Assets/RadientMaterialDefinitionImpl.hpp"
+#include "../include/Assets/RadientTextureFormat.hpp"
+
+#include <limits>
 
 namespace Diligent
 {
@@ -63,6 +67,34 @@ Uint64 GetMaterialDefaultByteCount(const RadientMaterialParameterDesc& Desc)
     Uint32 Size = 0;
     RadientMaterialDetail::GetMaterialParameterDataSize(Desc, Size);
     return Size;
+}
+
+RADIENT_STATUS MapPixelRows(IRadientPixelReadback* pReadback, const void*& Data,
+                            std::uint32_t& RowBytes, std::uint32_t& Rows, std::ptrdiff_t& Stride)
+{
+    RadientMappedPixels Pixels;
+    const RADIENT_STATUS Status = pReadback->Map(Pixels);
+    if (Status != RADIENT_STATUS_OK)
+        return Status;
+
+    // Expose only the pixels, skipping any padding between mapped rows.
+    const auto&  Desc      = pReadback->GetDesc();
+    const auto&  Format    = GetTextureFormatAttribs(RadientToTextureFormat(Desc.Format));
+    const Uint64 ByteWidth = Uint64{Desc.Width} * Format.GetElementSize();
+    const Uint64 Pitch     = Pixels.RowStride < 0 ? 0 - static_cast<Uint64>(Pixels.RowStride) : static_cast<Uint64>(Pixels.RowStride);
+    const Uint64 MaxOffset = (std::numeric_limits<std::ptrdiff_t>::max)();
+    if (!Pixels.pData || ByteWidth == 0 || Desc.Height == 0 || ByteWidth > (std::numeric_limits<std::uint32_t>::max)() ||
+        Pitch < ByteWidth || Pitch > MaxOffset || (Desc.Height > 1 && Pitch > MaxOffset / (Desc.Height - 1)))
+    {
+        pReadback->Unmap();
+        return RADIENT_STATUS_FAILED;
+    }
+
+    Data     = Pixels.pData;
+    RowBytes = static_cast<std::uint32_t>(ByteWidth);
+    Rows     = Desc.Height;
+    Stride   = static_cast<std::ptrdiff_t>(Pixels.RowStride);
+    return RADIENT_STATUS_OK;
 }
 } // namespace RadientBindings
 } // namespace Diligent
