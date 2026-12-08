@@ -181,7 +181,7 @@ public final class RendererTest {
             try (AssetFixture f = new AssetFixture()) {
                 var created = f.engine.CreateRenderer(new RadientRendererDesc());
                 var renderer = f.value(created.ppRenderer, created.returnValue);
-                var createdTarget = renderer.CreateRenderTarget(new RadientRenderTargetDesc());
+                var createdTarget = f.engine.CreateRenderTarget(new RadientRenderTargetDesc());
                 var target = f.value(createdTarget.ppTarget, createdTarget.returnValue);
                 RadientTextureLoadInfo info = new RadientTextureLoadInfo();
                 info.pDataBlob = f.blob(Fixtures.assetBytes("colors.tga"));

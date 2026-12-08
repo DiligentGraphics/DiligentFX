@@ -26,7 +26,8 @@
 
 #pragma once
 
-#include "RadientRenderer.h"
+#include "RadientRenderTarget.h"
+#include "RadientTypes.h"
 #include "PBR_Renderer.hpp"
 #include "RefCntAutoPtr.hpp"
 

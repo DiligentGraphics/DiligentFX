@@ -32,78 +32,10 @@
 #include "Cast.hpp"
 #include "Errors.hpp"
 
-#include <algorithm>
 #include <exception>
 
 namespace Diligent
 {
-
-RadientRenderTargetImpl::RadientRenderTargetImpl(IReferenceCounters* pRefCounters, const RadientRenderTargetDesc& Desc) :
-    TBase{pRefCounters},
-    m_Name{Desc.Name != nullptr ? Desc.Name : ""},
-    m_Desc{Desc},
-    m_pSwapChain{Desc.pSwapChain},
-    m_pColorRTV{Desc.pColorRTV},
-    m_pDepthDSV{Desc.pDepthDSV}
-{
-    m_Desc.Name = m_Name.c_str();
-}
-
-RadientRenderTargetImpl::~RadientRenderTargetImpl()
-{
-}
-
-RefCntAutoPtr<IRadientRenderTarget> RadientRenderTargetImpl::Create(const RadientRenderTargetDesc& Desc)
-{
-    return RefCntAutoPtr<RadientRenderTargetImpl>{MakeNewRCObj<RadientRenderTargetImpl>()(Desc)};
-}
-
-const RadientRenderTargetDesc& RadientRenderTargetImpl::GetDesc() const
-{
-    return m_Desc;
-}
-
-void RadientRenderTargetImpl::GetSize(RadientExtent2D& Size) const
-{
-    if (m_pColorRTV != nullptr)
-    {
-        const TextureDesc& Desc     = m_pColorRTV->GetTexture()->GetDesc();
-        const Uint32       MipLevel = m_pColorRTV->GetDesc().MostDetailedMip;
-        Size                        = {std::max(Desc.Width >> MipLevel, 1u), std::max(Desc.Height >> MipLevel, 1u)};
-    }
-    else if (m_pSwapChain != nullptr)
-    {
-        const SwapChainDesc& Desc = m_pSwapChain->GetDesc();
-        Size                      = {Desc.Width, Desc.Height};
-    }
-    else
-    {
-        Size = {};
-    }
-}
-
-ITextureView* RadientRenderTargetImpl::GetColorRTV()
-{
-    if (m_pColorRTV != nullptr)
-        return m_pColorRTV;
-
-    // The back buffer may change after presentation or resizing.
-    return m_pSwapChain != nullptr ? m_pSwapChain->GetCurrentBackBufferRTV() : nullptr;
-}
-
-ITextureView* RadientRenderTargetImpl::GetDepthDSV()
-{
-    if (m_pDepthDSV != nullptr)
-        return m_pDepthDSV;
-
-    return m_pSwapChain != nullptr ? m_pSwapChain->GetDepthBufferDSV() : nullptr;
-}
-
-ISwapChain* RadientRenderTargetImpl::GetSwapChain()
-{
-    return m_pSwapChain;
-}
-
 
 RadientRendererImpl::RadientRendererImpl(IReferenceCounters* pRefCounters,
                                          const CreateInfo&   CI) :
@@ -128,31 +60,6 @@ RefCntAutoPtr<IRadientRenderer> RadientRendererImpl::Create(const CreateInfo& CI
 const RadientRendererDesc& RadientRendererImpl::GetDesc() const
 {
     return m_Desc;
-}
-
-RADIENT_STATUS RadientRendererImpl::CreateRenderTarget(const RadientRenderTargetDesc& Desc, IRadientRenderTarget** ppTarget)
-{
-    if (ppTarget == nullptr)
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-
-    DEV_CHECK_ERR(*ppTarget == nullptr, "Output render target pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
-    *ppTarget = nullptr;
-
-    if (Desc.pColorRTV != nullptr && Desc.pColorRTV->GetDesc().ViewType != TEXTURE_VIEW_RENDER_TARGET)
-    {
-        LOG_ERROR_MESSAGE("Cannot create a Radient render target: pColorRTV must be a render-target view");
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-    }
-
-    if (Desc.pDepthDSV != nullptr && Desc.pDepthDSV->GetDesc().ViewType != TEXTURE_VIEW_DEPTH_STENCIL)
-    {
-        LOG_ERROR_MESSAGE("Cannot create a Radient render target: pDepthDSV must be a writable depth-stencil view");
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-    }
-
-    RefCntAutoPtr<IRadientRenderTarget> pTarget = RadientRenderTargetImpl::Create(Desc);
-    *ppTarget                                   = pTarget.Detach();
-    return RADIENT_STATUS_OK;
 }
 
 RADIENT_STATUS RadientRendererImpl::CreateView(const RadientViewDesc& Desc, IRadientView** ppView)

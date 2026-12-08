@@ -26,7 +26,7 @@
 
 #include "RadientEngine.h"
 #include "Render/RadientFrameRenderTargets.hpp"
-#include "Render/RadientRendererImpl.hpp"
+#include "Render/RadientRenderTargetImpl.hpp"
 
 #include "GPUTestingEnvironment.hpp"
 
@@ -69,7 +69,7 @@ TestRenderTarget CreateTestRenderTarget(IRenderDevice* pDevice, Uint32 Width, Ui
     return Result;
 }
 
-TEST(RadientRendererGPUTest, RejectsShaderResourceRenderTargetViews)
+TEST(RadientEngineGPUTest, RejectsShaderResourceRenderTargetViews)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
     GPUTestingEnvironment* const       pEnvironment = GPUTestingEnvironment::GetInstance();
@@ -82,8 +82,6 @@ TEST(RadientRendererGPUTest, RejectsShaderResourceRenderTargetViews)
     EngineCI.WorkerThreadCount = 1;
     RefCntAutoPtr<IRadientEngine> pEngine;
     ASSERT_EQ(CreateRadientEngine(EngineCI, &pEngine), RADIENT_STATUS_OK);
-    RefCntAutoPtr<IRadientRenderer> pRenderer;
-    ASSERT_EQ(pEngine->CreateRenderer({}, &pRenderer), RADIENT_STATUS_OK);
 
     TextureDesc Desc;
     Desc.Name      = "Radient invalid render target view test";
@@ -107,7 +105,7 @@ TEST(RadientRendererGPUTest, RejectsShaderResourceRenderTargetViews)
         {
             TestingEnvironment::ErrorScope      ExpectedError{"pColorRTV"};
             RefCntAutoPtr<IRadientRenderTarget> pTarget;
-            EXPECT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_INVALID_ARGUMENT);
+            EXPECT_EQ(pEngine->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_INVALID_ARGUMENT);
             EXPECT_EQ(pTarget, nullptr);
         }
 
@@ -116,13 +114,13 @@ TEST(RadientRendererGPUTest, RejectsShaderResourceRenderTargetViews)
         {
             TestingEnvironment::ErrorScope      ExpectedError{"pDepthDSV"};
             RefCntAutoPtr<IRadientRenderTarget> pTarget;
-            EXPECT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_INVALID_ARGUMENT);
+            EXPECT_EQ(pEngine->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_INVALID_ARGUMENT);
             EXPECT_EQ(pTarget, nullptr);
         }
     }
 }
 
-TEST(RadientRendererGPUTest, RequiresWritableRenderTargetViews)
+TEST(RadientEngineGPUTest, RequiresWritableRenderTargetViews)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const               pDevice = GPUTestingEnvironment::GetInstance()->GetDevice();
@@ -132,8 +130,6 @@ TEST(RadientRendererGPUTest, RequiresWritableRenderTargetViews)
     EngineCI.WorkerThreadCount = 1;
     RefCntAutoPtr<IRadientEngine> pEngine;
     ASSERT_EQ(CreateRadientEngine(EngineCI, &pEngine), RADIENT_STATUS_OK);
-    RefCntAutoPtr<IRadientRenderer> pRenderer;
-    ASSERT_EQ(pEngine->CreateRenderer({}, &pRenderer), RADIENT_STATUS_OK);
 
     TextureDesc ColorDesc;
     ColorDesc.Name      = "Radient valid color target view test";
@@ -174,7 +170,7 @@ TEST(RadientRendererGPUTest, RequiresWritableRenderTargetViews)
             TargetDesc.pColorRTV = pColorView;
             TargetDesc.pDepthDSV = pDepthView;
             RefCntAutoPtr<IRadientRenderTarget> pTarget;
-            ASSERT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
+            ASSERT_EQ(pEngine->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
             ASSERT_NE(pTarget, nullptr);
             EXPECT_EQ(pTarget->GetColorRTV(), pColorView);
             EXPECT_EQ(pTarget->GetDepthDSV(), pDepthView);
@@ -188,7 +184,7 @@ TEST(RadientRendererGPUTest, RequiresWritableRenderTargetViews)
     TargetDesc.pDepthDSV = pReadOnlyDSV;
     RefCntAutoPtr<IRadientRenderTarget> pTarget;
     TestingEnvironment::ErrorScope      ExpectedError{"pDepthDSV"};
-    EXPECT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pEngine->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(pTarget, nullptr);
 }
 

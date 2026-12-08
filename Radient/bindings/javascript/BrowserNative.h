@@ -39,7 +39,6 @@ RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientBrowserEngine)(const Radien
 
 /// Creates a render target for the canvas temporarily registered by RadientBrowser.mjs.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientCanvasRenderTarget)(IRadientEngine*        pEngine,
-                                                                         IRadientRenderer*      pRenderer,
                                                                          IRadientRenderTarget** ppTarget,
                                                                          Bool EnableCapture     DEFAULT_VALUE(False));
 

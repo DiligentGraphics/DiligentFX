@@ -332,7 +332,7 @@ void RadientQuadTestScene::Initialize(const QuadSetups& Setups, Bool EnableAsync
 
     RadientRenderTargetDesc TargetDesc;
     TargetDesc.pColorRTV = pOutput->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
-    ASSERT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
+    ASSERT_EQ(pEngine->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
     RadientViewDesc ViewDesc;
     ViewDesc.pScene                       = pScene;
     ViewDesc.Camera                       = CameraEntity;

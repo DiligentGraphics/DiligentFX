@@ -46,4 +46,5 @@
 #include "RadientBackend.h"
 #include "RadientView.h"
 #include "RadientRenderer.h"
+#include "RadientRenderTarget.h"
 #include "RadientEngine.h"

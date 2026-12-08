@@ -26,7 +26,8 @@
 
 #pragma once
 
-#include "RadientRenderer.h"
+#include "RadientRenderTarget.h"
+#include "RadientView.h"
 #include "ObjectBase.hpp"
 #include "RefCntAutoPtr.hpp"
 #include "UniqueIdentifier.hpp"
@@ -40,6 +41,7 @@
 namespace Diligent
 {
 
+struct IDeviceContext;
 struct RadientTextureSamplingInfo;
 
 class PBR_Renderer;

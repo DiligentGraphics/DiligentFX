@@ -31,6 +31,7 @@
 #include "Core/RadientBackendImpl.hpp"
 #include "Core/RadientValidation.hpp"
 #include "Render/RadientRendererImpl.hpp"
+#include "Render/RadientRenderTargetImpl.hpp"
 #include "Scene/RadientSceneImpl.hpp"
 #include "Import/RadientSceneImporterImpl.hpp"
 #include "Scene/RadientSceneWriterImpl.hpp"
@@ -274,6 +275,31 @@ RADIENT_STATUS RadientEngineImpl::CreateRenderer(const RadientRendererDesc& Desc
         return RADIENT_STATUS_FAILED;
     }
 
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientEngineImpl::CreateRenderTarget(const RadientRenderTargetDesc& Desc, IRadientRenderTarget** ppTarget)
+{
+    if (ppTarget == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    DEV_CHECK_ERR(*ppTarget == nullptr, "Output render target pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
+    *ppTarget = nullptr;
+
+    if (Desc.pColorRTV != nullptr && Desc.pColorRTV->GetDesc().ViewType != TEXTURE_VIEW_RENDER_TARGET)
+    {
+        LOG_ERROR_MESSAGE("Cannot create a Radient render target: pColorRTV must be a render-target view");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (Desc.pDepthDSV != nullptr && Desc.pDepthDSV->GetDesc().ViewType != TEXTURE_VIEW_DEPTH_STENCIL)
+    {
+        LOG_ERROR_MESSAGE("Cannot create a Radient render target: pDepthDSV must be a writable depth-stencil view");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+
+    RefCntAutoPtr<IRadientRenderTarget> pTarget = RadientRenderTargetImpl::Create(Desc);
+    *ppTarget                                   = pTarget.Detach();
     return RADIENT_STATUS_OK;
 }
 

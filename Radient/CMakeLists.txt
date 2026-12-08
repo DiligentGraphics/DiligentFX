@@ -59,6 +59,7 @@ set(SOURCE
     src/Render/RadientPostFXParameters.cpp
     src/Render/RadientRenderPipeline.cpp
     src/Render/RadientRendererImpl.cpp
+    src/Render/RadientRenderTargetImpl.cpp
     src/Render/RadientTextureRenderer.cpp
     src/Render/Tessera/Passes/RadientTesseraGeometryPass.cpp
     src/Render/Tessera/Passes/RadientTesseraOITAttenuationPass.cpp
@@ -140,6 +141,7 @@ set(INCLUDE
     include/Render/RadientRenderPipeline.hpp
     include/Render/RadientRenderTechnique.hpp
     include/Render/RadientRendererImpl.hpp
+    include/Render/RadientRenderTargetImpl.hpp
     include/Render/RadientTextureRenderer.hpp
     include/Render/RadientVertexAttributes.hpp
     include/Scene/Components/RadientMaterialBindingsStorage.hpp
@@ -182,6 +184,7 @@ set(INTERFACE
     interface/RadientMeshPrimitives.h
     interface/RadientMorphTargets.h
     interface/RadientRenderer.h
+    interface/RadientRenderTarget.h
     interface/RadientScene.h
     interface/RadientSceneAssetImporter.hpp
     interface/RadientSceneImporter.h

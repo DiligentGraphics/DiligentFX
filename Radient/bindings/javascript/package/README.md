@@ -17,10 +17,10 @@ import createRadientBrowser from "@diligentgraphics/radient/browser";
 const browser = await createRadientBrowser({
     assetBaseURL: new URL("/radient/", location.href),
 });
+const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
+const target = browser.createCanvasRenderTarget(canvas);
 const {status, value: renderer} = browser.engine.CreateRenderer({});
 if (status < 0 || !renderer) throw new Error(`CreateRenderer failed: ${status}`);
-const canvas = document.querySelector<HTMLCanvasElement>("canvas")!;
-const target = browser.createCanvasRenderTarget(renderer, canvas);
 ```
 
 The WebGPU engine can initialize before a canvas exists. Canvas targets require

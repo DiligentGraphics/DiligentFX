@@ -64,7 +64,7 @@ export default async function createRadientBrowser({
     }
     return {
         api, engine, device,
-        createCanvasRenderTarget(renderer, canvas, {enableCapture = false} = {}) {
+        createCanvasRenderTarget(canvas, {enableCapture = false} = {}) {
             alive();
             if (typeof HTMLCanvasElement === "undefined" || !(canvas instanceof HTMLCanvasElement)) {
                 throw new TypeError("canvas must be an HTMLCanvasElement");
@@ -82,7 +82,7 @@ export default async function createRadientBrowser({
             wasm.specialHTMLTargets[selector] = canvas;
             let result;
             try {
-                result = api.CreateRadientCanvasRenderTarget(engine, renderer, enableCapture);
+                result = api.CreateRadientCanvasRenderTarget(engine, enableCapture);
             } finally {
                 delete wasm.specialHTMLTargets[selector];
             }

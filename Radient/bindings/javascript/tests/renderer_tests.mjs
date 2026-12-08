@@ -18,12 +18,12 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
             return result.value;
         }
         const engine = value(api.CreateRadientEngine({WorkerThreadCount: 1}));
+        const target = value(engine.CreateRenderTarget({Name: data.string("renderer.targetName")}));
         const renderer = value(engine.CreateRenderer({
             Name: data.string("renderer.name"),
             MultiDrawBatchSize: data.number("renderer.batchSize"),
             OITLayerCount: data.number("renderer.oitLayerCount"),
         }));
-        const target = value(renderer.CreateRenderTarget({Name: data.string("renderer.targetName")}));
         const scene = value(engine.CreateScene({Desc: {Name: data.string("renderer.sceneName")}}));
         const view = value(renderer.CreateView({Name: data.string("renderer.viewName"), pScene: scene, pRenderTarget: target}));
         function snapshot() {
@@ -161,7 +161,7 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
     test("texture previews marshal assets, targets and display settings outside a frame", async t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const renderer = f.keep(f.value(f.engine.CreateRenderer({})));
-        const pRenderTarget = f.keep(f.value(renderer.CreateRenderTarget({})));
+        const pRenderTarget = f.keep(f.value(f.engine.CreateRenderTarget({})));
         const pTexture = await f.ready(f.asset(f.manager.LoadTexture({pDataBlob: f.blob(assets["colors.tga"])})));
         // Omitted fields retain their native defaults. Explicit null handles are rejected by JS.
         assert.equal(renderer.RenderTexture({pTexture}), INVALID_ARGUMENT);

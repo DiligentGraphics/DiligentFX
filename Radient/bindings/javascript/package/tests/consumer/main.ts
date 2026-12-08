@@ -55,7 +55,7 @@ await test("installed browser export imports local/network GLTF and submits WebG
     try {
         const {api, engine} = browser;
         const renderer = keep(value(engine.CreateRenderer({})));
-        const target = keep(browser.createCanvasRenderTarget(renderer, canvas));
+        const target = keep(browser.createCanvasRenderTarget(canvas));
         const scene = keep(value(engine.CreateScene({})));
         const writer = keep(value(engine.CreateSceneWriter(scene)));
         const importer = keep(value(engine.CreateSceneImporter(writer)));

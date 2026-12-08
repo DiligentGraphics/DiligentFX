@@ -128,7 +128,7 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("DstRect?: RadientRect;", types)
         self.assertIn("readonly RADIENT_TEXTURE_DISPLAY_MODE_ALPHA: 5;", types)
         self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientEngineCreateInfo): Result<IRadientEngine | null>", types)
-        self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, pRenderer: IRadientRenderer, "
+        self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, "
                       "EnableCapture?: boolean): Result<IRadientRenderTarget | null>", types)
         self.assertIn("ResizeRadientCanvas(pTarget: IRadientRenderTarget, Width: number, Height: number): number", types)
         self.assertIn("PresentRadientFrame(pEngine: IRadientEngine, ppTargets: ReadonlyArray<IRadientRenderTarget>, "

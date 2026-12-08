@@ -1,5 +1,5 @@
 import type {Bindings, ModuleOptions, RadientEngineCreateInfo, IRadientEngine,
-    IRadientRenderer, IRadientRenderTarget} from "./Radient.mjs";
+    IRadientRenderTarget} from "./Radient.mjs";
 
 export interface BrowserOptions {
     moduleOptions?: ModuleOptions;
@@ -29,7 +29,7 @@ export interface RadientBrowser {
      * Use the canvas's current pixel dimensions. Requires an unconfigured WebGPU
      * context with getConfiguration(). The target and its views retain exclusive use.
      */
-    createCanvasRenderTarget(renderer: IRadientRenderer, canvas: HTMLCanvasElement,
+    createCanvasRenderTarget(canvas: HTMLCanvasElement,
                              options?: CanvasRenderTargetOptions): RadientCanvasRenderTarget;
     /**
      * Advance queued GPU uploads between frames. Pass true to submit all recorded

@@ -283,7 +283,7 @@ private:
     SwapChainDesc m_Desc;
 };
 
-RefCntAutoPtr<IRadientRenderTarget> CreateTestRenderTarget(IRadientRenderer& Renderer)
+RefCntAutoPtr<IRadientRenderTarget> CreateTestRenderTarget(IRadientEngine& Engine)
 {
     RefCntAutoPtr<ISwapChain> pSwapChain{MakeNewRCObj<HeadlessSwapChain>()()};
     RadientRenderTargetDesc   TargetDesc{};
@@ -291,7 +291,7 @@ RefCntAutoPtr<IRadientRenderTarget> CreateTestRenderTarget(IRadientRenderer& Ren
     TargetDesc.pSwapChain = pSwapChain;
 
     RefCntAutoPtr<IRadientRenderTarget> pTarget;
-    EXPECT_EQ(Renderer.CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
+    EXPECT_EQ(Engine.CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
     EXPECT_NE(pTarget, nullptr);
     if (pTarget != nullptr)
     {
@@ -1542,16 +1542,13 @@ TEST(RadientEngineTest, ValidatesActiveMorphTargetLimit)
     }
 }
 
-TEST(RadientRendererTest, CreateRenderTarget)
+TEST(RadientEngineTest, CreateRenderTarget)
 {
     // The immutable target retains its name and follows the swap chain size.
     RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
     ASSERT_NE(pEngine, nullptr);
 
-    RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
-    ASSERT_NE(pRenderer, nullptr);
-
-    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pRenderer);
+    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pEngine);
     ASSERT_NE(pTarget, nullptr);
     pTarget->GetSwapChain()->Resize(320, 200);
     RadientExtent2D Size;
@@ -1559,7 +1556,7 @@ TEST(RadientRendererTest, CreateRenderTarget)
     EXPECT_EQ(Size, (RadientExtent2D{320, 200}));
 
     RefCntAutoPtr<IRadientRenderTarget> pEmptyTarget;
-    ASSERT_EQ(pRenderer->CreateRenderTarget({}, &pEmptyTarget), RADIENT_STATUS_OK);
+    ASSERT_EQ(pEngine->CreateRenderTarget({}, &pEmptyTarget), RADIENT_STATUS_OK);
     pEmptyTarget->GetSize(Size);
     EXPECT_EQ(Size, RadientExtent2D{});
 }
@@ -1577,7 +1574,7 @@ TEST(RadientRendererTest, CreateView)
     RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
     ASSERT_NE(pRenderer, nullptr);
 
-    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pRenderer);
+    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pEngine);
     ASSERT_NE(pTarget, nullptr);
 
     RefCntAutoPtr<IRadientView> pView = CreateTestView(*pRenderer, pScene, pTarget);
@@ -2903,7 +2900,7 @@ TEST(RadientRendererTest, RenderHeadlessScene)
     RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
     ASSERT_NE(pRenderer, nullptr);
 
-    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pRenderer);
+    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pEngine);
     ASSERT_NE(pTarget, nullptr);
 
     RefCntAutoPtr<IRadientView> pView = CreateTestView(*pRenderer, pScene, pTarget);
@@ -2941,12 +2938,11 @@ TEST(RadientRendererTest, RejectsViewsCreatedByAnotherRenderer)
     RefCntAutoPtr<IRadientRenderer> pSecondRenderer = CreateTestRenderer(*pEngine);
     ASSERT_NE(pFirstRenderer, nullptr);
     ASSERT_NE(pSecondRenderer, nullptr);
-    RefCntAutoPtr<IRadientRenderTarget> pFirstTarget  = CreateTestRenderTarget(*pFirstRenderer);
-    RefCntAutoPtr<IRadientRenderTarget> pSecondTarget = CreateTestRenderTarget(*pSecondRenderer);
-    ASSERT_NE(pFirstTarget, nullptr);
-    ASSERT_NE(pSecondTarget, nullptr);
-    RefCntAutoPtr<IRadientView> pFirstView  = CreateTestView(*pFirstRenderer, pFirstScene, pFirstTarget);
-    RefCntAutoPtr<IRadientView> pSecondView = CreateTestView(*pSecondRenderer, pOtherRendererScene, pSecondTarget);
+    // Renderers can share a target, but each view belongs to its creating renderer.
+    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pEngine);
+    ASSERT_NE(pTarget, nullptr);
+    RefCntAutoPtr<IRadientView> pFirstView  = CreateTestView(*pFirstRenderer, pFirstScene, pTarget);
+    RefCntAutoPtr<IRadientView> pSecondView = CreateTestView(*pSecondRenderer, pOtherRendererScene, pTarget);
     ASSERT_NE(pFirstView, nullptr);
     ASSERT_NE(pSecondView, nullptr);
 
@@ -2989,7 +2985,7 @@ TEST(RadientRendererTest, RejectsViewAfterItsRendererIsDestroyed)
     ASSERT_NE(pScene, nullptr);
     RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
     ASSERT_NE(pRenderer, nullptr);
-    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pRenderer);
+    RefCntAutoPtr<IRadientRenderTarget> pTarget = CreateTestRenderTarget(*pEngine);
     ASSERT_NE(pTarget, nullptr);
     RefCntAutoPtr<IRadientView> pView = CreateTestView(*pRenderer, pScene, pTarget);
     ASSERT_NE(pView, nullptr);
@@ -3004,7 +3000,7 @@ TEST(RadientRendererTest, RejectsViewAfterItsRendererIsDestroyed)
     EXPECT_EQ(pView->GetDesc().pScene, pReplacementScene);
     pRenderer = CreateTestRenderer(*pEngine);
     ASSERT_NE(pRenderer, nullptr);
-    RefCntAutoPtr<IRadientRenderTarget> pReplacementTarget = CreateTestRenderTarget(*pRenderer);
+    RefCntAutoPtr<IRadientRenderTarget> pReplacementTarget = CreateTestRenderTarget(*pEngine);
     ASSERT_NE(pReplacementTarget, nullptr);
     RefCntAutoPtr<IRadientView> pReplacementView = CreateTestView(*pRenderer, pReplacementScene, pReplacementTarget);
     ASSERT_NE(pReplacementView, nullptr);

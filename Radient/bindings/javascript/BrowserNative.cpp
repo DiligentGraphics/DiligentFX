@@ -73,12 +73,12 @@ RADIENT_STATUS CreateRadientBrowserEngine(const RadientEngineCreateInfo& CreateI
 #endif
 }
 
-RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadientRenderer* pRenderer, IRadientRenderTarget** ppTarget, Bool EnableCapture)
+RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadientRenderTarget** ppTarget, Bool EnableCapture)
 {
     if (ppTarget == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
     *ppTarget = nullptr;
-    if (pEngine == nullptr || pRenderer == nullptr)
+    if (pEngine == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
 #if WEBGPU_SUPPORTED
@@ -116,7 +116,7 @@ RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadient
     RadientRenderTargetDesc Desc;
     Desc.Name       = "Radient canvas";
     Desc.pSwapChain = pSwapChain;
-    return pRenderer->CreateRenderTarget(Desc, ppTarget);
+    return pEngine->CreateRenderTarget(Desc, ppTarget);
 #else
     return RADIENT_STATUS_UNSUPPORTED;
 #endif

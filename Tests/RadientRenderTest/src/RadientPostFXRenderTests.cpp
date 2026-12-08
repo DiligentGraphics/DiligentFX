@@ -501,7 +501,7 @@ TEST_F(RadientRender, Bloom)
     TargetDesc.pSwapChain = pSwapChain;
 
     RefCntAutoPtr<IRadientRenderTarget> pRenderTarget;
-    ASSERT_EQ(GetRenderer()->CreateRenderTarget(TargetDesc, &pRenderTarget), RADIENT_STATUS_OK);
+    ASSERT_EQ(GetEngine()->CreateRenderTarget(TargetDesc, &pRenderTarget), RADIENT_STATUS_OK);
     ASSERT_NE(pRenderTarget, nullptr);
 
     RadientViewDesc ViewDesc{};
@@ -699,7 +699,7 @@ TEST_F(RadientRender, SSAO)
     TargetDesc.pSwapChain = pSwapChain;
 
     RefCntAutoPtr<IRadientRenderTarget> pRenderTarget;
-    ASSERT_EQ(GetRenderer()->CreateRenderTarget(TargetDesc, &pRenderTarget), RADIENT_STATUS_OK);
+    ASSERT_EQ(GetEngine()->CreateRenderTarget(TargetDesc, &pRenderTarget), RADIENT_STATUS_OK);
     ASSERT_NE(pRenderTarget, nullptr);
 
     RadientViewDesc ViewDesc{};
@@ -1002,7 +1002,7 @@ TEST_F(RadientRender, SSR)
     TargetDesc.pSwapChain = pSwapChain;
 
     RefCntAutoPtr<IRadientRenderTarget> pRenderTarget;
-    ASSERT_EQ(GetRenderer()->CreateRenderTarget(TargetDesc, &pRenderTarget), RADIENT_STATUS_OK);
+    ASSERT_EQ(GetEngine()->CreateRenderTarget(TargetDesc, &pRenderTarget), RADIENT_STATUS_OK);
     ASSERT_NE(pRenderTarget, nullptr);
 
     RadientViewDesc ViewDesc{};

@@ -27,6 +27,7 @@
 #include "Render/Tessera/RadientTesseraGeometryRenderer.hpp"
 #include "Render/Tessera/RadientTesseraSkinData.hpp"
 
+#include "RadientRenderer.h"
 #include "Render/RadientVertexAttributes.hpp"
 #include "Render/RadientMaterialFeatures.hpp"
 #include "Assets/RadientTextureAssetManager.hpp"

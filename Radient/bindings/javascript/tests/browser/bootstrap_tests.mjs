@@ -171,10 +171,6 @@ export function registerTests({test, assert}) {
         const beforePresent = submissions;
         browser.present();
         assert.ok(submissions > beforePresent);
-        const result = browser.engine.CreateRenderer({});
-        assert.equal(result.status, OK);
-        const renderer = result.value;
-        t.after(() => renderer.dispose());
         const {CreateRadientCanvasRenderTarget, RADIENT_STATUS} = browser.api;
         function checkRejectedRegistration(canvas) {
             // Even direct access to the module must not let an invalid canvas reach Emdawn.
@@ -182,7 +178,7 @@ export function registerTests({test, assert}) {
             assert.equal(wasm.specialHTMLTargets[selector], undefined);
             if (canvas) wasm.specialHTMLTargets[selector] = canvas;
             try {
-                const rejected = CreateRadientCanvasRenderTarget(browser.engine, renderer);
+                const rejected = CreateRadientCanvasRenderTarget(browser.engine);
                 assert.equal(rejected.status, RADIENT_STATUS.RADIENT_STATUS_INVALID_OPERATION);
                 assert.equal(rejected.value, null);
             } finally {
@@ -190,35 +186,40 @@ export function registerTests({test, assert}) {
             }
         }
         checkRejectedRegistration();
-        assert.throws(() => browser.createCanvasRenderTarget(renderer, document.createElement("div")), TypeError);
+        assert.throws(() => browser.createCanvasRenderTarget(document.createElement("div")), TypeError);
         const occupied = document.createElement("canvas");
         occupied.getContext("2d");
-        assert.throws(() => browser.createCanvasRenderTarget(renderer, occupied), Error);
+        assert.throws(() => browser.createCanvasRenderTarget(occupied), Error);
         checkRejectedRegistration(occupied);
         const canvas = document.createElement("canvas");
         canvas.width = 0;
         canvas.height = 32;
-        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), RangeError);
+        assert.throws(() => browser.createCanvasRenderTarget(canvas), RangeError);
         canvas.width = 48;
         const context = canvas.getContext("webgpu");
         Object.defineProperty(context, "getConfiguration", {value: undefined, configurable: true});
         try {
-            assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
+            assert.throws(() => browser.createCanvasRenderTarget(canvas), Error);
             checkRejectedRegistration(canvas);
         } finally {
             delete context.getConfiguration;
         }
         assert.equal(context.getConfiguration(), null);
         // Argument conversion can fail after registration but before entering Wasm.
-        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas, {enableCapture: 1}), TypeError);
+        assert.throws(() => browser.createCanvasRenderTarget(canvas, {enableCapture: 1}), TypeError);
         checkRejectedRegistration();
-        const preview = browser.createCanvasRenderTarget(renderer, canvas);
+        const preview = browser.createCanvasRenderTarget(canvas);
         t.after(() => preview.dispose());
         assert.equal(preview.canvas, canvas);
         assert.deepEqual(preview.GetSize(), {Width: 48, Height: 32});
-        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
+        assert.throws(() => browser.createCanvasRenderTarget(canvas), Error);
         checkRejectedRegistration(canvas);
         assert.equal(context.getConfiguration().device, browser.device);
+
+        const result = browser.engine.CreateRenderer({});
+        assert.equal(result.status, OK);
+        const renderer = result.value;
+        t.after(() => renderer.dispose());
         const pTexture = await checkTexturePreview(browser, renderer, preview, assert);
         t.after(() => pTexture.dispose());
         preview.dispose();
@@ -227,9 +228,9 @@ export function registerTests({test, assert}) {
         document.body.append(canvas);
         t.after(() => canvas.remove());
         canvas.id = "radient-owned-canvas";
-        const target = browser.createCanvasRenderTarget(renderer, canvas);
+        const target = browser.createCanvasRenderTarget(canvas);
         t.after(() => target.dispose());
-        assert.throws(() => CreateRadientCanvasRenderTarget(browser.engine, renderer, "#radient-owned-canvas"), TypeError);
+        assert.throws(() => CreateRadientCanvasRenderTarget(browser.engine, "#radient-owned-canvas"), TypeError);
         checkRejectedRegistration();
         assert.throws(() => preview.resize(12, 16), Error);
         assert.equal(canvas.width, 48);
@@ -244,9 +245,9 @@ export function registerTests({test, assert}) {
         assert.equal(viewResult.status, OK);
         const view = viewResult.value;
         t.after(() => view.dispose());
-        const previewTarget = browser.createCanvasRenderTarget(renderer, document.createElement("canvas"));
+        const previewTarget = browser.createCanvasRenderTarget(document.createElement("canvas"));
         t.after(() => previewTarget.dispose());
-        const anotherPreview = browser.createCanvasRenderTarget(renderer, document.createElement("canvas"));
+        const anotherPreview = browser.createCanvasRenderTarget(document.createElement("canvas"));
         t.after(() => anotherPreview.dispose());
         const previewContext = previewTarget.canvas.getContext("webgpu");
         const acquire = previewContext.getCurrentTexture;
@@ -301,10 +302,10 @@ export function registerTests({test, assert}) {
         pTexture.dispose();
         // The view retains the native swap chain after the JS target is disposed.
         target.dispose();
-        assert.throws(() => browser.createCanvasRenderTarget(renderer, canvas), Error);
+        assert.throws(() => browser.createCanvasRenderTarget(canvas), Error);
         view.dispose();
         assert.equal(context.getConfiguration(), null);
-        browser.createCanvasRenderTarget(renderer, canvas).dispose();
+        browser.createCanvasRenderTarget(canvas).dispose();
         scene.dispose();
         renderer.dispose();
         browser.dispose();

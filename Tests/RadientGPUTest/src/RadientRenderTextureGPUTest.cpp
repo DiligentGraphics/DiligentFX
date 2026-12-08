@@ -95,7 +95,7 @@ protected:
 
         RadientRenderTargetDesc TargetDesc;
         TargetDesc.pColorRTV = pOutput->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
-        ASSERT_EQ(pRenderer->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
+        ASSERT_EQ(pEngine->CreateRenderTarget(TargetDesc, &pTarget), RADIENT_STATUS_OK);
         Attribs.pRenderTarget = pTarget;
     }
 

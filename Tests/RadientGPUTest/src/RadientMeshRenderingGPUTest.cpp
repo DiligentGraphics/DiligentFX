@@ -424,7 +424,7 @@ TEST(RadientMeshRenderingGPUTest, PreservesDrawableChangesAcrossFailedFramePrepa
     // A target without an output resource fails frame preparation. Switching
     // targets preserves the original output texture and its immutable target.
     RefCntAutoPtr<IRadientRenderTarget> pEmptyTarget;
-    ASSERT_EQ(Scene.pRenderer->CreateRenderTarget({}, &pEmptyTarget), RADIENT_STATUS_OK);
+    ASSERT_EQ(Scene.pEngine->CreateRenderTarget({}, &pEmptyTarget), RADIENT_STATUS_OK);
     const std::array<Uint8, 4> Background{0, 0, 0, 255};
 
     for (bool RemoveEntity : {false, true})

@@ -26,23 +26,6 @@
 
 #include "Radient/interface/RadientRenderer.h"
 
-void RadientRenderTarget_C_TestMacros(IRadientRenderTarget* pTarget)
-{
-    const RadientRenderTargetDesc* pDesc = IRadientRenderTarget_GetDesc(pTarget);
-    RadientExtent2D                Size;
-    ITextureView*                  pRTV       = IRadientRenderTarget_GetColorRTV(pTarget);
-    ITextureView*                  pDSV       = IRadientRenderTarget_GetDepthDSV(pTarget);
-    ISwapChain*                    pSwapChain = IRadientRenderTarget_GetSwapChain(pTarget);
-
-    IRadientRenderTarget_GetSize(pTarget, &Size);
-
-    (void)pDesc;
-    (void)Size;
-    (void)pRTV;
-    (void)pDSV;
-    (void)pSwapChain;
-}
-
 void RadientRenderer_C_TestRenderTexture(IRadientRenderer* pRenderer, IRadientTextureAsset* pTexture, IRadientRenderTarget* pTarget)
 {
     RadientRenderTextureAttribs Attribs = {0};
@@ -60,24 +43,20 @@ void RadientRenderer_C_TestRenderTexture(IRadientRenderer* pRenderer, IRadientTe
 void RadientRenderer_C_TestMacros(IRadientRenderer* pRenderer)
 {
     const RadientRendererDesc* pDesc         = IRadientRenderer_GetDesc(pRenderer);
-    RadientRenderTargetDesc    TargetDesc    = {0};
     RadientViewDesc            ViewDesc      = {0};
     RadientFrameAttribs        FrameAttribs  = {0};
     RadientRenderAttribs       RenderAttribs = {0};
-    IRadientRenderTarget*      pTarget       = 0;
     IRadientView*              pView         = 0;
     RADIENT_STATUS             Status        = RADIENT_STATUS_OK;
 
     FrameAttribs.pDeviceContext = 0;
 
-    Status = IRadientRenderer_CreateRenderTarget(pRenderer, &TargetDesc, &pTarget);
     Status = IRadientRenderer_CreateView(pRenderer, &ViewDesc, &pView);
     Status = IRadientRenderer_BeginFrame(pRenderer, &FrameAttribs);
     Status = IRadientRenderer_Render(pRenderer, &RenderAttribs);
     Status = IRadientRenderer_EndFrame(pRenderer);
 
     (void)pDesc;
-    (void)pTarget;
     (void)pView;
     (void)Status;
 }

@@ -42,39 +42,6 @@ class RadientTextureRenderer;
 class RadientAssetManagerImpl;
 struct IThreadPool;
 
-class RadientRenderTargetImpl final : public ObjectBase<IRadientRenderTarget>
-{
-public:
-    using TBase = ObjectBase<IRadientRenderTarget>;
-
-    RadientRenderTargetImpl(IReferenceCounters* pRefCounters, const RadientRenderTargetDesc& Desc);
-    ~RadientRenderTargetImpl();
-
-    IMPLEMENT_QUERY_INTERFACE_IN_PLACE(IID_RadientRenderTarget, TBase)
-
-    static RefCntAutoPtr<IRadientRenderTarget> Create(const RadientRenderTargetDesc& Desc);
-
-    virtual const RadientRenderTargetDesc& DILIGENT_CALL_TYPE GetDesc() const override final;
-
-    virtual void DILIGENT_CALL_TYPE GetSize(RadientExtent2D& Size) const override final;
-
-    virtual ITextureView* DILIGENT_CALL_TYPE GetColorRTV() override final;
-
-    virtual ITextureView* DILIGENT_CALL_TYPE GetDepthDSV() override final;
-
-    virtual ISwapChain* DILIGENT_CALL_TYPE GetSwapChain() override final;
-
-private:
-    std::string m_Name;
-
-    RadientRenderTargetDesc m_Desc;
-
-    RefCntAutoPtr<ISwapChain>   m_pSwapChain;
-    RefCntAutoPtr<ITextureView> m_pColorRTV;
-    RefCntAutoPtr<ITextureView> m_pDepthDSV;
-};
-
-
 class RadientRendererImpl final : public ObjectBase<IRadientRenderer>
 {
 public:
@@ -97,9 +64,6 @@ public:
     static RefCntAutoPtr<IRadientRenderer> Create(const CreateInfo& CI);
 
     virtual const RadientRendererDesc& DILIGENT_CALL_TYPE GetDesc() const override final;
-
-    virtual RADIENT_STATUS DILIGENT_CALL_TYPE CreateRenderTarget(const RadientRenderTargetDesc& Desc,
-                                                                 IRadientRenderTarget**         ppTarget) override final;
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE CreateView(const RadientViewDesc& Desc,
                                                          IRadientView**         ppView) override final;

@@ -246,7 +246,7 @@ try {
     manager = value(browser.engine.GetAssetManager());
     environment = value(manager.LoadTexture({URI: environmentPath}));
     renderer = value(browser.engine.CreateRenderer({EnableAsyncPipelineCompilation: true, PostFXTransitionDuration: 0}));
-    target = browser.createCanvasRenderTarget(renderer, canvas, {enableCapture: true});
+    target = browser.createCanvasRenderTarget(canvas, {enableCapture: true});
     view = value(renderer.CreateView({pRenderTarget: target, ClearColor: {x: 0.05, y: 0.05, z: 0.05, w: 1},
         TemporalAntiAliasing: {Enabled: false}, Environment: {pEnvironmentMap: environment, Yaw: Math.PI / 2},
         Skybox: {Source: browser.api.RADIENT_SKYBOX_SOURCE.RADIENT_SKYBOX_SOURCE_PREFILTERED_ENVIRONMENT, MipLevel: 1}}));

@@ -362,8 +362,9 @@ Build with `-DDILIGENT_NO_WEBGPU=OFF`. The browser entry point,
 `RadientBrowser.mjs`, is copied alongside the generated bindings, with
 `RadientBrowser.d.mts` for TypeScript (using the browser WebGPU types).
 It requests a WebGPU adapter and device asynchronously and creates a GPU-backed
-engine in a new Wasm module. Initialization requires no canvas. When ready to
-draw, pass an `HTMLCanvasElement` to `browser.createCanvasRenderTarget()`.
+engine in a new Wasm module. Initialization requires no canvas. You can create a canvas target before
+creating a renderer by passing an `HTMLCanvasElement` to
+`browser.createCanvasRenderTarget()`.
 The canvas must have an unconfigured WebGPU context, and the browser must
 support `GPUCanvasContext.getConfiguration()` to verify that it is available.
 Leave the context under Radient's control until the target and all views
@@ -381,9 +382,9 @@ function value(result) {
     if (result.status < 0 || result.value === null) throw new Error(`Radient status ${result.status}`);
     return result.value;
 }
-const renderer = value(engine.CreateRenderer({}));
 const canvas = document.querySelector("canvas");
-const target = browser.createCanvasRenderTarget(renderer, canvas);
+const target = browser.createCanvasRenderTarget(canvas);
+const renderer = value(engine.CreateRenderer({}));
 const scene = value(engine.CreateScene({}));
 const view = value(renderer.CreateView({pScene: scene, pRenderTarget: target}));
 // Populate the scene and set view.Camera through the regular generated API.
@@ -444,7 +445,7 @@ The returned `RadientCanvasRenderTarget` is an `IRadientRenderTarget` with a
 size from `canvas.width` and `canvas.height`. Resize between frames using positive
 physical pixel dimensions. The adapter leaves CSS sizing to the application.
 Skip rendering while a canvas has zero size. To switch canvases, release views
-using the target, dispose the target, and create a new one with the same renderer.
+using the target, dispose the target, and create a target for the new canvas.
 Observe `device.lost` and `uncapturederror` on `browser.device`. The application
 is responsible for device recovery.
 
@@ -542,7 +543,7 @@ matching the native CI defaults; manifest overrides are honored.
 
 Capture copies the back buffer before presentation and polls a fence while
 yielding to the browser. It never uses `WaitForIdle()` or a browser screenshot.
-The test runner passes `{enableCapture: true}` as the third argument to
+The test runner passes `{enableCapture: true}` as the second argument to
 `browser.createCanvasRenderTarget()` to enable copy-source usage on the target's
 swap chain. Capture is disabled by default.
 
