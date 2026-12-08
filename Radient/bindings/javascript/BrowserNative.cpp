@@ -103,9 +103,10 @@ RADIENT_STATUS CreateRadientCanvasRenderTarget(IRadientEngine* pEngine, IRadient
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
     SwapChainDesc SCDesc;
-    SCDesc.Width     = static_cast<Uint32>(Width);
-    SCDesc.Height    = static_cast<Uint32>(Height);
-    SCDesc.IsPrimary = false; // PresentRadientFrame completes the shared context once for all canvases.
+    SCDesc.Width             = static_cast<Uint32>(Width);
+    SCDesc.Height            = static_cast<Uint32>(Height);
+    SCDesc.DepthBufferFormat = TEX_FORMAT_UNKNOWN; // Tessera manages its own depth buffers. Texture previews only need color.
+    SCDesc.IsPrimary         = false; // PresentRadientFrame completes the shared context once for all canvases.
     if (EnableCapture)
         SCDesc.Usage |= SWAP_CHAIN_USAGE_COPY_SOURCE;
     RefCntAutoPtr<ISwapChain> pSwapChain;
