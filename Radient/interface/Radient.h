@@ -45,6 +45,7 @@
 #include "RadientSceneImporter.h"
 #include "RadientBackend.h"
 #include "RadientView.h"
+#include "RadientPixelReadback.h"
 #include "RadientRenderer.h"
 #include "RadientRenderTarget.h"
 #include "RadientEngine.h"

@@ -25,6 +25,7 @@
  */
 
 #include "Render/RadientRendererImpl.hpp"
+#include "Render/RadientPixelReadbackImpl.hpp"
 #include "Render/RadientRenderPipeline.hpp"
 #include "Render/RadientTextureRenderer.hpp"
 #include "Core/RadientViewImpl.hpp"
@@ -181,6 +182,21 @@ RADIENT_STATUS RadientRendererImpl::RenderTexture(const RadientRenderTextureAttr
         LOG_ERROR_MESSAGE("Failed to render Radient texture: ", e.what());
         return RADIENT_STATUS_FAILED;
     }
+}
+
+RADIENT_STATUS RadientRendererImpl::ReadPixels(const RadientReadPixelsAttribs& Attribs)
+{
+    if (Attribs.pRenderTarget == nullptr || Attribs.pReadback == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    IDeviceContext* pContext = Attribs.pDeviceContext;
+    if (pContext == nullptr)
+        pContext = m_CurrentFrameID != InvalidRadientFrameID ? m_FrameAttribs.pDeviceContext : m_pBackend->GetNativeImmediateContext();
+    if (pContext == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+
+    auto* const pReadback = ClassPtrCast<RadientPixelReadbackImpl>(Attribs.pReadback);
+    return pReadback->ReadPixels(m_pBackend->GetNativeDevice(), pContext, *Attribs.pRenderTarget, Attribs.SrcRect);
 }
 
 } // namespace Diligent

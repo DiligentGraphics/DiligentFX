@@ -39,6 +39,7 @@ void RadientEngine_C_TestMacros(IRadientEngine* pEngine)
     IRadientAnimationRegistry* pAnimationRegistry = 0;
     IRadientRenderer*          pRenderer          = 0;
     IRadientRenderTarget*      pTarget            = 0;
+    IRadientPixelReadback*     pReadback          = 0;
     RADIENT_STATUS             Status             = RADIENT_STATUS_OK;
 
     RendererDesc.MultiDrawBatchSize        = 16;
@@ -53,6 +54,7 @@ void RadientEngine_C_TestMacros(IRadientEngine* pEngine)
     Status = IRadientEngine_CreateAnimationRegistry(pEngine, pScene, &pAnimationRegistry);
     Status = IRadientEngine_CreateRenderer(pEngine, &RendererDesc, &pRenderer);
     Status = IRadientEngine_CreateRenderTarget(pEngine, &TargetDesc, &pTarget);
+    Status = IRadientEngine_CreatePixelReadback(pEngine, &pReadback);
 
     (void)pBackend;
     (void)pAssetManager;
@@ -62,6 +64,7 @@ void RadientEngine_C_TestMacros(IRadientEngine* pEngine)
     (void)pAnimationRegistry;
     (void)pRenderer;
     (void)pTarget;
+    (void)pReadback;
     (void)Status;
 }
 

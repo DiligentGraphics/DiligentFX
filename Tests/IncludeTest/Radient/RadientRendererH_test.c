@@ -40,6 +40,14 @@ void RadientRenderer_C_TestRenderTexture(IRadientRenderer* pRenderer, IRadientTe
     (void)IRadientRenderer_RenderTexture(pRenderer, &Attribs);
 }
 
+void RadientRenderer_C_TestReadPixels(IRadientRenderer* pRenderer, IRadientRenderTarget* pTarget, IRadientPixelReadback* pReadback)
+{
+    RadientReadPixelsAttribs Attribs = {0};
+    Attribs.pRenderTarget            = pTarget;
+    Attribs.pReadback                = pReadback;
+    (void)IRadientRenderer_ReadPixels(pRenderer, &Attribs);
+}
+
 void RadientRenderer_C_TestMacros(IRadientRenderer* pRenderer)
 {
     const RadientRendererDesc* pDesc         = IRadientRenderer_GetDesc(pRenderer);

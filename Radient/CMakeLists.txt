@@ -56,6 +56,7 @@ set(SOURCE
     src/Render/RadientLightList.cpp
     src/Render/RadientMaterialSRBTable.cpp
     src/Render/RadientPBRRenderer.cpp
+    src/Render/RadientPixelReadbackImpl.cpp
     src/Render/RadientPostFXParameters.cpp
     src/Render/RadientRenderPipeline.cpp
     src/Render/RadientRendererImpl.cpp
@@ -140,6 +141,7 @@ set(INCLUDE
     include/Render/RadientPostFXParameters.hpp
     include/Render/RadientRenderPipeline.hpp
     include/Render/RadientRenderTechnique.hpp
+    include/Render/RadientPixelReadbackImpl.hpp
     include/Render/RadientRendererImpl.hpp
     include/Render/RadientRenderTargetImpl.hpp
     include/Render/RadientTextureRenderer.hpp
@@ -183,6 +185,7 @@ set(INTERFACE
     interface/RadientMeshImportServices.h
     interface/RadientMeshPrimitives.h
     interface/RadientMorphTargets.h
+    interface/RadientPixelReadback.h
     interface/RadientRenderer.h
     interface/RadientRenderTarget.h
     interface/RadientScene.h

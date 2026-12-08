@@ -30,6 +30,7 @@
 #include "Assets/RadientAssetManagerImpl.hpp"
 #include "Core/RadientBackendImpl.hpp"
 #include "Core/RadientValidation.hpp"
+#include "Render/RadientPixelReadbackImpl.hpp"
 #include "Render/RadientRendererImpl.hpp"
 #include "Render/RadientRenderTargetImpl.hpp"
 #include "Scene/RadientSceneImpl.hpp"
@@ -301,6 +302,31 @@ RADIENT_STATUS RadientEngineImpl::CreateRenderTarget(const RadientRenderTargetDe
     RefCntAutoPtr<IRadientRenderTarget> pTarget = RadientRenderTargetImpl::Create(Desc);
     *ppTarget                                   = pTarget.Detach();
     return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientEngineImpl::CreatePixelReadback(IRadientPixelReadback** ppReadback)
+{
+    if (ppReadback == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    DEV_CHECK_ERR(*ppReadback == nullptr, "Output pixel readback pointer must be null.");
+    *ppReadback = nullptr;
+
+    IRenderDevice* const pDevice = m_pBackend ? m_pBackend->GetNativeDevice() : nullptr;
+    if (pDevice == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+
+    try
+    {
+        RefCntAutoPtr<IRadientPixelReadback> pReadback{MakeNewRCObj<RadientPixelReadbackImpl>()(pDevice)};
+        *ppReadback = pReadback.Detach();
+        return RADIENT_STATUS_OK;
+    }
+    catch (const std::exception& Error)
+    {
+        LOG_ERROR_MESSAGE("Failed to create Radient pixel readback: ", Error.what());
+        return RADIENT_STATUS_FAILED;
+    }
 }
 
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientEngine)(const RadientEngineCreateInfo& EngineCI,

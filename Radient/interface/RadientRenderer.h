@@ -29,7 +29,9 @@
 /// \file
 /// Defines Radient renderer interfaces.
 
+#include "RadientAssets.h"
 #include "RadientBackend.h"
+#include "RadientPixelReadback.h"
 #include "RadientRenderTarget.h"
 #include "RadientScene.h"
 #include "RadientView.h"
@@ -190,6 +192,27 @@ struct RadientRenderTextureAttribs
 typedef struct RadientRenderTextureAttribs RadientRenderTextureAttribs;
 
 
+/// Attributes for IRadientRenderer::ReadPixels().
+struct RadientReadPixelsAttribs
+{
+    /// Source color target on the renderer's device. An explicit color view
+    /// takes precedence over the swap chain, as in IRadientRenderTarget::GetColorRTV().
+    IRadientRenderTarget* pRenderTarget DEFAULT_INITIALIZER(nullptr);
+
+    /// Idle readback object created for the same device.
+    IRadientPixelReadback* pReadback DEFAULT_INITIALIZER(nullptr);
+
+    /// Immediate graphics context on that device. Defaults to the active frame's
+    /// context or the backend's immediate context outside a frame.
+    IDeviceContext* pDeviceContext DEFAULT_INITIALIZER(nullptr);
+
+    /// Top-left origin in the color view's selected mip. All zeros select the
+    /// entire view. Otherwise the rectangle must be nonempty and in bounds.
+    RadientRect SrcRect;
+};
+typedef struct RadientReadPixelsAttribs RadientReadPixelsAttribs;
+
+
 // {B4FB1E81-1497-49A3-AD09-468EA85E3DC9}
 static DILIGENT_CONSTEXPR INTERFACE_ID IID_RadientRenderer =
     { 0xb4fb1e81, 0x1497, 0x49a3, { 0xad, 0x9, 0x46, 0x8e, 0xa8, 0x5e, 0x3d, 0xc9 } };
@@ -278,6 +301,19 @@ DILIGENT_BEGIN_INTERFACE(IRadientRenderer, IObject)
     /// RADIENT_STATUS_FAILED if the renderer cannot prepare the draw.
     VIRTUAL RADIENT_STATUS METHOD(RenderTexture)(THIS_
                                                  const RadientRenderTextureAttribs REF Attribs) PURE;
+
+    /// Records a copy from a single-sampled 2D color target on the render thread,
+    /// inside or outside a frame and outside native render passes. For a swap-chain
+    /// back buffer, enable SWAP_CHAIN_USAGE_COPY_SOURCE and call before Present().
+    /// Submit the context separately. This method never presents or waits.
+    ///
+    /// Returns RADIENT_STATUS_OK when recorded. Poll IRadientPixelReadback::Map()
+    /// for completion. Pending and mapped requests cannot be overwritten and
+    /// return RADIENT_STATUS_INVALID_OPERATION. Unsupported sources return
+    /// RADIENT_STATUS_UNSUPPORTED, including formats without a RADIENT_TEXTURE_FORMAT
+    /// equivalent. The copy unbinds the current render targets.
+    VIRTUAL RADIENT_STATUS METHOD(ReadPixels)(THIS_
+                                              const RadientReadPixelsAttribs REF Attribs) PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -291,6 +327,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientRenderer_Render(This, ...)              CALL_IFACE_METHOD(RadientRenderer, Render,             This, __VA_ARGS__)
 #    define IRadientRenderer_EndFrame(This)                 CALL_IFACE_METHOD(RadientRenderer, EndFrame,           This)
 #    define IRadientRenderer_RenderTexture(This, ...)       CALL_IFACE_METHOD(RadientRenderer, RenderTexture,      This, __VA_ARGS__)
+#    define IRadientRenderer_ReadPixels(This, ...)          CALL_IFACE_METHOD(RadientRenderer, ReadPixels,         This, __VA_ARGS__)
 
 #endif
 

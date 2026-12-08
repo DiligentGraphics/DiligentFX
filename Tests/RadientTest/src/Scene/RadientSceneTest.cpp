@@ -1485,6 +1485,16 @@ TEST(RadientEngineTest, CreateRenderer)
     EXPECT_NE(pRenderer, nullptr);
 }
 
+TEST(RadientEngineTest, PixelReadbackRequiresDevice)
+{
+    RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
+    ASSERT_NE(pEngine, nullptr);
+
+    RefCntAutoPtr<IRadientPixelReadback> pReadback;
+    EXPECT_EQ(pEngine->CreatePixelReadback(&pReadback), RADIENT_STATUS_INVALID_OPERATION);
+    EXPECT_EQ(pReadback, nullptr);
+}
+
 TEST(RadientEngineTest, OITLayerCount)
 {
     RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();

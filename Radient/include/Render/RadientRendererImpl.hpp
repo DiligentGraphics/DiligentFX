@@ -76,6 +76,8 @@ public:
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE RenderTexture(const RadientRenderTextureAttribs& Attribs) override final;
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE ReadPixels(const RadientReadPixelsAttribs& Attribs) override final;
+
 private:
     UniqueIdHelper<RadientRendererImpl> m_UniqueID;
 
