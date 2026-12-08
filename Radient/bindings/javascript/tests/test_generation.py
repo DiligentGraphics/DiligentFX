@@ -124,7 +124,8 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("pView?: IRadientView;", types)
         self.assertIn("RenderTexture(Attribs: RadientRenderTextureAttribs): number", types)
         self.assertIn("DstRect?: RadientRect;", types)
-        self.assertIn("readonly RADIENT_TEXTURE_DISPLAY_MODE_ALPHA: 5;", types)
+        self.assertIn("Swizzle?: RadientTextureComponentMapping;", types)
+        self.assertIn("readonly RADIENT_TEXTURE_COMPONENT_SWIZZLE_A: 6;", types)
         self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientEngineCreateInfo): Result<IRadientEngine | null>", types)
         self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, "
                       "EnableCapture?: boolean): Result<IRadientRenderTarget | null>", types)

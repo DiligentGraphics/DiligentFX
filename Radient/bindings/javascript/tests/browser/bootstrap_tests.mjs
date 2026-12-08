@@ -70,7 +70,7 @@ async function checkTexturePreview(browser, renderer, target, assert) {
     try {
         const manager = value(browser.engine.GetAssetManager());
         // Draw one texel per pixel. Red identifies the column, green the row,
-        // and alpha varies along both axes so both display modes expose crop errors.
+        // and alpha varies along both axes to expose crop errors after swizzling.
         const DstRect = {X: 2, Y: 3, Width: 16, Height: 8};
         const source = new Uint8Array(DstRect.Width * DstRect.Height * 4);
         for (let y = 0; y < DstRect.Height; ++y) {
@@ -85,12 +85,15 @@ async function checkTexturePreview(browser, renderer, target, assert) {
             MipLevelCount: 1, pMipLevels: [{pDataBlob: blob}],
         }}));
         const preview = {pTexture, pRenderTarget: target};
-        const modes = api.RADIENT_TEXTURE_DISPLAY_MODE;
-        assert.equal(renderer.RenderTexture({...preview, DisplayMode: modes.RADIENT_TEXTURE_DISPLAY_MODE_COUNT}), INVALID);
+        const {RADIENT_TEXTURE_COMPONENT_SWIZZLE_COUNT: COUNT, RADIENT_TEXTURE_COMPONENT_SWIZZLE_A: A,
+            RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE: ONE} = api.RADIENT_TEXTURE_COMPONENT_SWIZZLE;
+        for (const channel of ["R", "G", "B", "A"]) {
+            assert.equal(renderer.RenderTexture({...preview, Swizzle: {[channel]: COUNT}}), INVALID);
+        }
         assert.equal(renderer.RenderTexture({...preview, DstRect: {X: 47, Y: 0, Width: 2, Height: 1}}), INVALID);
         assert.equal(renderer.RenderTexture(preview), PENDING);
         const alpha = {...preview, DstRect,
-            DisplayMode: modes.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA, PreserveAspectRatio: false, IsSRGB: true};
+            Swizzle: {R: A, G: A, B: A, A: ONE}, PreserveAspectRatio: false, IsSRGB: true};
         const deadline = Date.now() + 15000;
         let status = PENDING;
         while (status === PENDING && Date.now() < deadline) {
@@ -109,7 +112,7 @@ async function checkTexturePreview(browser, renderer, target, assert) {
     }
 }
 
-// Read two small crops from successive frames. Map exposes tightly packed bytes
+// Read small crops from successive frames. Map exposes tightly packed bytes
 // even when the GPU aligns each staging row to a much larger boundary.
 async function checkPixelReadback(browser, renderer, target, preview, source, assert) {
     const {api} = browser;
@@ -122,8 +125,15 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
     const request = {pRenderTarget: target, pReadback: readback, SrcRect};
     try {
         assert.deepEqual(readback.Map(), {status: BUSY, value: null});
-        const modes = api.RADIENT_TEXTURE_DISPLAY_MODE;
-        for (const DisplayMode of [modes.RADIENT_TEXTURE_DISPLAY_MODE_RGB, modes.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA]) {
+        const {RADIENT_TEXTURE_COMPONENT_SWIZZLE_ZERO: ZERO, RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE: ONE,
+            RADIENT_TEXTURE_COMPONENT_SWIZZLE_A: A} = api.RADIENT_TEXTURE_COMPONENT_SWIZZLE;
+        // Source alpha is linear. All fixture values are above the sRGB linear segment.
+        const encode = a => Math.round(255 * (1.055 * (a / 255) ** (1 / 2.4) - 0.055));
+        for (const [Swizzle, map] of [
+            [{A: ONE}, (r, g, b) => [r, g, b, 255]],
+            [{R: ZERO, A: ONE}, (r, g, b) => [0, g, b, 255]],
+            [{R: A, G: A, B: A, A: ONE}, (r, g, b, a) => [encode(a), encode(a), encode(a), 255]],
+        ]) {
             // Translate the canvas crop back to the source texture, starting at texel (2, 1).
             const expected = new Uint8Array(SrcRect.Width * SrcRect.Height * 4);
             for (let y = 0; y < SrcRect.Height; ++y) {
@@ -131,12 +141,10 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
                     const u = SrcRect.X - preview.DstRect.X + x;
                     const v = SrcRect.Y - preview.DstRect.Y + y;
                     const offset = (v * preview.DstRect.Width + u) * 4;
-                    const [r, g, b, a] = source.subarray(offset, offset + 4);
-                    expected.set(DisplayMode === modes.RADIENT_TEXTURE_DISPLAY_MODE_RGB ? [r, g, b, 255] : [a, a, a, 255],
-                        (y * SrcRect.Width + x) * 4);
+                    expected.set(map(...source.subarray(offset, offset + 4)), (y * SrcRect.Width + x) * 4);
                 }
             }
-            assert.equal(renderer.RenderTexture({...preview, DisplayMode}), OK);
+            assert.equal(renderer.RenderTexture({...preview, Swizzle}), OK);
             assert.equal(renderer.ReadPixels(request), OK);
             assert.deepEqual(readback.Map(), {status: PENDING, value: null});
             browser.present(target);
@@ -155,11 +163,16 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
                 assert.equal(desc.Format, api.RADIENT_TEXTURE_FORMAT.RADIENT_TEXTURE_FORMAT_RGBA8_UNORM_SRGB);
                 assert.equal(renderer.ReadPixels(request), BUSY);
                 assert.equal(bytes.byteLength, expected.length);
-                assert.deepEqual(bytes.toUint8Array(), expected);
+                const actual = bytes.toUint8Array();
+                // Allow one byte of hardware sRGB rounding for linear alpha only.
+                for (let i = 0; i < expected.length; ++i) {
+                    const tolerance = Swizzle.R === A && i % 4 !== 3 ? 1 : 0;
+                    assert.ok(Math.abs(actual[i] - expected[i]) <= tolerance, "Unexpected preview byte " + i);
+                }
                 const partial = new Uint8Array(25);
                 bytes.copyTo(partial, 18);
-                assert.deepEqual(partial, expected.slice(18, 43));
-                assert.equal(bytes.readByte(40), expected[40]);
+                assert.deepEqual(partial, actual.slice(18, 43));
+                assert.equal(bytes.readByte(40), actual[40]);
             } finally {
                 bytes.dispose();
             }

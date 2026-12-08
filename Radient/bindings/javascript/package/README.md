@@ -64,8 +64,10 @@ renderer, before calling `browser.dispose()`.
 
 For a texture preview, pass a texture asset and the canvas target directly to
 `renderer.RenderTexture({pTexture: texture, pRenderTarget: target})`.
-The default view composites RGBA over a checkerboard. Use `DisplayMode` to
-inspect RGB or a single channel. `RenderTexture()` requires no active scene
+The default view composites RGBA over a checkerboard. Set `Swizzle` to map
+each output component to a source channel, zero, or one. Set `IsSRGB: true`
+to decode source RGB before swizzling. Only sRGB target views encode the
+output as sRGB. `RenderTexture()` requires no active scene
 frame. For a standalone preview, call
 `browser.updateGPUResources(false)` before drawing and `browser.present(target)`
 before returning to the event loop. Retry on a later animation frame if the

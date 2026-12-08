@@ -34,7 +34,7 @@ void RadientRenderer_C_TestRenderTexture(IRadientRenderer* pRenderer, IRadientTe
     Attribs.pDeviceContext              = 0;
     Attribs.DstRect.Width               = 64;
     Attribs.DstRect.Height              = 32;
-    Attribs.DisplayMode                 = RADIENT_TEXTURE_DISPLAY_MODE_ALPHA;
+    Attribs.Swizzle.A                   = RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE;
     Attribs.PreserveAspectRatio         = True;
     Attribs.IsSRGB                      = False;
     (void)IRadientRenderer_RenderTexture(pRenderer, &Attribs);

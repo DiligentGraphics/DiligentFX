@@ -32,7 +32,6 @@
 #include "GraphicsAccessories.hpp"
 #include "GraphicsUtilities.h"
 #include "MapHelper.hpp"
-#include "ShaderMacroHelper.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -51,14 +50,27 @@ struct alignas(16) TextureAttribs
     float2 FitBias;
     float  TextureSlice;
     Uint32 MipLevelCount;
-    Uint32 DisplayMode;
+    Uint32 Swizzle;
     Uint32 CoversEntireSlice;
 };
 static_assert(sizeof(TextureAttribs) == 48, "Unexpected texture preview uniform layout");
-static_assert((RADIENT_TEXTURE_DISPLAY_MODE_RGBA == 0 && RADIENT_TEXTURE_DISPLAY_MODE_RGB == 1 &&
-               RADIENT_TEXTURE_DISPLAY_MODE_RED == 2 && RADIENT_TEXTURE_DISPLAY_MODE_GREEN == 3 &&
-               RADIENT_TEXTURE_DISPLAY_MODE_BLUE == 4 && RADIENT_TEXTURE_DISPLAY_MODE_ALPHA == 5),
-              "Update the display modes in RenderTexture.psh");
+
+// Pack one selector per byte. The shader uses indices 0..3 for RGBA and
+// 4 and 5 for the constants zero and one.
+Uint32 PackSwizzle(const RadientTextureComponentMapping& Mapping)
+{
+    const auto Index = [](RADIENT_TEXTURE_COMPONENT_SWIZZLE Component, Uint32 Identity) -> Uint32 {
+        switch (Component)
+        {
+            case RADIENT_TEXTURE_COMPONENT_SWIZZLE_IDENTITY: return Identity;
+            case RADIENT_TEXTURE_COMPONENT_SWIZZLE_ZERO:     return 4;
+            case RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE:      return 5;
+            default:                                         return Component - RADIENT_TEXTURE_COMPONENT_SWIZZLE_R;
+        }
+    };
+    return Index(Mapping.R, 0) | (Index(Mapping.G, 1) << 8) |
+        (Index(Mapping.B, 2) << 16) | (Index(Mapping.A, 3) << 24);
+}
 
 } // namespace
 
@@ -81,15 +93,10 @@ RADIENT_STATUS RadientTextureRenderer::PreparePipeline(IRenderDevice* pDevice, P
         ShaderCI.EntryPoint = "FullScreenTriangleVS";
         pDevice->CreateShader(ShaderCI, &pVS);
 
-        const COMPONENT_TYPE OutputType = GetTextureFormatAttribs(Pass.Format).ComponentType;
-        ShaderMacroHelper    Macros;
-        Macros.Add("CONVERT_OUTPUT_TO_SRGB", OutputType == COMPONENT_TYPE_UNORM);
-        Macros.Add("OUTPUT_IS_SRGB", OutputType == COMPONENT_TYPE_UNORM_SRGB);
         RefCntAutoPtr<IShader> pPS;
         ShaderCI.Desc       = {"Radient texture preview PS", SHADER_TYPE_PIXEL, true};
         ShaderCI.FilePath   = "RenderTexture.psh";
         ShaderCI.EntryPoint = "main";
-        ShaderCI.Macros     = Macros;
         pDevice->CreateShader(ShaderCI, &pPS);
         if (!pVS || !pPS)
             return RADIENT_STATUS_FAILED;
@@ -154,9 +161,8 @@ RADIENT_STATUS RadientTextureRenderer::Render(IRenderDevice*                    
         return TextureStatus;
 
     // An atlas can grow between draws. Always resolve the current backing view.
-    const bool          UseSRGB = Attribs.IsSRGB && Attribs.DisplayMode <= RADIENT_TEXTURE_DISPLAY_MODE_RGB;
-    ITextureView* const pSRV    = RadientTextureAssetManager::GetTextureSRV(
-        Attribs.pTexture, UseSRGB ? RadientTextureViewType::SRGB : RadientTextureViewType::Linear);
+    ITextureView* const pSRV = RadientTextureAssetManager::GetTextureSRV(
+        Attribs.pTexture, Attribs.IsSRGB ? RadientTextureViewType::SRGB : RadientTextureViewType::Linear);
     RadientTextureSamplingInfo Info;
     if (!pSRV || !RadientTextureAssetManager::GetTextureSamplingInfo(Attribs.pTexture, Info))
         return RADIENT_STATUS_FAILED;
@@ -254,7 +260,7 @@ RADIENT_STATUS RadientTextureRenderer::Render(IRenderDevice*                    
         Data->FitBias           = FitBias;
         Data->TextureSlice      = Info.TextureSlice;
         Data->MipLevelCount     = Info.MipLevels;
-        Data->DisplayMode       = Attribs.DisplayMode;
+        Data->Swizzle           = PackSwizzle(Attribs.Swizzle);
         Data->CoversEntireSlice = Info.CoversEntireSlice ? 1u : 0u;
     }
 

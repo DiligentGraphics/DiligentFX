@@ -468,11 +468,13 @@ alive and retry on the next animation frame if it returns `false`.
 
 ```js
 function drawAlpha(texture) {
+    const {RADIENT_TEXTURE_COMPONENT_SWIZZLE_A: A,
+           RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE: ONE} = api.RADIENT_TEXTURE_COMPONENT_SWIZZLE;
     browser.updateGPUResources(false);
     const status = renderer.RenderTexture({
         pTexture: texture,
         pRenderTarget: target,
-        DisplayMode: api.RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA,
+        Swizzle: {R: A, G: A, B: A, A: ONE},
     });
     // Submit uploads even when the texture or pipeline is still pending.
     browser.present(target);
@@ -482,10 +484,15 @@ function drawAlpha(texture) {
 }
 ```
 
-Omit `DisplayMode` for RGBA over a checkerboard. RGB ignores alpha, and each
-individual channel displays as grayscale. Set `IsSRGB: true` to decode sRGB
-color when available in RGB or RGBA mode. By default the image fits the full
-target with its aspect ratio preserved. Pass `DstRect: {X, Y, Width, Height}`
+Omit `Swizzle` for RGBA over a checkerboard. Each component defaults to
+identity. For a packed metallic-roughness preview, set R to
+`RADIENT_TEXTURE_COMPONENT_SWIZZLE_ZERO` and A to
+`RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE` to preserve green and blue and ignore
+transparency. Set `IsSRGB: true` to decode source RGB when available before
+filtering and swizzling. Only sRGB target views encode output as sRGB.
+
+By default the image fits the full target with its aspect ratio preserved.
+Pass `DstRect: {X, Y, Width, Height}`
 in physical pixels from the top left to restrict the draw, or set
 `PreserveAspectRatio: false` to stretch the image.
 

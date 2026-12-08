@@ -121,35 +121,6 @@ struct RadientRenderAttribs
 typedef struct RadientRenderAttribs RadientRenderAttribs;
 
 
-/// Selects the texture channels displayed by IRadientRenderer::RenderTexture().
-/// All modes write opaque output. Single-channel modes use the sampled
-/// channel value as the grayscale intensity, with zero as black and one as white.
-DILIGENT_TYPED_ENUM(RADIENT_TEXTURE_DISPLAY_MODE, Uint8)
-{
-    /// Composite straight-alpha color over a checkerboard.
-    RADIENT_TEXTURE_DISPLAY_MODE_RGBA = 0,
-
-    /// Show RGB even where the source alpha is zero.
-    RADIENT_TEXTURE_DISPLAY_MODE_RGB,
-
-    /// Show the red channel as grayscale.
-    RADIENT_TEXTURE_DISPLAY_MODE_RED,
-
-    /// Show the green channel as grayscale.
-    RADIENT_TEXTURE_DISPLAY_MODE_GREEN,
-
-    /// Show the blue channel as grayscale.
-    RADIENT_TEXTURE_DISPLAY_MODE_BLUE,
-
-    /// Show alpha as grayscale. Fully transparent texels appear black
-    /// and fully opaque texels appear white.
-    RADIENT_TEXTURE_DISPLAY_MODE_ALPHA,
-
-    /// Number of display modes. Passing this value to RenderTexture() is invalid.
-    RADIENT_TEXTURE_DISPLAY_MODE_COUNT
-};
-
-
 /// Attributes for IRadientRenderer::RenderTexture().
 struct RadientRenderTextureAttribs
 {
@@ -158,10 +129,8 @@ struct RadientRenderTextureAttribs
     IRadientTextureAsset* pTexture DEFAULT_INITIALIZER(nullptr);
 
     /// Required color target on the renderer's device. Supply an explicit color
-    /// view or a swap chain. RGB and RGBA modes write sRGB-encoded color to
-    /// UNORM and sRGB targets and linear color to floating-point targets.
-    /// Single-channel modes write the sampled value to all three color channels
-    /// without gamma conversion. The depth buffer is unused.
+    /// view or a swap chain. Only sRGB render target views encode the output
+    /// as sRGB. The depth buffer is unused.
     IRadientRenderTarget* pRenderTarget DEFAULT_INITIALIZER(nullptr);
 
     /// Optional context on the renderer's device. Defaults to the active frame's
@@ -174,8 +143,10 @@ struct RadientRenderTextureAttribs
     /// Pixels outside the rectangle are preserved.
     RadientRect DstRect;
 
-    /// Channels to display. The default composites RGBA over a checkerboard.
-    RADIENT_TEXTURE_DISPLAY_MODE DisplayMode DEFAULT_INITIALIZER(RADIENT_TEXTURE_DISPLAY_MODE_RGBA);
+    /// Map sampled channels before compositing straight alpha over a checkerboard.
+    /// Output is opaque. Set A to RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE to ignore
+    /// transparency. The default mapping preserves all four channels.
+    RadientTextureComponentMapping Swizzle;
 
     /// When true (the default), scale the image uniformly to fit DstRect,
     /// center it, and fill unused space with dark gray. A fitted dimension of
@@ -184,9 +155,8 @@ struct RadientRenderTextureAttribs
     /// When false, stretch the image to fill DstRect.
     Bool PreserveAspectRatio DEFAULT_INITIALIZER(True);
 
-    /// In RGB and RGBA modes, use an sRGB view when true and available.
-    /// Otherwise use the linear view (the default). Single-channel modes
-    /// always use the linear view. Alpha is unaffected by sRGB decoding.
+    /// Decode source RGB through an sRGB view when true and available.
+    /// Decoding precedes filtering and swizzling. Source alpha is always linear.
     Bool IsSRGB DEFAULT_INITIALIZER(False);
 };
 typedef struct RadientRenderTextureAttribs RadientRenderTextureAttribs;
@@ -292,7 +262,7 @@ DILIGENT_BEGIN_INTERFACE(IRadientRenderer, IObject)
     /// perform this frame cleanup.
     ///
     /// Returns RADIENT_STATUS_INVALID_ARGUMENT for a missing texture or color
-    /// target, an invalid display mode or rectangle, or a source texture also
+    /// target, an invalid swizzle or rectangle, or a source texture also
     /// used as the explicit color target. Returns RADIENT_STATUS_UNSUPPORTED for
     /// an unsupported texture dimension or format, RADIENT_STATUS_INVALID_OPERATION
     /// if the device or context is unavailable, and RADIENT_STATUS_OUT_OF_DATE

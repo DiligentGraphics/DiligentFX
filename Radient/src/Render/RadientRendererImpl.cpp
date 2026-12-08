@@ -156,7 +156,10 @@ RADIENT_STATUS RadientRendererImpl::EndFrame()
 RADIENT_STATUS RadientRendererImpl::RenderTexture(const RadientRenderTextureAttribs& Attribs)
 {
     if (Attribs.pTexture == nullptr || Attribs.pRenderTarget == nullptr ||
-        Attribs.DisplayMode >= RADIENT_TEXTURE_DISPLAY_MODE_COUNT)
+        Attribs.Swizzle.R >= RADIENT_TEXTURE_COMPONENT_SWIZZLE_COUNT ||
+        Attribs.Swizzle.G >= RADIENT_TEXTURE_COMPONENT_SWIZZLE_COUNT ||
+        Attribs.Swizzle.B >= RADIENT_TEXTURE_COMPONENT_SWIZZLE_COUNT ||
+        Attribs.Swizzle.A >= RADIENT_TEXTURE_COMPONENT_SWIZZLE_COUNT)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
     const RadientRenderTargetDesc& TargetDesc = Attribs.pRenderTarget->GetDesc();

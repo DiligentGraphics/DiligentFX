@@ -121,9 +121,11 @@ Java bindings, either value returns `RADIENT_STATUS_OK` without doing any GPU wo
 `pRenderTarget` in `RadientRenderTextureAttribs`. The default `DstRect` is an
 all-zero `RadientRect`, which selects the whole target. By default, the preview
 preserves the aspect ratio, samples the linear view, and composites RGBA over
-a checkerboard. Set `DisplayMode` to a `RADIENT_TEXTURE_DISPLAY_MODE` constant
-to select RGB or a single channel. Java-created targets have no backing color
-view or swap chain, so passing one returns `RADIENT_STATUS_INVALID_ARGUMENT`.
+a checkerboard. Use `Swizzle` to map each component to a source channel, zero,
+or one. Set `Swizzle.A` to `RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE` to ignore
+transparency. Only sRGB target views encode the output as sRGB.
+Java-created targets have no backing color view or swap chain, so passing one
+returns `RADIENT_STATUS_INVALID_ARGUMENT`.
 
 ## Pixel readback
 

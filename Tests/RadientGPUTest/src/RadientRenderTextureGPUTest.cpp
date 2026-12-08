@@ -109,7 +109,7 @@ protected:
         Data.AddMip(pBlob);
     }
 
-    // Start with a 2:1 texture drawn in the default RGBA mode.
+    // Start with a 2:1 texture drawn in the default identity mapping.
     // The centered 64x32 image should leave 16 dark gray rows above and below it.
     // The red band stays opaque, the blue region blends with the checkerboard,
     // and the transparent green region shows only the checkerboard.
@@ -175,12 +175,12 @@ protected:
     // aspect-ratio calculation. Keep the previous image outside the destination.
     void DrawReference(const RadientRect& Bounds)
     {
-        const RadientRect Dst           = Attribs.DstRect.Width == 0 ? FullTarget : Attribs.DstRect;
-        const bool        SingleChannel = Attribs.DisplayMode >= RADIENT_TEXTURE_DISPLAY_MODE_RED;
+        const RadientRect Dst    = Attribs.DstRect.Width == 0 ? FullTarget : Attribs.DstRect;
+        const bool        Encode = pOutput->GetDesc().Format == TEX_FORMAT_RGBA8_UNORM_SRGB;
         const float4      Red{1, 0, 0, 1};
         const float4      Green{0, 1, 0, 0};
         float4            Blue = float4{64, 128, 192, 96} / 255.f;
-        if (Attribs.IsSRGB && !SingleChannel)
+        if (Attribs.IsSRGB)
             Blue = SRGBAToLinear(Blue);
 
         // Each color boundary spans one source texel under magnification.
@@ -191,7 +191,9 @@ protected:
             const float Distance = static_cast<float>(Coord) + 0.5f - static_cast<float>(Edge);
             return std::clamp(0.5f + Distance / TexelSize, 0.f, 1.f);
         };
-        const auto Byte = [](float Value) {
+        const auto Byte = [Encode](float Value) {
+            if (Encode)
+                Value = LinearToGamma(Value);
             return static_cast<Uint8>(std::lround(Value * 255.f));
         };
         const bool IsGL = pDevice->GetDeviceInfo().IsGLDevice();
@@ -205,23 +207,23 @@ protected:
                 Pixel& Result = Expected[Y][X];
                 if (X < Bounds.X || X >= Bounds.X + Bounds.Width || Y < Bounds.Y || Y >= Bounds.Y + Bounds.Height)
                 {
-                    Result = {29, 29, 29, 255}; // Letterbox gray, sRGB encoded.
+                    const Uint8 Bar = Byte(0.012f);
+                    Result          = {Bar, Bar, Bar, 255};
                     continue;
                 }
 
-                const float  Right = Weight(X, Bounds.X + Bounds.Width / 2, TexelWidth);
-                const float4 Color = lerp(Red, lerp(Blue, Green, Right), Below);
-                if (SingleChannel)
-                {
-                    const Uint8 Value = Byte(Color[Attribs.DisplayMode - RADIENT_TEXTURE_DISPLAY_MODE_RED]);
-                    Result            = {Value, Value, Value, 255};
-                    continue;
-                }
-
-                const float Gray  = (X / 8 + Row / 8) % 2 == 0 ? 0.27f : 0.16f;
-                const float Alpha = Attribs.DisplayMode == RADIENT_TEXTURE_DISPLAY_MODE_RGBA ? Color.a : 1.f;
+                const float  Right  = Weight(X, Bounds.X + Bounds.Width / 2, TexelWidth);
+                const float4 Color  = lerp(Red, lerp(Blue, Green, Right), Below);
+                const auto   Select = [&](RADIENT_TEXTURE_COMPONENT_SWIZZLE Selector, float Identity) {
+                    const float Values[] = {Identity, 0.f, 1.f, Color.r, Color.g, Color.b, Color.a};
+                    return Values[Selector];
+                };
+                const auto&  Map = Attribs.Swizzle;
+                const float4 Mapped{Select(Map.R, Color.r), Select(Map.G, Color.g),
+                                    Select(Map.B, Color.b), Select(Map.A, Color.a)};
+                const float  Gray = (X / 8 + Row / 8) % 2 == 0 ? 0.27f : 0.16f;
                 for (Uint32 C = 0; C < 3; ++C)
-                    Result[C] = Byte(LinearToGamma(lerp(Gray, Color[C], Alpha)));
+                    Result[C] = Byte(lerp(Gray, Mapped[C], Mapped.a));
                 Result[3] = 255;
             }
         }
@@ -283,18 +285,41 @@ protected:
 
 TEST_F(RadientRenderTextureGPUTest, DisplaysAtlasChannelsOnSRGBTarget)
 {
-    // Magnify a 16x8 atlas region by 4x. Initialize() checks RGBA compositing.
-    // RGB should reveal the transparent green texels. Each single-channel mode
-    // should reproduce the stored value as gray without an extra sRGB conversion.
-    // Alpha should show the red band as white, the blue region as gray (96),
-    // and the green region as black, with filtered transitions between them.
+    // Magnify an atlas region. Check every pixel after filtering, swizzling,
+    // checkerboard compositing and hardware sRGB encoding, in that order.
     ASSERT_NO_FATAL_FAILURE(Initialize(16, TEX_FORMAT_RGBA8_UNORM_SRGB));
-    for (auto Mode : {RADIENT_TEXTURE_DISPLAY_MODE_RGB, RADIENT_TEXTURE_DISPLAY_MODE_RED,
-                      RADIENT_TEXTURE_DISPLAY_MODE_GREEN, RADIENT_TEXTURE_DISPLAY_MODE_BLUE,
-                      RADIENT_TEXTURE_DISPLAY_MODE_ALPHA})
+    constexpr auto R    = RADIENT_TEXTURE_COMPONENT_SWIZZLE_R;
+    constexpr auto G    = RADIENT_TEXTURE_COMPONENT_SWIZZLE_G;
+    constexpr auto B    = RADIENT_TEXTURE_COMPONENT_SWIZZLE_B;
+    constexpr auto A    = RADIENT_TEXTURE_COMPONENT_SWIZZLE_A;
+    constexpr auto Zero = RADIENT_TEXTURE_COMPONENT_SWIZZLE_ZERO;
+    constexpr auto One  = RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE;
+
+    // Reject out-of-range selectors before recording a draw.
+    for (auto Member : {&RadientTextureComponentMapping::R, &RadientTextureComponentMapping::G,
+                        &RadientTextureComponentMapping::B, &RadientTextureComponentMapping::A})
     {
-        SCOPED_TRACE(Mode);
-        Attribs.DisplayMode = Mode;
+        Attribs.Swizzle.*Member = RADIENT_TEXTURE_COMPONENT_SWIZZLE_COUNT;
+        EXPECT_EQ(pRenderer->RenderTexture(Attribs), RADIENT_STATUS_INVALID_ARGUMENT);
+        Attribs.Swizzle = {};
+    }
+
+    // Force opaque RGB, replicate individual channels, isolate metallic-roughness,
+    // and route decoded color into alpha while moving source alpha into RGB.
+    const RadientTextureComponentMapping Mappings[] = {
+        {R, G, B, One},
+        {R, R, R, One},
+        {G, G, G, One},
+        {B, B, B, One},
+        {A, A, A, One},
+        {Zero, G, B, One},
+        {B, A, R, G},
+        {One, R, G, Zero},
+    };
+    for (const auto& Mapping : Mappings)
+    {
+        SCOPED_TRACE(&Mapping - Mappings);
+        Attribs.Swizzle = Mapping;
         ASSERT_EQ(pRenderer->RenderTexture(Attribs), RADIENT_STATUS_OK);
         DrawReference(Centered);
         ASSERT_NO_FATAL_FAILURE(ExpectImage());
@@ -311,8 +336,9 @@ TEST_F(RadientRenderTextureGPUTest, SwitchesAtlasSlices)
     const auto                          Data = MakeTextureData(Blob, Params);
     RefCntAutoPtr<IRadientTextureAsset> pSecond;
     ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pSecond)));
-    Attribs.pTexture    = pSecond;
-    Attribs.DisplayMode = RADIENT_TEXTURE_DISPLAY_MODE_RGB;
+    Attribs.pTexture  = pSecond;
+    Attribs.IsSRGB    = False;
+    Attribs.Swizzle.A = RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE;
     ASSERT_NO_FATAL_FAILURE(RenderWhenReady());
 
     // This slice is drawn 1:1, so its RGB values should match the source.
@@ -337,8 +363,8 @@ TEST_F(RadientRenderTextureGPUTest, DrawsMipmappedAtlasRegionInsideFrame)
     // Its 16x8 RGB preview should replace only the top-left corner of the
     // upper gray bar. The rest of the original RGBA preview must stay intact.
     ASSERT_NO_FATAL_FAILURE(Initialize(32, TEX_FORMAT_RGBA8_UNORM, True));
-    Attribs.DisplayMode = RADIENT_TEXTURE_DISPLAY_MODE_RGB;
-    Attribs.DstRect     = {0, 0, 16, 8};
+    Attribs.Swizzle.A = RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE;
+    Attribs.DstRect   = {0, 0, 16, 8};
     ASSERT_TRUE(IsPendingOrOK(pRenderer->BeginFrame({})));
     EXPECT_EQ(pRenderer->RenderTexture(Attribs), RADIENT_STATUS_OK);
     EXPECT_EQ(pRenderer->EndFrame(), RADIENT_STATUS_OK);
@@ -353,7 +379,8 @@ TEST_F(RadientRenderTextureGPUTest, DrawsMipmappedAtlasRegionInsideFrame)
 TEST_F(RadientRenderTextureGPUTest, PreservesAtlasTexelDetail)
 {
     ASSERT_NO_FATAL_FAILURE(CreateTarget(TEX_FORMAT_RGBA8_UNORM, 256));
-    Attribs.DisplayMode = RADIENT_TEXTURE_DISPLAY_MODE_RED;
+    Attribs.Swizzle = {RADIENT_TEXTURE_COMPONENT_SWIZZLE_R, RADIENT_TEXTURE_COMPONENT_SWIZZLE_R,
+                       RADIENT_TEXTURE_COMPONENT_SWIZZLE_R, RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE};
 
     auto CheckPattern = [&](Uint32 Width, Uint32 Height, Uint32 Scale) {
         SCOPED_TRACE(::testing::Message() << Width << "x" << Height << " at 1/" << Scale);
@@ -408,8 +435,13 @@ TEST_F(RadientRenderTextureGPUTest, BlendsOnlyUploadedAtlasMips)
     ASSERT_NO_FATAL_FAILURE(AddMip(Data, std::vector<Pixel>(95 * 7, Pixel{0, 0, 0, 255})));
     ASSERT_NO_FATAL_FAILURE(AddMip(Data, std::vector<Pixel>(47 * 3, Pixel{255, 255, 255, 255})));
     ASSERT_TRUE(IsPendingOrOK(pAssets->LoadTexture(MakeTextureDataLoadInfo(Data), &pTexture)));
-    Attribs.pTexture            = pTexture;
-    Attribs.DisplayMode         = RADIENT_TEXTURE_DISPLAY_MODE_RED;
+    Attribs.pTexture = pTexture;
+    Attribs.Swizzle  = {
+        RADIENT_TEXTURE_COMPONENT_SWIZZLE_R,
+        RADIENT_TEXTURE_COMPONENT_SWIZZLE_R,
+        RADIENT_TEXTURE_COMPONENT_SWIZZLE_R,
+        RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE,
+    };
     Attribs.PreserveAspectRatio = False;
     ASSERT_NO_FATAL_FAILURE(RenderWhenReady());
     ASSERT_EQ(RadientTextureAssetManager::GetTextureBindingIdentity(pTexture).StandaloneResourceId, 0u);
@@ -433,7 +465,7 @@ TEST_F(RadientRenderTextureGPUTest, KeepsThinTexturesVisible)
 {
     ASSERT_NO_FATAL_FAILURE(CreateTarget(TEX_FORMAT_RGBA8_UNORM));
     constexpr Pixel White{255, 255, 255, 255};
-    constexpr Pixel Gray{29, 29, 29, 255};
+    constexpr Pixel Gray{3, 3, 3, 255};
     for (const auto& Params : {TestTextureParams{256, 1}, TestTextureParams{1, 256}, TestTextureParams{64, 1}})
     {
         SCOPED_TRACE(::testing::Message() << Params.Width << "x" << Params.Height);
@@ -472,11 +504,11 @@ TEST_F(RadientRenderTextureGPUTest, KeepsThinTexturesVisible)
 TEST_F(RadientRenderTextureGPUTest, FitsStandaloneTextureAndPreservesSurroundingPixels)
 {
     // The 128x64 source exceeds the 64x64 atlas. Stretch it over the entire
-    // target using a linear source view. The blue region should be encoded
-    // from linear (64, 128, 192) to approximately (137, 188, 225) on output.
+    // UNORM target using a linear source view. The blue region should retain
+    // the original (64, 128, 192) values without output encoding.
     ASSERT_NO_FATAL_FAILURE(Initialize(128, TEX_FORMAT_RGBA8_UNORM));
     Attribs.pDeviceContext      = pContext;
-    Attribs.DisplayMode         = RADIENT_TEXTURE_DISPLAY_MODE_RGB;
+    Attribs.Swizzle.A           = RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE;
     Attribs.PreserveAspectRatio = False;
     Attribs.IsSRGB              = False;
     ASSERT_EQ(pRenderer->RenderTexture(Attribs), RADIENT_STATUS_OK);
@@ -484,7 +516,7 @@ TEST_F(RadientRenderTextureGPUTest, FitsStandaloneTextureAndPreservesSurrounding
 
     // Overlay the same texture using its sRGB view. The image should occupy
     // rows 12-27, with eight gray rows above and below it inside the rectangle.
-    // Blue should now read back as (64, 128, 192). Every pixel outside the
+    // Blue should now read back as (13, 55, 134). Every pixel outside the
     // rectangle must retain the stretched image from the previous draw.
     Attribs.DstRect             = {8, 4, 32, 32};
     Attribs.PreserveAspectRatio = True;

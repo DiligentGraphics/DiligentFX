@@ -1,6 +1,5 @@
 #include "FullScreenTriangleVSOutput.fxh"
 #include "AtlasSampling.fxh"
-#include "SRGBUtilities.fxh"
 
 Texture2DArray g_Texture;
 SamplerState   g_Texture_sampler;
@@ -12,8 +11,14 @@ cbuffer cbRenderTextureAttribs
     float2 FitBias;
     float  TextureSlice;
     uint   MipLevelCount;
-    uint   DisplayMode;
+    uint   Swizzle;
     uint   CoversEntireSlice;
+}
+
+// See PackSwizzle(). Keep the vector index valid even for constant selectors.
+float SelectComponent(float4 Texel, uint Index)
+{
+    return Index < 4u ? Texel[Index & 3u] : float(Index - 4u);
 }
 
 void main(in  FullScreenTriangleVSOutput VSOut,
@@ -33,31 +38,16 @@ void main(in  FullScreenTriangleVSOutput VSOut,
     {
         RGB = float3(0.012, 0.012, 0.012);
     }
-    else if (DisplayMode == 0u) // RGBA
-    {
-        const uint2 Tile = uint2(VSOut.f4PixelPos.xy) / 8u;
-        const float Gray = ((Tile.x ^ Tile.y) & 1u) != 0u ? 0.16 : 0.27;
-        RGB = lerp(float3(Gray, Gray, Gray), Texel.rgb, saturate(Texel.a));
-    }
-    else if (DisplayMode == 1u) // RGB
-    {
-        RGB = Texel.rgb;
-    }
     else
     {
-        // Single-channel previews display the stored value directly. Cancel
-        // the automatic sRGB encoding when writing to an sRGB target.
-        const float Value = Texel[DisplayMode - 2u];
-        RGB = float3(Value, Value, Value);
-#if OUTPUT_IS_SRGB
-        RGB = SRGBToLinear(RGB);
-#endif
-        Color = float4(RGB, 1.0);
-        return;
+        const float4 Mapped = float4(SelectComponent(Texel, Swizzle & 255u),
+                                     SelectComponent(Texel, (Swizzle >> 8u) & 255u),
+                                     SelectComponent(Texel, (Swizzle >> 16u) & 255u),
+                                     SelectComponent(Texel, Swizzle >> 24u));
+        const uint2 Tile = uint2(VSOut.f4PixelPos.xy) / 8u;
+        const float Gray = ((Tile.x ^ Tile.y) & 1u) != 0u ? 0.16 : 0.27;
+        RGB = lerp(float3(Gray, Gray, Gray), Mapped.rgb, saturate(Mapped.a));
     }
 
-#if CONVERT_OUTPUT_TO_SRGB
-    RGB = LinearToSRGB(RGB);
-#endif
     Color = float4(RGB, 1.0);
 }

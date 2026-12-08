@@ -200,7 +200,7 @@ public final class RendererTest {
 
                 RadientRenderTextureAttribs preview = new RadientRenderTextureAttribs();
                 descriptorEqual(new RadientRect(), preview.DstRect);
-                equal(RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_RGBA, preview.DisplayMode);
+                descriptorEqual(new RadientTextureComponentMapping(), preview.Swizzle);
                 equal(true, preview.PreserveAspectRatio);
                 equal(false, preview.IsSRGB);
                 preview.pTexture = f.ready(f.asset(loaded.ppTexture, loaded.returnValue));
@@ -212,7 +212,8 @@ public final class RendererTest {
                 preview.DstRect.Y = 3;
                 preview.DstRect.Width = 16;
                 preview.DstRect.Height = 8;
-                preview.DisplayMode = RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA;
+                preview.Swizzle.R = RADIENT_TEXTURE_COMPONENT_SWIZZLE.RADIENT_TEXTURE_COMPONENT_SWIZZLE_ZERO;
+                preview.Swizzle.A = RADIENT_TEXTURE_COMPONENT_SWIZZLE.RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE;
                 preview.PreserveAspectRatio = false;
                 preview.IsSRGB = true;
                 equal(RADIENT_STATUS_INVALID_ARGUMENT, renderer.RenderTexture(preview));

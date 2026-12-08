@@ -178,7 +178,8 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         assert.equal(renderer.RenderTexture({pTexture, pRenderTarget}), INVALID_ARGUMENT);
         assert.equal(renderer.RenderTexture({
             pTexture, pRenderTarget, DstRect: {X: 2, Y: 3, Width: 16, Height: 8},
-            DisplayMode: constants.RADIENT_TEXTURE_DISPLAY_MODE.RADIENT_TEXTURE_DISPLAY_MODE_ALPHA,
+            Swizzle: {R: constants.RADIENT_TEXTURE_COMPONENT_SWIZZLE.RADIENT_TEXTURE_COMPONENT_SWIZZLE_ZERO,
+                A: constants.RADIENT_TEXTURE_COMPONENT_SWIZZLE.RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE},
             PreserveAspectRatio: false, IsSRGB: true,
         }), INVALID_ARGUMENT);
     });

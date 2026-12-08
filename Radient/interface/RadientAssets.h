@@ -487,6 +487,31 @@ struct RadientMeshAssetDesc
 typedef struct RadientMeshAssetDesc RadientMeshAssetDesc;
 
 
+/// Selects the source of one output component after texture sampling.
+DILIGENT_TYPED_ENUM(RADIENT_TEXTURE_COMPONENT_SWIZZLE, Uint8)
+{
+    /// Use the corresponding input component.
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_IDENTITY = 0,
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_ZERO,
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_ONE,
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_R,
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_G,
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_B,
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_A,
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE_COUNT
+};
+
+/// Each selector reads from the original sampled texel.
+struct RadientTextureComponentMapping
+{
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE R DEFAULT_INITIALIZER(RADIENT_TEXTURE_COMPONENT_SWIZZLE_IDENTITY);
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE G DEFAULT_INITIALIZER(RADIENT_TEXTURE_COMPONENT_SWIZZLE_IDENTITY);
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE B DEFAULT_INITIALIZER(RADIENT_TEXTURE_COMPONENT_SWIZZLE_IDENTITY);
+    RADIENT_TEXTURE_COMPONENT_SWIZZLE A DEFAULT_INITIALIZER(RADIENT_TEXTURE_COMPONENT_SWIZZLE_IDENTITY);
+};
+typedef struct RadientTextureComponentMapping RadientTextureComponentMapping;
+
+
 /// Typed color formats for texture data and texture asset descriptions.
 /// UNORM components represent values in [0, 1]; SNORM components represent values in [-1, 1].
 /// The formats accepted as decoded input are listed in RadientTextureData::Format.
