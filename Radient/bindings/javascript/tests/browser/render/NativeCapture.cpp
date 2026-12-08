@@ -28,24 +28,14 @@
 
 #include "Image.h"
 #include "ImageTools.h"
-#include "ScreenCapture.hpp"
 
 #include <cstdio>
-#include <memory>
 #include <vector>
 
 namespace Diligent
 {
 namespace
 {
-
-struct CaptureState
-{
-    RefCntAutoPtr<IDeviceContext>  Context;
-    std::unique_ptr<ScreenCapture> Capture;
-};
-
-std::unique_ptr<CaptureState> State;
 
 bool WritePNG(const char* Path, const Uint8* Pixels, Uint32 Width, Uint32 Height, Uint32 Stride)
 {
@@ -70,75 +60,34 @@ bool WritePNG(const char* Path, const Uint8* Pixels, Uint32 Width, Uint32 Height
 
 } // namespace
 
-RADIENT_STATUS BeginBrowserImageCapture(IRadientEngine* pEngine, IRadientRenderTarget* pTarget)
+RADIENT_STATUS SaveBrowserImageCapture(IRadientPixelReadback* pReadback, const char* Path)
 {
-    if (!pEngine || !pTarget)
+    if (!pReadback || !Path)
         return RADIENT_STATUS_INVALID_ARGUMENT;
-    ISwapChain* const pSwapChain = pTarget->GetSwapChain();
-    if (!pSwapChain || !(pSwapChain->GetDesc().Usage & SWAP_CHAIN_USAGE_COPY_SOURCE))
-        return RADIENT_STATUS_INVALID_OPERATION;
-    if (State && State->Capture->GetNumPendingCaptures() != 0)
-        return RADIENT_STATUS_INVALID_OPERATION;
-    try
-    {
-        // The engine supplies the shared device and context for the target.
-        RefCntAutoPtr<IRadientBackend> Backend;
-        const RADIENT_STATUS           Status = pEngine->GetBackend(&Backend);
-        if (RADIENT_FAILED(Status))
-            return Status;
-        if (!State)
-        {
-            State          = std::make_unique<CaptureState>();
-            State->Context = Backend->GetNativeImmediateContext();
-            State->Capture = std::make_unique<ScreenCapture>(Backend->GetNativeDevice());
-        }
-        // Queue the copy before Present releases the current canvas texture.
-        State->Capture->Capture(pSwapChain, State->Context, 0);
-        return RADIENT_STATUS_OK;
-    }
-    catch (...)
-    {
-        State.reset();
-        return RADIENT_STATUS_FAILED;
-    }
-}
 
-RADIENT_STATUS SaveBrowserImageCapture(const char* Path)
-{
-    if (!State || !Path)
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-    ScreenCapture::CaptureInfo Capture = State->Capture->GetCapture();
-    if (!Capture)
-        return RADIENT_STATUS_PENDING;
-
-    MappedTextureSubresource Mapped;
-    State->Context->MapTextureSubresource(Capture.pTexture, 0, 0, MAP_READ, MAP_FLAG_DO_NOT_WAIT, nullptr, Mapped);
-    if (!Mapped.pData)
-        return RADIENT_STATUS_FAILED;
+    RadientMappedPixels Pixels;
+    const RADIENT_STATUS Status = pReadback->Map(Pixels);
+    if (Status != RADIENT_STATUS_OK)
+        return Status;
 
     bool Written = false;
     try
     {
-        const TextureDesc& Desc = Capture.pTexture->GetDesc();
-        // Convert BGRA surfaces when needed, and remove GPU row padding. No
-        // canvas/compositor color conversion is involved in the captured pixels.
-        const std::vector<Uint8> Pixels = Image::ConvertImageData(
-            Desc.Width, Desc.Height, static_cast<const Uint8*>(Mapped.pData),
-            static_cast<Uint32>(Mapped.Stride), Desc.Format, TEX_FORMAT_RGBA8_UNORM, true, false);
-        Written = WritePNG(Path, Pixels.data(), Desc.Width, Desc.Height, Desc.Width * 4);
+        // WebGPU canvas rows are top-down. The encoder accepts the mapped
+        // stride directly and drops alpha for the RGB golden images.
+        const auto& Desc = pReadback->GetDesc();
+        if ((Desc.Format == RADIENT_TEXTURE_FORMAT_RGBA8_UNORM || Desc.Format == RADIENT_TEXTURE_FORMAT_RGBA8_UNORM_SRGB) &&
+            Pixels.RowStride > 0 && Pixels.RowStride <= UINT32_MAX)
+        {
+            Written = WritePNG(Path, static_cast<const Uint8*>(Pixels.pData), Desc.Width, Desc.Height, static_cast<Uint32>(Pixels.RowStride));
+        }
     }
     catch (...)
     {
         Written = false;
     }
-    State->Context->UnmapTextureSubresource(Capture.pTexture, 0, 0);
-    State->Capture->RecycleStagingTexture(std::move(Capture.pTexture));
+    pReadback->Unmap();
     return Written ? RADIENT_STATUS_OK : RADIENT_STATUS_FAILED;
-}
-
-void ReleaseBrowserImageCapture()
-{
-    State.reset();
 }
 
 RADIENT_STATUS CompareBrowserImages(const char* ActualPath, const char* ReferencePath, const char* DifferencePath, Uint32 MaxChannelError, float MaxBadPixelRatio, BrowserImageComparison& Result)

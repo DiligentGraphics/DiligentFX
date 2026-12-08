@@ -26,7 +26,7 @@
 
 #pragma once
 
-#include "../../../BrowserNative.h"
+#include "../../../../../interface/RadientPixelReadback.h"
 
 namespace Diligent
 {
@@ -43,9 +43,7 @@ struct BrowserImageComparison
     Uint32 MaxDifference   = 0;
 };
 
-RADIENT_STATUS BeginBrowserImageCapture(IRadientEngine* pEngine, IRadientRenderTarget* pTarget);
-RADIENT_STATUS SaveBrowserImageCapture(const char* Path);
-void           ReleaseBrowserImageCapture();
+RADIENT_STATUS SaveBrowserImageCapture(IRadientPixelReadback* pReadback, const char* Path);
 RADIENT_STATUS CompareBrowserImages(const char* ActualPath, const char* ReferencePath, const char* DifferencePath, Uint32 MaxChannelError, float MaxBadPixelRatio, BrowserImageComparison& Result);
 
 } // namespace Diligent

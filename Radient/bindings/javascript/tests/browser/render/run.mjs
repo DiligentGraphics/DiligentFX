@@ -5,7 +5,7 @@ const options = config.test;
 const results = [];
 const caseResults = [];
 const start = performance.now();
-let browser, renderer, manager, view, target, environment, wasm;
+let browser, renderer, manager, view, target, readback, environment, wasm;
 let frame = 0;
 let reported = false;
 const gpuErrors = [];
@@ -88,16 +88,17 @@ async function render(importer, writer, asset, capture, deadline) {
         const envLoaded = check(api.GetRadientAssetLoadStatus(environment), "Environment load");
         const begun = check(renderer.BeginFrame({Time: frame++ / 60, DeltaTime: 1 / 60}), "BeginFrame");
         let status;
-        let capturing = false;
         try {
             status = check(renderer.Render({pView: view}), "Render");
         } finally {
             check(renderer.EndFrame(), "EndFrame");
         }
         const ready = imported === 0 && loaded === 0 && envLoaded === 0 && begun === 0 && status === 0;
-        if (ready && capture) {
-            check(api.BeginBrowserImageCapture(browser.engine, target), "Begin capture");
-            capturing = true;
+        const capturing = ready && capture;
+        if (capturing) {
+            // Record the copy while the target still owns this frame's back buffer.
+            readback ??= value(browser.engine.CreatePixelReadback(), "CreatePixelReadback");
+            check(renderer.ReadPixels({pRenderTarget: target, pReadback: readback}), "ReadPixels");
         }
         browser.present(target);
         // Presentation and readback callbacks must run on the browser event loop.
@@ -105,7 +106,7 @@ async function render(importer, writer, asset, capture, deadline) {
         await delay();
         if (gpuErrors.length) throw new Error(gpuErrors.join("\n"));
         if (capturing) {
-            while (check(api.SaveBrowserImageCapture(capture), "Save capture") !== 0) {
+            while (check(api.SaveBrowserImageCapture(readback, capture), "Save capture") === api.RADIENT_STATUS.RADIENT_STATUS_PENDING) {
                 if (performance.now() > deadline) throw new Error("Timed out waiting for GPU readback");
                 await delay();
             }
@@ -200,10 +201,12 @@ async function runCase(test) {
             await progress(`${errors.length ? "FAIL" : "PASS"} ${capture.name}: ${result.seconds.toFixed(2)}s${errors.length ? " — " + errors.join("; ") : ""}`);
         }
     } catch (error) {
+        // A timed-out copy may still be pending. Start the next case with an idle readback.
+        readback?.dispose();
+        readback = null;
         results.push({name: test.name, errors: [String(error.stack ?? error)], seconds: seconds(started)});
         await progress(`FAIL ${test.name}: ${error.message}`);
     } finally {
-        browser.api.ReleaseBrowserImageCapture();
         check(view.SetCamera(browser.api.InvalidRadientEntityID));
         check(view.SetScene(null));
         for (const object of owned.reverse()) object.dispose();
@@ -252,10 +255,10 @@ try {
         Skybox: {Source: browser.api.RADIENT_SKYBOX_SOURCE.RADIENT_SKYBOX_SOURCE_PREFILTERED_ENVIRONMENT, MipLevel: 1}}));
     for (const test of selected) await runCase(test);
     await progress(`Suite completed: ${selected.length} cases, ${results.length} results, ${seconds(start).toFixed(2)}s`);
-    view.dispose(); target.dispose(); renderer.dispose(); environment.dispose(); manager.dispose(); browser.dispose();
+    readback?.dispose(); view.dispose(); target.dispose(); renderer.dispose(); environment.dispose(); manager.dispose(); browser.dispose();
     await report();
 } catch (error) {
-    browser?.api.ReleaseBrowserImageCapture();
+    readback?.dispose();
     view?.dispose(); target?.dispose(); renderer?.dispose(); environment?.dispose(); manager?.dispose(); browser?.dispose();
     await report(error);
 }

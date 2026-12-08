@@ -537,14 +537,14 @@ supports one outstanding copy. Call `readback.dispose()` at shutdown.
 
 Build `RadientBrowserRenderTest` in a WebGPU-enabled Emscripten configuration.
 It links the production Radient library and generated bindings, plus test-only
-image capture/comparison helpers. `RadientWasm` does not contain those helpers.
+PNG encoding and image comparison helpers. `RadientWasm` does not contain those helpers.
 
 The suite reads `Tests/RadientRenderTest/assets/RadientRenderTests.json` unchanged.
 Every entry, animation timestamp, and debug visualization runs by default at
 512 x 512 pixels. A single browser page and Wasm instance share the engine,
-renderer, and view across all cases. Scene import, cameras, lighting, animation,
-and frame preparation all run through the JavaScript bindings. Native code only
-captures the GPU image, compares pixels, and encodes PNG files.
+renderer, view, and pixel readback across cases. Scene import, cameras, lighting,
+animation, frame preparation, and readback requests all use the production
+JavaScript bindings.
 
 Provide a checkout of glTF-Sample-Assets and the `radient` branch of
 DiligentGraphics/DiligentTestData. Chrome references live in
@@ -579,8 +579,10 @@ modify references. By default,
 RGB comparison permits a channel error of 2 and a bad-pixel ratio of 0.0001,
 matching the native CI defaults; manifest overrides are honored.
 
-Capture copies the back buffer before presentation and polls a fence while
-yielding to the browser. It never uses `WaitForIdle()` or a browser screenshot.
+The runner calls `renderer.ReadPixels()` before presenting the canvas. After
+presentation it polls `SaveBrowserImageCapture(readback, path)`, yielding to
+the browser while the copy is pending. The helper maps the readback, encodes
+the PNG directly from the mapped rows, and unmaps it for the next capture.
 The test runner passes `{enableCapture: true}` as the second argument to
 `browser.createCanvasRenderTarget()` to enable copy-source usage on the target's
 swap chain. Capture is disabled by default.
