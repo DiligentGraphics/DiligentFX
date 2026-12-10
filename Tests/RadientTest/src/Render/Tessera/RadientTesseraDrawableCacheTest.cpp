@@ -44,6 +44,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <initializer_list>
+#include <iterator>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -718,6 +720,32 @@ std::vector<const RadientDrawableSlot*> GetDrawableSlotsForEntity(
         }
     }
     return Slots;
+}
+
+// Each expected material ID corresponds to a primitive in mesh order. Use the
+// geometry range to find that primitive in its expected alpha draw list.
+void ExpectPrimitiveMaterials(const RadientTesseraDrawableCache&        Cache,
+                              const GLTF::Model&                        Model,
+                              const TestDrawableMeshProvider::MeshData& Mesh,
+                              RadientEntityID                           Entity,
+                              std::initializer_list<Uint32>             MaterialIds)
+{
+    ASSERT_EQ(GetDrawableSlotsForEntity(Cache, Entity).size(), MaterialIds.size());
+    size_t PrimitiveIndex = 0;
+    for (Uint32 MaterialId : MaterialIds)
+    {
+        SCOPED_TRACE(PrimitiveIndex);
+        const GLTF::Primitive&               Primitive = Model.Meshes[0].Primitives[PrimitiveIndex++];
+        const GLTF::Material::ALPHA_MODE     AlphaMode = static_cast<GLTF::Material::ALPHA_MODE>(Model.Materials[MaterialId].Attribs.AlphaMode);
+        const RadientDrawList::ItemListType& Items =
+            Cache.GetDrawList(static_cast<PBR_Renderer::ALPHA_MODE>(AlphaMode)).GetItems();
+        const auto It = std::find_if(Items.begin(), Items.end(), [&](const RadientDrawItem& Item) {
+            const RadientDrawableSlot* pSlot = Cache.GetDrawableSlot(Item.DrawableID);
+            return pSlot != nullptr && DrawableSlotMatchesPrimitive(*pSlot, Model, Primitive, Entity, AlphaMode);
+        });
+        ASSERT_NE(It, Items.end());
+        EXPECT_EQ(Cache.GetDrawableSlot(It->DrawableID)->MaterialData.Get(), Mesh.MaterialData[MaterialId].Get());
+    }
 }
 
 void ExpectCachedSceneReferences(const RadientTesseraDrawableCache& Cache,
@@ -1670,6 +1698,38 @@ TEST(RadientTesseraDrawableCacheTest, PendingRenderableMeshUsesLatestRendererWhe
     }
 }
 
+// Two entities share a mesh. Only the entity with overrides should change
+// primitive materials and draw lists, including for a primitive with no mesh material.
+TEST(RadientTesseraDrawableCacheTest, ExpandsSharedMeshWithPerEntityMaterialBindings)
+{
+    TestDrawableMeshProvider           MeshProvider;
+    RadientTesseraDrawableCache        DrawableCache{MeshProvider.GetJointBuffer(), &MeshProvider};
+    RefCntAutoPtr<RadientSceneImpl>    pScene  = RadientSceneImpl::Create();
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
+    RefCntAutoPtr<IRadientMeshAsset>   pMesh   = MakeTestMeshAsset("mesh://drawable-cache-per-entity-bindings", 1);
+
+    GLTF::Model Model;
+    InitTestModel(Model);
+    MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
+    const TestDrawableMeshProvider::MeshData& Mesh = MeshProvider.Meshes.at(pMesh);
+    MeshProvider.SetPrimitiveMaterialAsset(pMesh, 5, nullptr);
+    const RadientEntityID Original = AddRenderableEntity(*pWriter, pMesh);
+    const RadientEntityID Preview  = AddRenderableEntity(*pWriter, pMesh);
+
+    // The final entry for a primitive wins. A null entry restores the mesh
+    // material. An override can also supply a material for an unassigned primitive.
+    const RadientMaterialBinding Bindings[] = {
+        {5, Mesh.Materials[0]}, {1, Mesh.Materials[1]}, {2, Mesh.Materials[2]}, {99, Mesh.Materials[1]}, {1, Mesh.Materials[2]}, {2, nullptr}};
+    ASSERT_EQ(pWriter->SetMaterialBindings(Preview, {Bindings, std::size(Bindings)}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Original, {0, 0, 1, 1, 2});
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, 2, 1, 1, 2, 0});
+}
+
+// Bind a different material while the mesh is pending. Its first drawables
+// should use the new material and the corresponding alpha draw list.
 TEST(RadientTesseraDrawableCacheTest, PendingRenderableMeshAcceptsMaterialBindingsBeforeReady)
 {
     TestDrawableMeshProvider        MeshProvider;
@@ -1681,9 +1741,8 @@ TEST(RadientTesseraDrawableCacheTest, PendingRenderableMeshAcceptsMaterialBindin
     GLTF::Model Model;
     InitTestModel(Model);
 
-    RefCntAutoPtr<IRadientMeshAsset>     pMesh     = MakeTestMeshAsset("mesh://drawable-cache-pending-bindings-change", 1);
-    RefCntAutoPtr<IRadientMaterialAsset> pMaterial = MakeTestMaterialAsset("material://drawable-cache-pending-bindings-change", 1);
-    RefCntAutoPtr<IRadientSceneWriter>   pWriter   = RadientSceneWriterImpl::Create(pScene);
+    RefCntAutoPtr<IRadientMeshAsset>   pMesh   = MakeTestMeshAsset("mesh://drawable-cache-pending-bindings-change", 1);
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
     MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_PENDING);
 
     const RadientEntityID Entity = AddRenderableEntity(*pWriter, pMesh);
@@ -1701,7 +1760,7 @@ TEST(RadientTesseraDrawableCacheTest, PendingRenderableMeshAcceptsMaterialBindin
     // create drawables early or lose the pending renderable.
     RadientMaterialBinding Binding;
     Binding.PrimitiveIndex = 2;
-    Binding.pMaterial      = pMaterial;
+    Binding.pMaterial      = MeshProvider.Meshes.at(pMesh).Materials[2];
 
     RadientMaterialBindingsComponent Bindings;
     Bindings.pBindings    = &Binding;
@@ -1714,7 +1773,8 @@ TEST(RadientTesseraDrawableCacheTest, PendingRenderableMeshAcceptsMaterialBindin
     EXPECT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
     EXPECT_EQ(MeshProvider.NumCalls, 1u);
     ExpectDrawableChangeCounts(DrawableCache, 6u, 0u, 0u);
-    ExpectDrawListsForEntities(DrawableCache, Model, {Entity});
+    // The override moves primitive 2 from the masked list to the blend list.
+    ExpectPrimitiveMaterials(DrawableCache, Model, MeshProvider.Meshes.at(pMesh), Entity, {0, 0, 2, 1, 2, 2});
 }
 
 TEST(RadientTesseraDrawableCacheTest, PendingRenderableMeshChangeExpandsNewMeshOnly)

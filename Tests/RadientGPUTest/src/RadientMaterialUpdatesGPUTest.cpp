@@ -51,6 +51,41 @@ QuadSetups MakeDefaultQuadSetups()
     return Setups;
 }
 
+// Instance the first quad's mesh with the second quad's material. The new
+// instance must match the second quad while the original keeps its own color.
+TEST(RadientMaterialUpdatesGPUTest, RendersPerEntityMaterialOverrideOnSharedMesh)
+{
+    GPUTestingEnvironment::ScopedReset AutoReset;
+    RadientQuadTestScene               Scene;
+    ASSERT_NO_FATAL_FAILURE(Scene.Initialize(MakeDefaultQuadSetups()));
+
+    SampledColors Reference;
+    ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Reference));
+    ASSERT_GT(Reference[0][0], Reference[1][0] + 20);
+    ASSERT_GT(Reference[1][0], Reference[3][0] + 20);
+
+    // The fourth quad is fully discarded by its alpha cutoff. Place the new
+    // instance in front of it so the same readback also detects a missing draw.
+    RefCntAutoPtr<IRadientSceneWriter> pWriter;
+    ASSERT_EQ(Scene.pEngine->CreateSceneWriter(Scene.pScene, &pWriter), RADIENT_STATUS_OK);
+    RadientEntityDesc Desc;
+    Desc.Transform.Position.x = 1.5f;
+    Desc.Transform.Position.z = 0.25f;
+    RadientEntityID Entity    = InvalidRadientEntityID;
+    ASSERT_EQ(pWriter->CreateEntity(Desc, Entity), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMesh(Entity, {Scene.Meshes[0]}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {}), RADIENT_STATUS_OK);
+    const RadientMaterialBinding Binding{0, Scene.Materials[1]};
+    ASSERT_EQ(pWriter->SetMaterialBindings(Entity, {&Binding, 1}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    SampledColors Actual;
+    ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Actual));
+    ExpectSameColor(Actual[3], Reference[1]);
+    ExpectSameColor(Actual[0], Reference[0]);
+}
+
 // Tessera disables transmission and volume. Their presence in the definition
 // must not shift texture metadata in the uploaded shader layout, even after edits.
 TEST(RadientMaterialUpdatesGPUTest, RendersAndUpdatesMaterialsWithDisabledFeatures)

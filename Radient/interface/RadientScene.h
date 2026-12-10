@@ -329,7 +329,7 @@ struct RadientMaterialBinding
     /// Primitive index in the mesh asset.
     Uint32 PrimitiveIndex DEFAULT_INITIALIZER(0);
 
-    /// Material asset.
+    /// Material to use for this entity. Null selects the mesh primitive's material.
     IRadientMaterialAsset* pMaterial DEFAULT_INITIALIZER(nullptr);
 
 #if DILIGENT_CPP_INTERFACE
@@ -351,7 +351,9 @@ typedef struct RadientMaterialBinding RadientMaterialBinding;
 /// Per-primitive material overrides.
 struct RadientMaterialBindingsComponent
 {
-    /// Material bindings. The scene stores a copy.
+    /// Material bindings. The scene stores a copy. Unlisted primitives use their
+    /// mesh material. The last entry for a primitive takes precedence. Indices
+    /// outside the current mesh's primitive range are ignored during rendering.
     const RadientMaterialBinding* pBindings DEFAULT_INITIALIZER(nullptr);
 
     /// Number of material bindings.

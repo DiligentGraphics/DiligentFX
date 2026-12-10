@@ -28,7 +28,9 @@
 
 #include "Assets/RadientAssetManagerImpl.hpp"
 #include "Assets/RadientAssetStatus.hpp"
+#include "Assets/RadientMaterialAssetManager.hpp"
 #include "Scene/RadientSceneImpl.hpp"
+#include "Utilities/RadientAbseilInlinedVector.hpp"
 
 #include "Cast.hpp"
 #include "DebugUtilities.hpp"
@@ -81,6 +83,64 @@ IRadientDrawableMeshProvider& GetDefaultDrawableMeshProvider()
 {
     static RadientAssetDrawableMeshProvider Provider;
     return Provider;
+}
+
+using MaterialOverrides = absl::InlinedVector<IRadientMaterialAsset*, 8>;
+
+MaterialOverrides BuildMaterialOverrides(const RadientMaterialBindingsComponent* pBindings, size_t PrimitiveCount)
+{
+    if (pBindings == nullptr || pBindings->BindingCount == 0)
+        return {};
+
+    MaterialOverrides Overrides(PrimitiveCount, nullptr);
+    for (Uint32 Index = 0; Index < pBindings->BindingCount; ++Index)
+    {
+        const RadientMaterialBinding& Binding = pBindings->pBindings[Index];
+        if (Binding.PrimitiveIndex < PrimitiveCount)
+        {
+            Overrides[Binding.PrimitiveIndex] = Binding.pMaterial;
+        }
+    }
+    return Overrides;
+}
+
+// Only pending materials delay expansion. Empty handles and failed materials
+// are skipped when the remaining primitives are added to their draw lists.
+RADIENT_STATUS ResolvePrimitiveMaterials(const RadientDrawableMesh&                               Mesh,
+                                         const RadientMaterialBindingsComponent*                  pBindings,
+                                         const RadientTesseraMaterialResolveContext&              Context,
+                                         std::vector<RadientTesseraMaterialDataMap::ValueHandle>& MaterialData)
+{
+    const MaterialOverrides Overrides = BuildMaterialOverrides(pBindings, Mesh.Primitives.size());
+    RADIENT_STATUS          Status    = RADIENT_STATUS_OK;
+    MaterialData.resize(Mesh.Primitives.size());
+    for (size_t Index = 0; Index < Mesh.Primitives.size(); ++Index)
+    {
+        const RadientDrawableMeshPrimitive& Primitive = Mesh.Primitives[Index];
+        IRadientMaterialAsset* const        pOverride = Overrides.empty() ? nullptr : Overrides[Index];
+        IRadientMaterialAsset* const        pMaterial = pOverride != nullptr ? pOverride : Primitive.pMaterialAsset;
+        if (Primitive.ElementCount == 0 || pMaterial == nullptr)
+        {
+            continue;
+        }
+
+        // Mesh readiness covers the authored materials. An override can still
+        // be waiting for its own textures when the geometry becomes available.
+        RADIENT_STATUS MaterialStatus = pOverride != nullptr ?
+            RadientMaterialAssetManager::GetGPUResourceStatus(pOverride) :
+            RADIENT_STATUS_OK;
+        if (MaterialStatus == RADIENT_STATUS_OK)
+        {
+            RadientTesseraMaterialResolveResult Result = Context.pMaterialCache->Resolve(Context.ThreadPool, pMaterial);
+            MaterialStatus                             = Result.Data ? Result.Data->GetGPUResourceStatus() : Result.Status;
+            MaterialData[Index]                        = std::move(Result.Data);
+        }
+        if (MaterialStatus == RADIENT_STATUS_PENDING)
+        {
+            Status = RADIENT_STATUS_PENDING;
+        }
+    }
+    return Status;
 }
 
 } // namespace
@@ -159,7 +219,7 @@ RADIENT_STATUS RadientTesseraDrawableCache::SyncScene(
             });
     }
 
-    ResolvePendingRenderableMeshes(MaterialResolveContext);
+    ResolvePendingRenderableMeshes(State, MaterialResolveContext);
 
     if (UpdateLights)
     {
@@ -300,7 +360,9 @@ void RadientTesseraDrawableCache::ProcessRenderableMeshAddedOrUpdated(
     if (Record.DrawableIDs.empty())
     {
         if (!Record.PendingResolution)
-            TryExpandRenderable(Mesh.Entity, Record, MaterialResolveContext);
+        {
+            TryExpandRenderable(Mesh.Entity, Record, Mesh.pMaterialBindings, MaterialResolveContext);
+        }
     }
     else
     {
@@ -452,7 +514,7 @@ void RadientTesseraDrawableCache::RemoveRenderableMorph(RenderableRecord& Record
 
     RenderableMorphState&    State     = *Record.pMorphState;
     RadientTesseraMorphData& MorphData = State.MorphData;
-    const auto              It        = m_MorphDataCache.find(MorphData.GetWeights());
+    const auto               It        = m_MorphDataCache.find(MorphData.GetWeights());
     if (It == m_MorphDataCache.end() || It->second.pMorphData.get() != &MorphData)
     {
         UNEXPECTED("Renderable references morph data missing from the cache");
@@ -461,7 +523,7 @@ void RadientTesseraDrawableCache::RemoveRenderableMorph(RenderableRecord& Record
     }
 
     MorphDataCacheEntry& Entry = It->second;
-    size_t              Index = State.CacheEntryIndex;
+    size_t               Index = State.CacheEntryIndex;
     if (Index >= Entry.Renderables.size() || Entry.Renderables[Index] != &State)
     {
         UNEXPECTED("Morph renderable has an invalid cache entry index");
@@ -477,7 +539,7 @@ void RadientTesseraDrawableCache::RemoveRenderableMorph(RenderableRecord& Record
 
     RenderableMorphState* const pMovedState = Entry.Renderables.back();
     VERIFY(pMovedState != nullptr, "Morph data cache contains a null renderable");
-    Entry.Renderables[Index]    = pMovedState;
+    Entry.Renderables[Index]     = pMovedState;
     pMovedState->CacheEntryIndex = Index;
     Entry.Renderables.pop_back();
 
@@ -562,7 +624,7 @@ void RadientTesseraDrawableCache::ProcessRenderableLightAddedOrUpdated(const Rad
         // Removing and re-adding a light before synchronization is coalesced into
         // an update. The new component may occupy a different storage slot.
         m_LightLists.UpdateAt(It->second.Type, It->second.Index,
-                             {Light.Entity, Light.Light, Light.WorldMatrix, Light.EffectiveVisible});
+                              {Light.Entity, Light.Light, Light.WorldMatrix, Light.EffectiveVisible});
         RecordLightChange(Light.Entity, It->second.Type, RadientLightChangeType::Updated);
     }
 }
@@ -578,6 +640,7 @@ void RadientTesseraDrawableCache::ProcessRenderableLightRemoved(RadientEntityID 
 }
 
 void RadientTesseraDrawableCache::ResolvePendingRenderableMeshes(
+    const RadientSceneState&                    State,
     const RadientTesseraMaterialResolveContext& MaterialResolveContext)
 {
     m_PendingRenderableEntitiesScratch.clear();
@@ -597,7 +660,10 @@ void RadientTesseraDrawableCache::ResolvePendingRenderableMeshes(
             continue;
 
         Record.PendingResolution = false;
-        TryExpandRenderable(Entity, Record, MaterialResolveContext);
+        // The scene may have replaced or removed the bindings since the last attempt.
+        RadientMaterialBindingsComponent Bindings;
+        State.GetMaterialBindings(Entity, Bindings);
+        TryExpandRenderable(Entity, Record, &Bindings, MaterialResolveContext);
     }
     m_PendingRenderableEntitiesScratch.clear();
 }
@@ -605,6 +671,7 @@ void RadientTesseraDrawableCache::ResolvePendingRenderableMeshes(
 bool RadientTesseraDrawableCache::TryExpandRenderable(
     RadientEntityID                             Entity,
     RenderableRecord&                           Record,
+    const RadientMaterialBindingsComponent*     pBindings,
     const RadientTesseraMaterialResolveContext& MaterialResolveContext)
 {
     const RadientDrawableMeshResolveResult ResolveResult = m_MeshProvider.GetDrawableMesh(Record.pMesh);
@@ -629,36 +696,14 @@ bool RadientTesseraDrawableCache::TryExpandRenderable(
 
     const RadientDrawableMesh& Mesh = *ResolveResult.pMesh;
 
-    std::vector<RadientTesseraMaterialDataMap::ValueHandle> MaterialData;
     if (MaterialResolveContext.pMaterialCache == nullptr)
     {
         AddPendingResolution(Entity, Record);
         return false;
     }
 
-    bool HasPendingMaterial = false;
-    MaterialData.resize(Mesh.Primitives.size());
-    for (size_t PrimitiveIndex = 0; PrimitiveIndex < Mesh.Primitives.size(); ++PrimitiveIndex)
-    {
-        const RadientDrawableMeshPrimitive& Primitive = Mesh.Primitives[PrimitiveIndex];
-        if (Primitive.ElementCount == 0 || Primitive.pMaterialAsset == nullptr)
-            continue;
-
-        RadientTesseraMaterialResolveResult MaterialResult =
-            MaterialResolveContext.pMaterialCache->Resolve(
-                MaterialResolveContext.ThreadPool,
-                Primitive.pMaterialAsset);
-        if (!MaterialResult.Data)
-            continue;
-
-        const RADIENT_STATUS MaterialStatus = MaterialResult.Data->GetGPUResourceStatus();
-        if (MaterialStatus == RADIENT_STATUS_PENDING)
-            HasPendingMaterial = true;
-
-        MaterialData[PrimitiveIndex] = std::move(MaterialResult.Data);
-    }
-
-    if (HasPendingMaterial)
+    std::vector<RadientTesseraMaterialDataMap::ValueHandle> MaterialData;
+    if (ResolvePrimitiveMaterials(Mesh, pBindings, MaterialResolveContext, MaterialData) == RADIENT_STATUS_PENDING)
     {
         // The material cache stores weak values. Retain all resolved handles,
         // including failures, while other materials are pending. Otherwise a

@@ -380,6 +380,7 @@ private:
         const RadientTesseraMaterialResolveContext& MaterialResolveContext);
     void ProcessRenderableMeshRemoved(RadientEntityID Entity);
     void ResolvePendingRenderableMeshes(
+        const RadientSceneState&                    State,
         const RadientTesseraMaterialResolveContext& MaterialResolveContext);
 
     void UpdateRenderableSkin(RenderableRecord&           Record,
@@ -399,6 +400,7 @@ private:
     bool TryExpandRenderable(
         RadientEntityID                             Entity,
         RenderableRecord&                           Record,
+        const RadientMaterialBindingsComponent*     pBindings,
         const RadientTesseraMaterialResolveContext& MaterialResolveContext);
 
     RadientDrawableID AllocateDrawableID();
