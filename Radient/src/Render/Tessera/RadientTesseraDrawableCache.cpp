@@ -167,8 +167,6 @@ RADIENT_STATUS RadientTesseraDrawableCache::SyncScene(
 
     const bool UpdateRenderables = (m_SceneRevisions.Drawables != SceneRevisions.Drawables);
     const bool UpdateLights      = (m_SceneRevisions.Lights != SceneRevisions.Lights);
-    const bool UpdateDeformationVisibility =
-        UpdateRenderables || m_SceneRevisions.Visibility != SceneRevisions.Visibility;
 
     const RadientSceneImpl*                            pSceneImpl     = ClassPtrCast<const RadientSceneImpl>(&Scene);
     const RadientSceneState&                           State          = pSceneImpl->GetState();
@@ -202,7 +200,6 @@ RADIENT_STATUS RadientTesseraDrawableCache::SyncScene(
         return RADIENT_STATUS_INVALID_OPERATION;
     }
 
-    const size_t InitialDrawableChangeCount = m_DrawableChanges.size();
     if (UpdateRenderables)
     {
         State.EnumerateRenderableMeshChanges(
@@ -237,10 +234,12 @@ RADIENT_STATUS RadientTesseraDrawableCache::SyncScene(
             });
     }
 
-    // Pending meshes can acquire geometry bindings without a scene revision change.
-    // Only new changes affect visibility; older entries may await geometry preparation.
-    if (UpdateDeformationVisibility || m_DrawableChanges.size() != InitialDrawableChangeCount)
+    // A pending mesh can acquire its first morph state without a scene edit.
+    if (m_DeformationAttachmentsChanged || m_SceneRevisions.Visibility != SceneRevisions.Visibility)
+    {
         RebuildVisibleDeformationDataLists();
+        m_DeformationAttachmentsChanged = false;
+    }
 
     m_SceneRevisions = SceneRevisions;
 
@@ -411,6 +410,7 @@ void RadientTesseraDrawableCache::UpdateRenderableSkin(RenderableRecord&        
             RadientTesseraSkinAttachment{*Entry.pSkinData});
         Record.pSkinAttachment->CacheEntryAttachmentIndex = Entry.Attachments.size();
         Entry.Attachments.push_back(Record.pSkinAttachment.get());
+        m_DeformationAttachmentsChanged = true;
     }
 
     Record.pSkinAttachment->pEffectiveVisible = Record.pEffectiveVisible;
@@ -426,6 +426,7 @@ void RadientTesseraDrawableCache::RemoveRenderableSkin(RenderableRecord& Record)
     if (Record.pSkinAttachment == nullptr)
         return;
 
+    m_DeformationAttachmentsChanged = true;
     RadientTesseraSkinAttachment& Attachment = *Record.pSkinAttachment;
     RadientTesseraSkinData&       SkinData   = Attachment.SkinData;
     const SkinDataKey             Key{SkinData.GetSkin(), SkinData.GetPose()};
@@ -487,6 +488,7 @@ void RadientTesseraDrawableCache::InitializeRenderableMorph(RenderableRecord&   
             RenderableMorphState{*Entry.pMorphData});
         Record.pMorphState->CacheEntryIndex = Entry.Renderables.size();
         Entry.Renderables.push_back(Record.pMorphState.get());
+        m_DeformationAttachmentsChanged = true;
     }
 
     Record.pMorphState->pEffectiveVisible = Record.pEffectiveVisible;
@@ -497,6 +499,7 @@ void RadientTesseraDrawableCache::RemoveRenderableMorph(RenderableRecord& Record
     if (Record.pMorphState == nullptr)
         return;
 
+    m_DeformationAttachmentsChanged = true;
     RenderableMorphState&    State     = *Record.pMorphState;
     RadientTesseraMorphData& MorphData = State.MorphData;
     const auto               It        = m_MorphDataCache.find(MorphData.GetWeights());

@@ -446,10 +446,11 @@ private:
     using MorphDataCache = absl::flat_hash_map<IRadientMorphTargetWeights*, MorphDataCacheEntry>;
     MorphDataCache m_MorphDataCache;
 
-    // Rebuilt only when drawable attachments or effective visibility change.
+    // Rebuilt only when skin or morph membership or effective visibility changes.
     // Frame preparation touches no completely hidden skin/pose pairs or morph weights.
     std::vector<RadientTesseraSkinData*>  m_VisibleSkinData;
     std::vector<RadientTesseraMorphData*> m_VisibleMorphData;
+    bool                                  m_DeformationAttachmentsChanged = false;
 
     // Renderer-specific material data is retained only while an entity waits
     // for all of its primitive materials to become GPU-ready.

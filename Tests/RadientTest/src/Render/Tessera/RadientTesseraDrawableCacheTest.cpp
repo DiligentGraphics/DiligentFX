@@ -2638,7 +2638,7 @@ TEST(RadientTesseraDrawableCacheTest, GroupsVisibleMorphBindingsByWeightsObject)
     MeshProvider.Meshes[pMesh].Mesh.Geometries[0].pMorphTargetData = pGeometryData.get();
 
     std::array<RefCntAutoPtr<IRadientMorphTargetWeights>, 2> Weights;
-    const std::array<Float32, 2>                             ExpectedWeights{0.5f, -0.75f};
+    std::array<Float32, 2>                                   ExpectedWeights{0.5f, -0.75f};
     for (size_t Index = 0; Index < Weights.size(); ++Index)
     {
         ASSERT_EQ(pMesh->CreateMorphTargetWeights(Weights[Index].GetAddressOfEmpty()), RADIENT_STATUS_OK);
@@ -2679,6 +2679,24 @@ TEST(RadientTesseraDrawableCacheTest, GroupsVisibleMorphBindingsByWeightsObject)
     ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
     ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
     EXPECT_EQ(DrawableCache.PrepareMorphTargetData(2), RADIENT_STATUS_NO_CHANGE);
+    ExpectWeights();
+    pScene->ClearPendingRenderChanges();
+
+    // Entity 0 is hidden. Removing entity 2's morph leaves their shared weights
+    // cached but invisible. Reattaching them should publish the pending edit.
+    ASSERT_EQ(pWriter->RemoveComponent(Entities[2], RADIENT_COMPONENT_TYPE_MORPH), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+    pScene->ClearPendingRenderChanges();
+
+    ExpectedWeights[0] = 0.25f;
+    ASSERT_EQ(Weights[0]->SetWeights(0, 1, &ExpectedWeights[0]), RADIENT_STATUS_OK);
+    EXPECT_EQ(DrawableCache.PrepareMorphTargetData(3), RADIENT_STATUS_NO_CHANGE);
+
+    ASSERT_EQ(pWriter->SetMorph(Entities[2], {Weights[0]}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+    EXPECT_EQ(DrawableCache.PrepareMorphTargetData(4), RADIENT_STATUS_OK);
     ExpectWeights();
 }
 
