@@ -36,7 +36,8 @@ MaterialBindingsStorage::MaterialBindingsStorage() = default;
 MaterialBindingsStorage::MaterialBindingsStorage(MaterialBindingsStorage&& Rhs) noexcept :
     Component{Rhs.Component},
     Bindings{std::move(Rhs.Bindings)},
-    Materials{std::move(Rhs.Materials)}
+    Materials{std::move(Rhs.Materials)},
+    Revision{Rhs.Revision}
 {
     FixupPointers();
     Rhs.Component = {};
@@ -48,6 +49,7 @@ MaterialBindingsStorage& MaterialBindingsStorage::operator=(MaterialBindingsStor
 {
     if (this != &Rhs)
     {
+        Revision  = Rhs.Revision;
         Component = Rhs.Component;
         Bindings  = std::move(Rhs.Bindings);
         Materials = std::move(Rhs.Materials);

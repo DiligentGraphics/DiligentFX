@@ -102,6 +102,8 @@ struct RadientDrawableSlot
     IBufferSuballocator* pIndexAllocator  = nullptr;
     Uint32               VertexBufferMask = 0;
 
+    Uint32 PrimitiveIndex = 0;
+
     PBR_Renderer::PSO_FLAGS VertexAttribFlags = PBR_Renderer::PSO_FLAG_NONE;
 
     VALUE_TYPE IndexType          = VT_UNDEFINED;
@@ -327,7 +329,8 @@ private:
         std::unique_ptr<RenderableMorphState> pMorphState;
 
         // True while this entity is waiting for its mesh asset to become drawable.
-        bool PendingResolution = false;
+        bool   PendingResolution        = false;
+        Uint64 MaterialBindingsRevision = 0;
 
         // Drawable IDs produced from this renderable's mesh primitives.
         std::vector<RadientDrawableID> DrawableIDs;
@@ -406,6 +409,9 @@ private:
     RadientDrawableID AllocateDrawableID();
 
     void FreeDrawableID(RadientDrawableID DrawableID);
+    void UpdateExistingPrimitiveMaterials(RenderableRecord& Record, std::vector<RadientTesseraMaterialDataMap::ValueHandle>& MaterialData);
+    void RefreshDrawableSceneReferences(RadientDrawableID DrawableID, const RenderableRecord& Record);
+    void UpdateDrawableAlphaMode(RadientDrawableID DrawableID, PBR_Renderer::ALPHA_MODE AlphaMode);
     void RemoveDrawableFromDrawList(RadientDrawableID DrawableID);
     void AttachDrawableMaterial(RadientDrawableID DrawableID);
     void DetachDrawableMaterial(RadientDrawableID DrawableID);

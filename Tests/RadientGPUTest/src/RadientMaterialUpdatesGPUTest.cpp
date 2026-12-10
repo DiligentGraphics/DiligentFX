@@ -84,6 +84,23 @@ TEST(RadientMaterialUpdatesGPUTest, RendersPerEntityMaterialOverrideOnSharedMesh
     ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Actual));
     ExpectSameColor(Actual[3], Reference[1]);
     ExpectSameColor(Actual[0], Reference[0]);
+
+    // Replace the live override with the fully discarded material, then clear
+    // it. The preview should disappear and return with the mesh's authored color.
+    const RadientMaterialBinding Masked{0, Scene.Materials[3]};
+    ASSERT_EQ(pWriter->SetMaterialBindings(Entity, {&Masked, 1}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Actual));
+    ExpectSameColor(Actual[3], Reference[3]);
+    ExpectSameColor(Actual[0], Reference[0]);
+
+    ASSERT_EQ(pWriter->RemoveComponent(Entity, RADIENT_COMPONENT_TYPE_MATERIAL_BINDINGS), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Actual));
+    ExpectSameColor(Actual[3], Reference[0]);
+    ExpectSameColor(Actual[0], Reference[0]);
 }
 
 // Tessera disables transmission and volume. Their presence in the definition

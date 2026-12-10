@@ -860,6 +860,8 @@ RADIENT_STATUS RadientSceneState::SetMaterialBindings(RadientEntityID Entity, co
 
     BindingStorage.Assign(Bindings);
     Touch(CHANGE_FLAG_DRAWABLES);
+    // The scene revision stays unique even if bindings are removed and recreated between renderer syncs.
+    BindingStorage.Revision = m_SceneRevisions.Drawables;
     RecordRenderableMeshUpdated(E);
     return RADIENT_STATUS_OK;
 }

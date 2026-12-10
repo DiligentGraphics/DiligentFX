@@ -41,6 +41,9 @@ struct MaterialBindingsStorage
     std::vector<RadientMaterialBinding>               Bindings;
     std::vector<RefCntAutoPtr<IRadientMaterialAsset>> Materials;
 
+    // Scene drawable revision of the last assignment. Zero denotes absent bindings.
+    Uint64 Revision = 0;
+
     MaterialBindingsStorage();
 
     // clang-format off

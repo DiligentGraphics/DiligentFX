@@ -1726,6 +1726,28 @@ TEST(RadientTesseraDrawableCacheTest, ExpandsSharedMeshWithPerEntityMaterialBind
 
     ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Original, {0, 0, 1, 1, 2});
     ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, 2, 1, 1, 2, 0});
+    pScene->ClearPendingRenderChanges();
+
+    // Clearing drops the unassigned primitive. A pending replacement keeps
+    // the current drawables until the retry can add that primitive again.
+    ASSERT_EQ(pWriter->SetMaterialBindings(Preview, {}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, 0, 1, 1, 2});
+    pScene->ClearPendingRenderChanges();
+
+    MeshProvider.SetMeshStatus(pMesh, RADIENT_STATUS_PENDING);
+    ASSERT_EQ(pWriter->SetMaterialBindings(Preview, {Bindings, std::size(Bindings)}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+    EXPECT_TRUE(DrawableCache.HasPendingRenderables());
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, 0, 1, 1, 2});
+    pScene->ClearPendingRenderChanges();
+
+    MeshProvider.SetMeshStatus(pMesh, RADIENT_STATUS_OK);
+    ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+    EXPECT_FALSE(DrawableCache.HasPendingRenderables());
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, 2, 1, 1, 2, 0});
 }
 
 // Bind a different material while the mesh is pending. Its first drawables
@@ -2061,42 +2083,41 @@ TEST(RadientTesseraDrawableCacheTest, RemovingMiddleRenderableRepairsDrawListInd
     ExpectDrawListsForEntities(DrawableCache, Model, {Entity0, Entity2});
 }
 
+// Replace and clear a live override. The edited primitive follows its material's
+// alpha mode while the other instance keeps its authored materials.
 TEST(RadientTesseraDrawableCacheTest, MaterialBindingsChangeUpdatesExistingDrawableSlots)
 {
-    TestDrawableMeshProvider        MeshProvider;
-    RadientTesseraDrawableCache     DrawableCache{MeshProvider.GetJointBuffer(), &MeshProvider};
-    RefCntAutoPtr<RadientSceneImpl> pScene = RadientSceneImpl::Create();
-
-    ASSERT_NE(pScene, nullptr);
-
-    GLTF::Model Model;
+    TestDrawableMeshProvider           MeshProvider;
+    RadientTesseraDrawableCache        DrawableCache{MeshProvider.GetJointBuffer(), &MeshProvider};
+    RefCntAutoPtr<RadientSceneImpl>    pScene  = RadientSceneImpl::Create();
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
+    RefCntAutoPtr<IRadientMeshAsset>   pMesh   = MakeTestMeshAsset("mesh://drawable-cache-material-bindings-change", 1);
+    GLTF::Model                        Model;
     InitTestModel(Model);
-
-    RefCntAutoPtr<IRadientMeshAsset>     pMesh     = MakeTestMeshAsset("mesh://drawable-cache-material-bindings-change", 1);
-    RefCntAutoPtr<IRadientMaterialAsset> pMaterial = MakeTestMaterialAsset("material://drawable-cache-material-bindings-change", 1);
-    RefCntAutoPtr<IRadientSceneWriter>   pWriter   = RadientSceneWriterImpl::Create(pScene);
     MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
-    const RadientEntityID Entity = AddReadyRenderableEntity(MeshProvider, DrawableCache, *pScene, *pWriter, pMesh);
-    ASSERT_NE(Entity, InvalidRadientEntityID);
+    const TestDrawableMeshProvider::MeshData& Mesh     = MeshProvider.Meshes.at(pMesh);
+    const RadientEntityID                     Original = AddReadyRenderableEntity(MeshProvider, DrawableCache, *pScene, *pWriter, pMesh);
+    const RadientEntityID                     Preview  = AddReadyRenderableEntity(MeshProvider, DrawableCache, *pScene, *pWriter, pMesh);
 
-    // Material bindings are renderable metadata. They should mark existing
-    // drawables as updated, but not force mesh resolution or primitive rebuilds.
-    RadientMaterialBinding Binding;
-    Binding.PrimitiveIndex = 1;
-    Binding.pMaterial      = pMaterial;
-
-    RadientMaterialBindingsComponent Bindings;
-    Bindings.pBindings    = &Binding;
-    Bindings.BindingCount = 1;
-
-    EXPECT_EQ(pWriter->SetMaterialBindings(Entity, Bindings), RADIENT_STATUS_OK);
-    EXPECT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
-
-    MeshProvider.NumCalls = 0;
-    EXPECT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
-    EXPECT_EQ(MeshProvider.NumCalls, 0u);
-    ExpectDrawableChangeCounts(DrawableCache, 0u, 0u, 6u);
-    ExpectDrawListsForEntities(DrawableCache, Model, {Entity});
+    for (const Uint32 MaterialId : {2u, 1u, 0u})
+    {
+        SCOPED_TRACE(MaterialId);
+        if (MaterialId == 0)
+        {
+            ASSERT_EQ(pWriter->RemoveComponent(Preview, RADIENT_COMPONENT_TYPE_MATERIAL_BINDINGS), RADIENT_STATUS_OK);
+        }
+        else
+        {
+            const RadientMaterialBinding Binding{1, Mesh.Materials[MaterialId]};
+            ASSERT_EQ(pWriter->SetMaterialBindings(Preview, {&Binding, 1}), RADIENT_STATUS_OK);
+        }
+        ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+        ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+        ExpectDrawableChangeCounts(DrawableCache, 0u, 0u, 6u);
+        ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, MaterialId, 1, 1, 2, 2});
+        ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Original, {0, 0, 1, 1, 2, 2});
+        pScene->ClearPendingRenderChanges();
+    }
 }
 
 TEST(RadientTesseraDrawableCacheTest, ComponentRemovalUpdatesRenderableDrawables)
@@ -2110,9 +2131,8 @@ TEST(RadientTesseraDrawableCacheTest, ComponentRemovalUpdatesRenderableDrawables
     GLTF::Model Model;
     InitTestModel(Model);
 
-    RefCntAutoPtr<IRadientMeshAsset>     pMesh     = MakeTestMeshAsset("mesh://drawable-cache-component-removal", 1);
-    RefCntAutoPtr<IRadientMaterialAsset> pMaterial = MakeTestMaterialAsset("material://drawable-cache-component-removal", 1);
-    RefCntAutoPtr<IRadientSceneWriter>   pWriter   = RadientSceneWriterImpl::Create(pScene);
+    RefCntAutoPtr<IRadientMeshAsset>   pMesh   = MakeTestMeshAsset("mesh://drawable-cache-component-removal", 1);
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
     MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
 
     const RadientEntityID Entity0 = AddReadyRenderableEntity(MeshProvider, DrawableCache, *pScene, *pWriter, pMesh);
@@ -2120,34 +2140,6 @@ TEST(RadientTesseraDrawableCacheTest, ComponentRemovalUpdatesRenderableDrawables
     ASSERT_NE(Entity0, InvalidRadientEntityID);
     ASSERT_NE(Entity1, InvalidRadientEntityID);
 
-    // Add and then remove material bindings. Bindings are renderable metadata,
-    // so both operations update existing drawables rather than rebuilding them.
-    RadientMaterialBinding Binding;
-    Binding.PrimitiveIndex = 1;
-    Binding.pMaterial      = pMaterial;
-
-    RadientMaterialBindingsComponent Bindings;
-    Bindings.pBindings    = &Binding;
-    Bindings.BindingCount = 1;
-    EXPECT_EQ(pWriter->SetMaterialBindings(Entity0, Bindings), RADIENT_STATUS_OK);
-    EXPECT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
-
-    MeshProvider.NumCalls = 0;
-    EXPECT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
-    EXPECT_EQ(MeshProvider.NumCalls, 0u);
-    ExpectDrawableChangeCounts(DrawableCache, 0u, 0u, 6u);
-    ExpectDrawListsForEntities(DrawableCache, Model, {Entity0, Entity1});
-    pScene->ClearPendingRenderChanges();
-
-    EXPECT_EQ(pWriter->RemoveComponent(Entity0, RADIENT_COMPONENT_TYPE_MATERIAL_BINDINGS), RADIENT_STATUS_OK);
-    EXPECT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
-
-    MeshProvider.NumCalls = 0;
-    EXPECT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
-    EXPECT_EQ(MeshProvider.NumCalls, 0u);
-    ExpectDrawableChangeCounts(DrawableCache, 0u, 0u, 6u);
-    ExpectDrawListsForEntities(DrawableCache, Model, {Entity0, Entity1});
-    pScene->ClearPendingRenderChanges();
 
     // Removing the mesh renderer makes only Entity0 non-renderable.
     EXPECT_EQ(pWriter->RemoveComponent(Entity0, RADIENT_COMPONENT_TYPE_MESH_RENDERER), RADIENT_STATUS_OK);

@@ -96,9 +96,10 @@ public:
         RadientEntityID                         Entity = InvalidRadientEntityID;
         const RadientMeshComponent&             Mesh;
         const RadientMeshRendererComponent&     Renderer;
-        const RadientMaterialBindingsComponent* pMaterialBindings = nullptr;
-        const RadientSkinComponent*             pSkin             = nullptr;
-        const RadientMorphComponent*            pMorph            = nullptr;
+        const RadientMaterialBindingsComponent* pMaterialBindings        = nullptr;
+        Uint64                                  MaterialBindingsRevision = 0;
+        const RadientSkinComponent*             pSkin                    = nullptr;
+        const RadientMorphComponent*            pMorph                   = nullptr;
         const RadientMatrix4x4&                 WorldMatrix;
         const Bool&                             EffectiveVisible;
     };
@@ -189,8 +190,8 @@ public:
     // The optional missing-root visitor receives the index of each absent root.
     template <typename VisitorType, typename MissingRootVisitorType = std::nullptr_t>
     void VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots,
-                             VisitorType&&                    Visitor,
-                             MissingRootVisitorType&&         VisitMissingRoot = nullptr) const;
+                             VisitorType&&                     Visitor,
+                             MissingRootVisitorType&&          VisitMissingRoot = nullptr) const;
 
     // Callback receives RenderableMesh by value, but its members reference registry-owned component data.
     template <typename CallbackType>
@@ -520,6 +521,7 @@ inline RadientSceneState::RenderableMesh RadientSceneState::MakeRenderableMesh(e
         MeshStorage.Component,
         Renderer,
         pMaterialBindings != nullptr ? &pMaterialBindings->Component : nullptr,
+        pMaterialBindings != nullptr ? pMaterialBindings->Revision : 0,
         pSkin != nullptr ? &pSkin->Component : nullptr,
         pMorph != nullptr ? &pMorph->Component : nullptr,
         WorldTransform.Matrix,
@@ -543,8 +545,8 @@ inline RadientSceneState::RenderableLight RadientSceneState::MakeRenderableLight
 
 template <typename VisitorType, typename MissingRootVisitorType>
 void RadientSceneState::VisitEntitySubtrees(absl::Span<const RadientEntityID> Roots,
-                                            VisitorType&&                    Visitor,
-                                            MissingRootVisitorType&&         VisitMissingRoot) const
+                                            VisitorType&&                     Visitor,
+                                            MissingRootVisitorType&&          VisitMissingRoot) const
 {
     absl::InlinedVector<entt::entity, 16> Stack;
     for (size_t RootIndex = 0; RootIndex < Roots.size(); ++RootIndex)
