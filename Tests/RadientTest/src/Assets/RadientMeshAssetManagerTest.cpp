@@ -1310,6 +1310,29 @@ TEST(RadientMeshAssetManagerTest, MeshViewCacheDistinguishesMaterialsFromDiffere
     pThreadPool->StopThreads();
 }
 
+// Invalid bounds on a later primitive reject the whole view before it queues a worker task.
+TEST(RadientMeshAssetManagerTest, RejectsInvalidPrimitiveBoundsBeforeQueuingView)
+{
+    RefCntAutoPtr<IThreadPool>       pThreadPool  = CreateThreadPool(ThreadPoolCreateInfo{0});
+    RadientMeshAssetManagerSharedPtr pMeshManager = RadientMeshAssetManager::Create({});
+    MeshGeometryHandles              Geometry;
+    ASSERT_EQ(CreateMeshGeometryData(*pMeshManager, *pThreadPool, MakeMeshSources(), Geometry), RADIENT_STATUS_PENDING);
+    const Uint32 QueueSize = pThreadPool->GetQueueSize();
+
+    const RadientBounds            Inverted{{0, 2, 0}, {1, 1, 0}};
+    RadientMeshPrimitiveCreateInfo Primitives[2]{};
+    Primitives[0].ElementCount                    = 3;
+    Primitives[1].ElementCount                    = 3;
+    Primitives[1].pLocalBounds                    = &Inverted;
+    const RadientMeshGeometryData    GeometryData = MakeGeometryData(Geometry);
+    const RadientMeshViewCreateInfo  ViewCI{Primitives, 2};
+    RefCntAutoPtr<IRadientMeshAsset> pMesh;
+    EXPECT_EQ(pMeshManager->CreateMeshView(*pThreadPool, &GeometryData, 1, ViewCI, &pMesh), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pMesh, nullptr);
+    EXPECT_EQ(pThreadPool->GetQueueSize(), QueueSize);
+    DrainThreadPool(*pThreadPool);
+}
+
 TEST(RadientMeshAssetManagerTest, MeshViewCopiesCreateInfoBeforeAsyncTaskRuns)
 {
     // The view task runs asynchronously, so CreateMeshView() must copy primitive

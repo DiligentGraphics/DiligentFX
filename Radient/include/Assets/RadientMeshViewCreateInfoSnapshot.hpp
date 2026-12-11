@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include "Math/RadientMath.hpp"
 #include "RadientMeshImportServices.h"
 #include "RadientMaterials.h"
 #include "RefCntAutoPtr.hpp"
@@ -39,7 +40,7 @@ namespace Diligent
 
 // Owns a stable copy of RadientMeshViewCreateInfo data for asynchronous mesh
 // view creation. The public create-info struct contains borrowed arrays,
-// strings, and material pointers, so the worker task must use this snapshot
+// strings, bounds, and material pointers, so the worker task must use this snapshot
 // after CreateMeshView() returns.
 class MeshViewCreateInfoSnapshot
 {
@@ -52,13 +53,34 @@ public:
             return;
         }
 
-        m_Primitives.assign(CI.pPrimitives, CI.pPrimitives + CI.PrimitiveCount);
-        m_PrimitiveNames.resize(m_Primitives.size());
-        m_Materials.reserve(m_Primitives.size());
-
-        for (size_t PrimitiveIndex = 0; PrimitiveIndex < m_Primitives.size(); ++PrimitiveIndex)
+        // Validate all boxes before retaining any caller data.
+        Uint32 BoundsCount = 0;
+        for (Uint32 PrimitiveIndex = 0; PrimitiveIndex < CI.PrimitiveCount; ++PrimitiveIndex)
         {
-            RadientMeshPrimitiveCreateInfo& Primitive = m_Primitives[PrimitiveIndex];
+            const RadientBounds* pBounds = CI.pPrimitives[PrimitiveIndex].pLocalBounds;
+            if (pBounds != nullptr)
+            {
+                if (!RadientMath::IsValidBounds(*pBounds))
+                {
+                    m_Status = RADIENT_STATUS_INVALID_ARGUMENT;
+                    return;
+                }
+                ++BoundsCount;
+            }
+        }
+
+        m_Primitives.reserve(CI.PrimitiveCount);
+        m_PrimitiveNames.resize(CI.PrimitiveCount);
+        m_Materials.reserve(CI.PrimitiveCount);
+        // Reserve every supplied box up front so primitive pointers stay valid as we append.
+        m_PrimitiveBounds.reserve(BoundsCount);
+        for (Uint32 PrimitiveIndex = 0; PrimitiveIndex < CI.PrimitiveCount; ++PrimitiveIndex)
+        {
+            RadientMeshPrimitiveCreateInfo& Primitive = m_Primitives.emplace_back(CI.pPrimitives[PrimitiveIndex]);
+            if (Primitive.pLocalBounds != nullptr)
+            {
+                Primitive.pLocalBounds = &m_PrimitiveBounds.emplace_back(*Primitive.pLocalBounds);
+            }
             if (Primitive.Name != nullptr)
             {
                 m_PrimitiveNames[PrimitiveIndex] = Primitive.Name;
@@ -84,6 +106,9 @@ public:
 
     RadientMeshViewCreateInfo GetCreateInfo() const
     {
+        if (m_Status != RADIENT_STATUS_OK)
+            return {};
+
         RadientMeshViewCreateInfo CI;
         CI.pPrimitives      = m_Primitives.data();
         CI.PrimitiveCount   = static_cast<Uint32>(m_Primitives.size());
@@ -102,6 +127,7 @@ private:
     std::vector<RadientMeshPrimitiveCreateInfo>       m_Primitives;
     std::vector<Uint32>                               m_GeometryIndices;
     std::vector<std::string>                          m_PrimitiveNames;
+    std::vector<RadientBounds>                        m_PrimitiveBounds;
     std::vector<RefCntAutoPtr<IRadientMaterialAsset>> m_Materials;
 };
 

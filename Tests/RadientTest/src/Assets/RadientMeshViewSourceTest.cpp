@@ -75,6 +75,23 @@ RefCntAutoPtr<IRadientMaterialAsset> CreateMaterial(RadientMaterialAssetManager&
     return pMaterial;
 }
 
+void ExpectInvalidSecondPrimitiveLeavesSourceEmpty(const RadientMeshPrimitiveCreateInfo& SecondPrimitive)
+{
+    RadientMaterialAssetManagerSharedPtr pMaterialManager = RadientMaterialAssetManager::Create();
+    ASSERT_NE(pMaterialManager, nullptr);
+    RefCntAutoPtr<IRadientMaterialAsset> pMaterial = CreateMaterial(*pMaterialManager);
+    ASSERT_NE(pMaterial, nullptr);
+
+    RadientMeshPrimitiveCreateInfo Primitives[] = {MakePrimitive(0, 3), SecondPrimitive};
+    Primitives[0].pMaterial                     = pMaterial;
+    const Int32 ReferenceCount                  = pMaterial->GetReferenceCounters()->GetNumStrongRefs();
+
+    const RadientMeshViewSource View{MakeViewCI(Primitives, 2), 3};
+    EXPECT_EQ(View.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(View.GetPrimitiveCount(), 0u);
+    EXPECT_EQ(pMaterial->GetReferenceCounters()->GetNumStrongRefs(), ReferenceCount);
+}
+
 } // namespace
 
 TEST(RadientMeshViewSourceTest, RejectsInvalidCreateInfo)
@@ -104,19 +121,16 @@ TEST(RadientMeshViewSourceTest, RejectsInvalidCreateInfo)
 // An invalid second range must reject the entire borrowed view before it retains the first material.
 TEST(RadientMeshViewSourceTest, InvalidBorrowedRangeLeavesSourceEmpty)
 {
-    RadientMaterialAssetManagerSharedPtr pMaterialManager = RadientMaterialAssetManager::Create();
-    ASSERT_NE(pMaterialManager, nullptr);
-    RefCntAutoPtr<IRadientMaterialAsset> pMaterial = CreateMaterial(*pMaterialManager);
-    ASSERT_NE(pMaterial, nullptr);
+    ExpectInvalidSecondPrimitiveLeavesSourceEmpty(MakePrimitive(2, 2));
+}
 
-    RadientMeshPrimitiveCreateInfo Primitives[] = {MakePrimitive(0, 3), MakePrimitive(2, 2)};
-    Primitives[0].pMaterial                     = pMaterial;
-    const Int32 ReferenceCount                  = pMaterial->GetReferenceCounters()->GetNumStrongRefs();
-
-    const RadientMeshViewSource View{MakeViewCI(Primitives, 2), 3};
-    EXPECT_EQ(View.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
-    EXPECT_EQ(View.GetPrimitiveCount(), 0u);
-    EXPECT_EQ(pMaterial->GetReferenceCounters()->GetNumStrongRefs(), ReferenceCount);
+// Inverted bounds on a valid draw range must also leave the failed source empty.
+TEST(RadientMeshViewSourceTest, InvalidBorrowedBoundsLeaveSourceEmpty)
+{
+    const RadientBounds            InvertedBounds{{1, 0, 0}, {0, 1, 1}};
+    RadientMeshPrimitiveCreateInfo Primitive = MakePrimitive(0, 3);
+    Primitive.pLocalBounds                   = &InvertedBounds;
+    ExpectInvalidSecondPrimitiveLeavesSourceEmpty(Primitive);
 }
 
 TEST(RadientMeshViewSourceTest, CopiesPrimitiveRangesAndKeepsMaterialsAlive)

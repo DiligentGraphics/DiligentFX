@@ -72,6 +72,8 @@ std::string ValidateMeshVertexData(const RadientMeshVertexData& VertexData,
 {
     if (VertexData.VertexCount == 0)
         return "VertexCount must not be zero.";
+    if (VertexData.pPositionBounds != nullptr && !RadientMath::IsValidBounds(*VertexData.pPositionBounds))
+        return "pPositionBounds must have finite, ordered endpoints.";
     const RadientVertexLayoutDesc& Layout = VertexData.VertexLayout;
     if (!ResolveVertexLayout(Layout, Resolved))
         return "VertexLayout is invalid.";
@@ -236,6 +238,11 @@ bool ValidateMeshCreateInfo(const RadientMeshCreateInfo& MeshCI)
     for (Uint32 PrimitiveIndex = 0; PrimitiveIndex < MeshCI.PrimitiveCount; ++PrimitiveIndex)
     {
         const RadientMeshPrimitiveCreateInfo& PrimitiveCI = MeshCI.pPrimitives[PrimitiveIndex];
+        if (PrimitiveCI.pLocalBounds != nullptr && !RadientMath::IsValidBounds(*PrimitiveCI.pLocalBounds))
+        {
+            return LogValidationError("RadientMeshCreateInfo",
+                                      "pPrimitives[", PrimitiveIndex, "].pLocalBounds must have finite, ordered endpoints.");
+        }
         if (PrimitiveCI.ElementCount == 0)
         {
             return LogValidationError("RadientMeshCreateInfo",

@@ -187,6 +187,31 @@ TEST(RadientAssetValidationTest, ValidatesMeshCreateInfo)
     EXPECT_TRUE(ValidateMeshCreateInfo(MeshCI));
 }
 
+// Both optional boxes require finite, ordered endpoints. Equality is valid on every axis.
+TEST(RadientAssetValidationTest, ValidatesSuppliedMeshBounds)
+{
+    MeshValidationData    Data;
+    RadientMeshCreateInfo CI = Data.MakeMeshCI();
+    const RadientBounds   Point{};
+    CI.VertexData.pPositionBounds = &Point;
+    Data.Primitive.pLocalBounds   = &Point;
+    EXPECT_TRUE(ValidateMeshCreateInfo(CI));
+
+    const Float32       Inf       = std::numeric_limits<Float32>::infinity();
+    const Float32       NaN       = std::numeric_limits<Float32>::quiet_NaN();
+    const RadientBounds Invalid[] = {
+        {{1, 0, 0}, {}}, {{0, 1, 0}, {}}, {{0, 0, 1}, {}}, {{-Inf, 0, 0}, {}}, {{}, {0, Inf, 0}}, {{}, {0, 0, NaN}}};
+    for (const RadientBounds& Bounds : Invalid)
+    {
+        ExpectInvalidMeshCreateInfo("pPositionBounds", [&Bounds](RadientMeshCreateInfo& MeshCI, MeshValidationData&) {
+            MeshCI.VertexData.pPositionBounds = &Bounds;
+        });
+        ExpectInvalidMeshCreateInfo("pLocalBounds", [&Bounds](RadientMeshCreateInfo&, MeshValidationData& MeshData) {
+            MeshData.Primitive.pLocalBounds = &Bounds;
+        });
+    }
+}
+
 TEST(RadientAssetValidationTest, RejectsMeshCreateInfoMissingRequiredData)
 {
     ExpectInvalidMeshCreateInfo("VertexCount must not be zero", [](RadientMeshCreateInfo& MeshCI, MeshValidationData&) {

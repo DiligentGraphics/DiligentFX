@@ -256,6 +256,17 @@ struct RadientMeshVertexData
     /// This defines the vertex domain for indices and morph targets in each
     /// geometry that uses this data.
     Uint32 VertexCount DEFAULT_INITIALIZER(0);
+
+    /// Optional mesh-local, component-wise extrema of the entire decoded POSITION
+    /// stream. The caller guarantees their accuracy. The box is copied during
+    /// creation. Invalid endpoints return RADIENT_STATUS_INVALID_ARGUMENT (see RadientBounds).
+    ///
+    /// If omitted, CreateMesh may skip the bounds scan when every primitive supplies
+    /// pLocalBounds. CreateMeshVertexData prepares whole-stream bounds for future views
+    /// while the source is readable. If a bounds scan encounters a non-finite position,
+    /// source processing fails with RADIENT_STATUS_INVALID_DATA. For asynchronous
+    /// processing, GetRadientAssetLoadStatus reports that failure.
+    const RadientBounds* pPositionBounds DEFAULT_INITIALIZER(nullptr);
 };
 typedef struct RadientMeshVertexData RadientMeshVertexData;
 
@@ -342,6 +353,13 @@ struct RadientMeshPrimitiveCreateInfo
 
     /// Default material for this primitive.
     IRadientMaterialAsset* pMaterial DEFAULT_INITIALIZER(nullptr);
+
+    /// Optional mesh-local box for this draw range. Radient trusts the caller to
+    /// enclose every base position drawn, including those referenced by indexed draws.
+    /// CreateMesh and CreateMeshView copy the box before returning. Invalid
+    /// endpoints return RADIENT_STATUS_INVALID_ARGUMENT (see RadientBounds).
+    /// If omitted, the primitive uses the bounds of its geometry's entire position stream.
+    const RadientBounds* pLocalBounds DEFAULT_INITIALIZER(nullptr);
 };
 typedef struct RadientMeshPrimitiveCreateInfo RadientMeshPrimitiveCreateInfo;
 
@@ -448,6 +466,10 @@ struct RadientMeshPrimitiveDesc
     /// Does not include material overrides applied to scene instances. The mesh
     /// retains the material; this pointer remains valid while the mesh is retained.
     IRadientMaterialAsset* pMaterial DEFAULT_INITIALIZER(nullptr);
+
+    /// Conservative mesh-local bounds of the primitive's draw range before
+    /// morphing, skinning, or entity transforms.
+    RadientBounds LocalBounds DEFAULT_INITIALIZER({});
 };
 typedef struct RadientMeshPrimitiveDesc RadientMeshPrimitiveDesc;
 
@@ -483,6 +505,9 @@ struct RadientMeshAssetDesc
 
     /// Number of elements in pMorphTargets.
     Uint32 MorphTargetCount DEFAULT_INITIALIZER(0);
+
+    /// Union of the LocalBounds of all primitives in the mesh.
+    RadientBounds LocalBounds DEFAULT_INITIALIZER({});
 };
 typedef struct RadientMeshAssetDesc RadientMeshAssetDesc;
 

@@ -34,6 +34,24 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.equal(desc.pGeometries[0].VertexCount, 3); // Copied metadata survives the owner.
     });
 
+    test("mesh creation validates optional position and primitive bounds", async t => {
+        const f = createAssetFixture(t, api, assert, constants, testData);
+        const ci = f.triangle();
+        const bounds = {Min: {x: 0, y: 0, z: 0}, Max: {x: 1, y: 1, z: 0}};
+        ci.VertexData.pPositionBounds = bounds;
+        ci.pPrimitives[0].pLocalBounds = bounds;
+        const mesh = await f.ready(f.asset(f.manager.CreateMesh(ci)));
+        const desc = mesh.GetDesc();
+        assert.ok(desc.LocalBounds.Min && desc.LocalBounds.Max);
+        assert.ok(desc.pPrimitives[0].LocalBounds.Min && desc.pPrimitives[0].LocalBounds.Max);
+
+        ci.pPrimitives[0].pLocalBounds = {Min: {z: 1}, Max: {z: 0}};
+        assert.equal(f.manager.CreateMesh(ci).status, INVALID);
+        ci.pPrimitives[0].pLocalBounds = null;
+        ci.VertexData.pPositionBounds = {Min: {x: -Infinity}, Max: {x: 1}};
+        assert.equal(f.manager.CreateMesh(ci).status, INVALID);
+    });
+
     test("scene mesh getters retain assets and mesh-renderer components preserve 64-bit masks", async t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const mesh = await f.ready(f.asset(f.manager.CreateMesh(f.triangle())));

@@ -235,6 +235,24 @@ TEST(RadientMeshVertexSourceTest, RejectsMissingRequiredVertexData)
     EXPECT_EQ(MissingWeights.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
 }
 
+// A source keeps its own position box and distinguishes an omitted box from a point.
+TEST(RadientMeshVertexSourceTest, CopiesSuppliedPositionBounds)
+{
+    const RadientFloat3   Point{2, -3, 4};
+    const VertexMeshData  Data = MakeVertexMeshData({Point, Point});
+    RadientMeshVertexData CI   = Data.GetVertexData();
+    EXPECT_FALSE(RadientMeshVertexSource{CI}.GetPositionBounds().has_value());
+
+    const RadientBounds Expected{Point, Point};
+    RadientBounds       Bounds = Expected;
+    CI.pPositionBounds         = &Bounds;
+    const RadientMeshVertexSource Source{CI};
+    Bounds = {};
+    ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
+    ASSERT_TRUE(Source.GetPositionBounds().has_value());
+    EXPECT_EQ(*Source.GetPositionBounds(), Expected);
+}
+
 TEST(RadientMeshVertexSourceTest, RejectsInvalidVertexLayout)
 {
     struct SourceVertex

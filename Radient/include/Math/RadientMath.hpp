@@ -155,6 +155,12 @@ inline bool IsFinite(const RadientFloat3& Value)
     return IsFinite(Value.x) && IsFinite(Value.y) && IsFinite(Value.z);
 }
 
+inline bool IsValidBounds(const RadientBounds& Bounds)
+{
+    return IsFinite(Bounds.Min) && IsFinite(Bounds.Max) &&
+        Bounds.Min.x <= Bounds.Max.x && Bounds.Min.y <= Bounds.Max.y && Bounds.Min.z <= Bounds.Max.z;
+}
+
 inline bool IsFinite(const RadientQuaternion& Value)
 {
     return IsFinite(Value.x) && IsFinite(Value.y) && IsFinite(Value.z) && IsFinite(Value.w);

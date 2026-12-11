@@ -129,6 +129,26 @@ TEST(RadientMeshViewCreateInfoSnapshotTest, CopiesPrimitiveGeometryNameAndMateri
     EXPECT_EQ(RadientMaterialAssetManager::GetLoadStatus(CopiedCI.pPrimitives[1].pMaterial), RADIENT_STATUS_OK);
 }
 
+// A worker can read each supplied box after moving the snapshot and releasing the caller's array.
+TEST(RadientMeshViewCreateInfoSnapshotTest, PreservesSparsePrimitiveBounds)
+{
+    const RadientBounds            Expected[] = {{{1, 2, 3}, {1, 4, 5}}, {{-3, -2, -1}, {0, 0, 0}}};
+    RadientBounds                  Bounds[]   = {Expected[0], Expected[1]};
+    RadientMeshPrimitiveCreateInfo Primitives[3]{};
+    Primitives[0].pLocalBounds = &Bounds[0];
+    Primitives[2].pLocalBounds = &Bounds[1];
+    MeshViewCreateInfoSnapshot Snapshot{MakeViewCI(Primitives, 3, nullptr)};
+    ASSERT_EQ(Snapshot.GetStatus(), RADIENT_STATUS_OK);
+    Bounds[0] = Bounds[1] = {};
+    const MeshViewCreateInfoSnapshot Moved{std::move(Snapshot)};
+    const RadientMeshViewCreateInfo  CI = Moved.GetCreateInfo();
+    ASSERT_NE(CI.pPrimitives[0].pLocalBounds, nullptr);
+    EXPECT_EQ(*CI.pPrimitives[0].pLocalBounds, Expected[0]);
+    EXPECT_EQ(CI.pPrimitives[1].pLocalBounds, nullptr);
+    ASSERT_NE(CI.pPrimitives[2].pLocalBounds, nullptr);
+    EXPECT_EQ(*CI.pPrimitives[2].pLocalBounds, Expected[1]);
+}
+
 TEST(RadientMeshViewCreateInfoSnapshotTest, MoveConstructorKeepsCopiedArraysUsable)
 {
     RadientMaterialAssetManagerSharedPtr pMaterialManager = RadientMaterialAssetManager::Create();

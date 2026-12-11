@@ -38,6 +38,7 @@
 #include "../../../PBR/interface/PBR_Renderer.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -85,6 +86,11 @@ public:
     Uint32 GetVertexCount() const
     {
         return m_VertexCount;
+    }
+
+    const std::optional<RadientBounds>& GetPositionBounds() const
+    {
+        return m_PositionBounds;
     }
 
     Uint32 GetVertexBufferCount() const
@@ -163,7 +169,8 @@ private:
 
     PBR_Renderer::PSO_FLAGS m_VertexAttribFlags = PBR_Renderer::PSO_FLAG_NONE;
 
-    Uint32 m_VertexCount = 0;
+    Uint32                       m_VertexCount = 0;
+    std::optional<RadientBounds> m_PositionBounds;
 
     static_assert(GLTF::ModelCreateInfo::MaxBuffers <= sizeof(Uint32) * 8,
                   "RadientMeshVertexSource active vertex buffer mask must fit all GLTF vertex buffers.");

@@ -143,6 +143,11 @@ RadientMeshVertexSource::RadientMeshVertexSource(const RadientMeshVertexData& Ve
     if (!ValidateMeshVertexData(VertexData, Resolved).empty())
         return;
 
+    if (VertexData.pPositionBounds != nullptr)
+    {
+        m_PositionBounds = *VertexData.pPositionBounds;
+    }
+
     const RadientVertexLayoutDesc&         Layout = VertexData.VertexLayout;
     decltype(m_SrcAttributes)              SrcAttributes;
     std::vector<RadientDataBlobReadAccess> Buffers(Layout.BufferCount);

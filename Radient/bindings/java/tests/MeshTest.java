@@ -44,6 +44,28 @@ public final class MeshTest {
             }
         });
 
+        run("mesh creation validates optional position and primitive bounds", () -> {
+            try (AssetFixture f = new AssetFixture()) {
+                RadientMeshCreateInfo info = f.triangle();
+                RadientBounds bounds = new RadientBounds();
+                bounds.Max.x = 1;
+                bounds.Max.y = 1;
+                info.VertexData.pPositionBounds = bounds;
+                info.pPrimitives[0].pLocalBounds = bounds;
+                var created = f.manager.CreateMesh(info);
+                var desc = f.meshDesc(f.ready(f.asset(created.ppMesh, created.returnValue)));
+                check(desc.LocalBounds.Min != null && desc.LocalBounds.Max != null);
+                check(desc.pPrimitives[0].LocalBounds.Min != null && desc.pPrimitives[0].LocalBounds.Max != null);
+
+                info.pPrimitives[0].pLocalBounds = new RadientBounds();
+                info.pPrimitives[0].pLocalBounds.Min.z = 1;
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, f.manager.CreateMesh(info).returnValue);
+                info.pPrimitives[0].pLocalBounds = null;
+                bounds.Min.x = Float.NEGATIVE_INFINITY;
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, f.manager.CreateMesh(info).returnValue);
+            }
+        });
+
         run("scene mesh getters retain assets and mesh-renderer components preserve 64-bit masks", () -> {
             try (AssetFixture f = new AssetFixture()) {
                 var created = f.manager.CreateMesh(f.triangle());

@@ -212,7 +212,8 @@ struct RadientMatrix4x4
 typedef struct RadientMatrix4x4 RadientMatrix4x4;
 
 
-/// Axis-aligned bounds.
+/// Axis-aligned bounds. Both endpoints must be finite, with Min <= Max on each
+/// axis. Equal endpoints on any axis are valid, including a box enclosing a point.
 struct RadientBounds
 {
     RadientFloat3 Min DEFAULT_INITIALIZER({});
