@@ -101,6 +101,24 @@ TEST(RadientMeshViewSourceTest, RejectsInvalidCreateInfo)
     EXPECT_EQ(CreateViewStatus(MakeViewCI(&InvalidPrimitive, 1), 3), RADIENT_STATUS_INVALID_ARGUMENT);
 }
 
+// An invalid second range must reject the entire borrowed view before it retains the first material.
+TEST(RadientMeshViewSourceTest, InvalidBorrowedRangeLeavesSourceEmpty)
+{
+    RadientMaterialAssetManagerSharedPtr pMaterialManager = RadientMaterialAssetManager::Create();
+    ASSERT_NE(pMaterialManager, nullptr);
+    RefCntAutoPtr<IRadientMaterialAsset> pMaterial = CreateMaterial(*pMaterialManager);
+    ASSERT_NE(pMaterial, nullptr);
+
+    RadientMeshPrimitiveCreateInfo Primitives[] = {MakePrimitive(0, 3), MakePrimitive(2, 2)};
+    Primitives[0].pMaterial                     = pMaterial;
+    const Int32 ReferenceCount                  = pMaterial->GetReferenceCounters()->GetNumStrongRefs();
+
+    const RadientMeshViewSource View{MakeViewCI(Primitives, 2), 3};
+    EXPECT_EQ(View.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(View.GetPrimitiveCount(), 0u);
+    EXPECT_EQ(pMaterial->GetReferenceCounters()->GetNumStrongRefs(), ReferenceCount);
+}
+
 TEST(RadientMeshViewSourceTest, CopiesPrimitiveRangesAndKeepsMaterialsAlive)
 {
     RadientMaterialAssetManagerSharedPtr pMaterialManager = RadientMaterialAssetManager::Create();

@@ -39,7 +39,6 @@
 #include "Assets/RadientMeshVertexSource.hpp"
 #include "Assets/RadientMeshViewSource.hpp"
 #include "Render/RadientVertexAttributes.hpp"
-#include "RadientMeshViewCreateInfoSnapshot.hpp"
 #include "Align.hpp"
 #include "Cast.hpp"
 #include "DebugUtilities.hpp"
@@ -1621,7 +1620,7 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMeshView(IThreadPool&             
                 }
 
                 RadientMeshViewSource MeshView{
-                    CanonicalStableViewCI.GetCreateInfo(),
+                    std::move(CanonicalStableViewCI),
                     GeometryElementCounts,
                 };
                 if (RADIENT_FAILED(MeshView.GetStatus()))

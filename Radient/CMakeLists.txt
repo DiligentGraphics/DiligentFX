@@ -31,7 +31,6 @@ set(SOURCE
     src/Assets/RadientMorphTargets.cpp
     src/Assets/RadientMeshPrimitives.cpp
     src/Assets/RadientMeshVertexSource.cpp
-    src/Assets/RadientMeshViewCreateInfoSnapshot.hpp
     src/Assets/RadientMeshViewSource.cpp
     src/Assets/RadientSkinning.cpp
     src/Assets/RadientStandardMaterial.cpp
@@ -114,6 +113,7 @@ set(INCLUDE
     include/Assets/RadientMorphTargetData.hpp
     include/Assets/RadientMorphTargetSource.hpp
     include/Assets/RadientMeshVertexSource.hpp
+    include/Assets/RadientMeshViewCreateInfoSnapshot.hpp
     include/Assets/RadientMeshViewSource.hpp
     include/Assets/RadientTextureAssetManager.hpp
     include/Assets/RadientTextureFormat.hpp

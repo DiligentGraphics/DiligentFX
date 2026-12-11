@@ -26,7 +26,9 @@
 
 #pragma once
 
-#include "Assets/RadientMeshViewSource.hpp"
+#include "RadientMeshImportServices.h"
+#include "RadientMaterials.h"
+#include "RefCntAutoPtr.hpp"
 
 #include <string>
 #include <utility>
@@ -56,28 +58,23 @@ public:
 
         for (size_t PrimitiveIndex = 0; PrimitiveIndex < m_Primitives.size(); ++PrimitiveIndex)
         {
-            const Char* const Name = CI.pPrimitives[PrimitiveIndex].Name;
-            if (Name != nullptr)
-                m_PrimitiveNames[PrimitiveIndex] = Name;
-
-            m_Materials.emplace_back(CI.pPrimitives[PrimitiveIndex].pMaterial);
+            RadientMeshPrimitiveCreateInfo& Primitive = m_Primitives[PrimitiveIndex];
+            if (Primitive.Name != nullptr)
+            {
+                m_PrimitiveNames[PrimitiveIndex] = Primitive.Name;
+                Primitive.Name                   = m_PrimitiveNames[PrimitiveIndex].c_str();
+            }
+            m_Materials.emplace_back(Primitive.pMaterial);
         }
 
         if (CI.pGeometryIndices != nullptr)
+        {
             m_GeometryIndices.assign(CI.pGeometryIndices, CI.pGeometryIndices + CI.PrimitiveCount);
-
-        BindPointers();
+        }
     }
 
-    MeshViewCreateInfoSnapshot(MeshViewCreateInfoSnapshot&& Rhs) noexcept :
-        m_Status{Rhs.m_Status},
-        m_Primitives{std::move(Rhs.m_Primitives)},
-        m_GeometryIndices{std::move(Rhs.m_GeometryIndices)},
-        m_PrimitiveNames{std::move(Rhs.m_PrimitiveNames)},
-        m_Materials{std::move(Rhs.m_Materials)}
-    {
-        BindPointers();
-    }
+    // Moving the vectors transfers their storage, preserving all bound addresses.
+    MeshViewCreateInfoSnapshot(MeshViewCreateInfoSnapshot&&) noexcept = default;
 
     // clang-format off
     MeshViewCreateInfoSnapshot           (const MeshViewCreateInfoSnapshot&) = delete;
@@ -97,20 +94,6 @@ public:
     RADIENT_STATUS GetStatus() const
     {
         return m_Status;
-    }
-
-private:
-    void BindPointers() noexcept
-    {
-        VERIFY_EXPR(m_Primitives.size() == m_PrimitiveNames.size());
-        VERIFY_EXPR(m_Primitives.size() == m_Materials.size());
-
-        for (size_t PrimitiveIndex = 0; PrimitiveIndex < m_Primitives.size(); ++PrimitiveIndex)
-        {
-            m_Primitives[PrimitiveIndex].Name =
-                m_Primitives[PrimitiveIndex].Name != nullptr ? m_PrimitiveNames[PrimitiveIndex].c_str() : nullptr;
-            m_Primitives[PrimitiveIndex].pMaterial = m_Materials[PrimitiveIndex].RawPtr();
-        }
     }
 
 private:

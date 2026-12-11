@@ -28,11 +28,7 @@
 
 #include "absl/types/span.h"
 
-#include "DebugUtilities.hpp"
-#include "RadientAssets.h"
-#include "RadientMeshImportServices.h"
-#include "RadientMaterials.h"
-#include "RefCntAutoPtr.hpp"
+#include "RadientMeshViewCreateInfoSnapshot.hpp"
 
 #include <string>
 #include <vector>
@@ -78,7 +74,8 @@ public:
     RadientMeshViewSource(const RadientMeshViewCreateInfo& CI,
                           absl::Span<const Uint32>         GeometryElementCounts);
 
-    RadientMeshViewSource(RadientMeshViewSource&& Rhs) noexcept;
+    RadientMeshViewSource(MeshViewCreateInfoSnapshot&& Snapshot,
+                          absl::Span<const Uint32>     GeometryElementCounts);
 
     RADIENT_STATUS GetStatus() const
     {
@@ -87,40 +84,34 @@ public:
 
     Uint32 GetPrimitiveCount() const
     {
-        return static_cast<Uint32>(m_Primitives.size());
+        return m_Snapshot.GetCreateInfo().PrimitiveCount;
     }
 
     const RadientMeshPrimitiveCreateInfo& GetPrimitive(Uint32 PrimitiveIndex) const
     {
-        VERIFY(PrimitiveIndex < m_Primitives.size(), "Invalid primitive index");
-        return m_Primitives[PrimitiveIndex];
+        VERIFY(PrimitiveIndex < GetPrimitiveCount(), "Invalid primitive index");
+        return m_Snapshot.GetCreateInfo().pPrimitives[PrimitiveIndex];
     }
 
     Uint32 GetGeometryIndex(Uint32 PrimitiveIndex) const
     {
-        VERIFY(PrimitiveIndex < m_GeometryIndices.size(), "Invalid primitive index");
-        return PrimitiveIndex < m_GeometryIndices.size() ? m_GeometryIndices[PrimitiveIndex] : 0;
+        const RadientMeshViewCreateInfo CI = m_Snapshot.GetCreateInfo();
+        VERIFY(PrimitiveIndex < CI.PrimitiveCount, "Invalid primitive index");
+        return CI.pGeometryIndices != nullptr && PrimitiveIndex < CI.PrimitiveCount ? CI.pGeometryIndices[PrimitiveIndex] : 0;
     }
 
     IRadientMaterialAsset* GetMaterial(Uint32 PrimitiveIndex) const
     {
-        VERIFY(PrimitiveIndex < m_Materials.size(), "Invalid primitive index");
-        return PrimitiveIndex < m_Materials.size() ? m_Materials[PrimitiveIndex].RawPtr() : nullptr;
+        VERIFY(PrimitiveIndex < GetPrimitiveCount(), "Invalid primitive index");
+        return PrimitiveIndex < GetPrimitiveCount() ? GetPrimitive(PrimitiveIndex).pMaterial : nullptr;
     }
 
     std::string MakeCacheKey(const char* GeometryCacheKey) const;
     std::string MakeCacheKey(const std::vector<std::string>& GeometryCacheKeys) const;
 
 private:
-    void BindPrimitiveNames() noexcept;
-
-private:
-    RADIENT_STATUS m_Status = RADIENT_STATUS_OK;
-
-    std::vector<RadientMeshPrimitiveCreateInfo>       m_Primitives;
-    std::vector<Uint32>                               m_GeometryIndices;
-    std::vector<std::string>                          m_PrimitiveNames;
-    std::vector<RefCntAutoPtr<IRadientMaterialAsset>> m_Materials;
+    MeshViewCreateInfoSnapshot m_Snapshot;
+    RADIENT_STATUS             m_Status = RADIENT_STATUS_OK;
 };
 
 } // namespace Diligent
