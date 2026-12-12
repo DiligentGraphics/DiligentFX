@@ -27,6 +27,7 @@
 #pragma once
 
 #include <emmintrin.h>
+#include <cstring>
 
 namespace Diligent
 {
@@ -37,11 +38,14 @@ namespace RadientSIMD
 using Float4 = __m128;
 using Mask4  = __m128i;
 
-// Read exactly 12 bytes. A 12-byte memcpy into a vector spills to the stack on MSVC.
+// Read exactly 12 bytes. Older GCC versions assume _mm_load_ss is float-aligned.
+// Copy Z as integer bits to avoid a stack spill on MSVC.
 inline Float4 LoadFloat3(const void* pData)
 {
+    int ZBits;
+    std::memcpy(&ZBits, static_cast<const unsigned char*>(pData) + 8, sizeof(ZBits));
     const Float4 XY = _mm_castsi128_ps(_mm_loadl_epi64(static_cast<const __m128i*>(pData)));
-    const Float4 Z  = _mm_load_ss(reinterpret_cast<const float*>(static_cast<const unsigned char*>(pData) + 8));
+    const Float4 Z  = _mm_castsi128_ps(_mm_cvtsi32_si128(ZBits));
     return _mm_movelh_ps(XY, Z);
 }
 
