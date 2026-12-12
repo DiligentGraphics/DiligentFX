@@ -33,9 +33,10 @@
 #include "GLTFLoader.hpp"
 #include "HashUtils.hpp"
 #include "Import/RadientGLTFConverter.hpp"
-#include "Math/RadientMath.hpp"
+#include "Math/RadientMeshUtils.hpp"
 #include "RadientDataBlob.h"
 #include "RadientMeshImportServices.h"
+#include "Utilities/RadientAbseilFlatHashMap.hpp"
 
 #define TINYGLTF_NO_STB_IMAGE
 #define TINYGLTF_NO_STB_IMAGE_WRITE
@@ -48,6 +49,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -164,14 +166,7 @@ struct PrimitiveIndexKey
     };
 };
 
-struct PlannedVertexData
-{
-    RefCntAutoPtr<IRadientMeshVertexData> pVertexData;
-
-    Uint32 VertexCount = 0;
-    float3 BBMin;
-    float3 BBMax;
-};
+using PlannedVertexData = RadientGLTFConverter::MeshVertexDataResult;
 
 struct PlannedIndexData
 {
@@ -182,10 +177,11 @@ struct PlannedIndexData
 
 struct PlannedPrimitive
 {
-    Uint32 VertexDataIndex      = ~0u;
-    Uint32 IndexDataIndex       = ~0u;
-    Uint32 SourcePrimitiveIndex = ~0u;
-    int    MaterialId           = -1;
+    Uint32        VertexDataIndex      = ~0u;
+    Uint32        IndexDataIndex       = ~0u;
+    Uint32        SourcePrimitiveIndex = ~0u;
+    int           MaterialId           = -1;
+    RadientBounds LocalBounds;
 };
 
 struct PlannedMesh
@@ -193,6 +189,35 @@ struct PlannedMesh
     std::string                   Name;
     std::vector<PlannedPrimitive> Primitives;
 };
+
+using PrimitiveBoundsKey = std::tuple<int, int, Uint32>; // POSITION accessor, index accessor, drawn element count.
+
+struct CachedPrimitiveBounds
+{
+    RadientBounds Bounds{};
+    bool          Valid = false;
+};
+
+// The vertex and index accessors have already been validated by the converter.
+bool ComputePrimitiveBounds(const GLTF::TinyGltfModelView& Model, const PrimitiveBoundsKey& Key, RadientBounds& Bounds)
+{
+    const auto& [PositionAccessor, IndexAccessor, ElementCount] = Key;
+
+    const auto   Positions = GLTF::GetGltfDataInfo(Model, PositionAccessor);
+    const Uint32 Stride    = static_cast<Uint32>(Positions.ByteStride);
+    if (IndexAccessor < 0)
+        return RadientMeshUtils::ComputePositionBounds(Positions.pData, Stride, ElementCount, Bounds);
+
+    const auto   Indices     = GLTF::GetGltfDataInfo(Model, IndexAccessor);
+    const Uint32 VertexCount = static_cast<Uint32>(Positions.Count);
+    switch (Indices.Accessor.GetComponentType())
+    {
+        case VT_UINT8: return RadientMeshUtils::ComputeIndexedBounds<Uint8>(Positions.pData, Stride, VertexCount, Indices.pData, ElementCount, Bounds);
+        case VT_UINT16: return RadientMeshUtils::ComputeIndexedBounds<Uint16>(Positions.pData, Stride, VertexCount, Indices.pData, ElementCount, Bounds);
+        case VT_UINT32: return RadientMeshUtils::ComputeIndexedBounds<Uint32>(Positions.pData, Stride, VertexCount, Indices.pData, ElementCount, Bounds);
+        default: return false;
+    }
+}
 
 class RadientGLTFGeometryPlan
 {
@@ -212,6 +237,7 @@ public:
         m_VertexDataMap.clear();
         m_IndexData.clear();
         m_IndexDataMap.clear();
+        m_PrimitiveBounds.clear();
         m_Meshes.clear();
         m_ScannedMeshes.clear();
 
@@ -404,7 +430,19 @@ private:
                 }
             }
 
+            // Strip and fan expansion reuses the same source elements. In a triangle
+            // list only complete triangles contribute to the primitive's bounds.
+            const Uint32  DrawnElements = static_cast<Uint32>(Mode == TINYGLTF_MODE_TRIANGLES ? ElementCount - ElementCount % 3 : ElementCount);
+            RadientBounds Bounds;
+            if (!GetPrimitiveBounds(*pPositionAccessor, GltfPrimitive.GetIndicesId(), DrawnElements, m_VertexData[VertexDataIndex], Bounds))
+            {
+                LOG_WARNING_MESSAGE("GLTF mesh '", Mesh.Name, "' primitive ", PrimitiveIndex,
+                                    " has invalid positions or indices; skipping the primitive");
+                continue;
+            }
+
             PlannedPrimitive& Primitive    = Mesh.Primitives.emplace_back();
+            Primitive.LocalBounds          = Bounds;
             Primitive.VertexDataIndex      = VertexDataIndex;
             Primitive.IndexDataIndex       = IndexDataIndex;
             Primitive.SourcePrimitiveIndex = static_cast<Uint32>(PrimitiveIndex);
@@ -412,6 +450,31 @@ private:
         }
 
         return RADIENT_STATUS_OK;
+    }
+
+    bool GetPrimitiveBounds(int                      PositionAccessor,
+                            int                      IndexAccessor,
+                            Uint32                   ElementCount,
+                            const PlannedVertexData& VertexData,
+                            RadientBounds&           Bounds)
+    {
+        if (IndexAccessor < 0 && ElementCount == VertexData.VertexCount)
+        {
+            Bounds = VertexData.PositionBounds;
+            return !VertexData.HasNonFinitePositions;
+        }
+
+        // Only the referenced positions affect bounds. Cache invalid ranges too
+        // so each primitive can report its own warning without repeating the scan.
+        const PrimitiveBoundsKey Key{PositionAccessor, IndexAccessor, ElementCount};
+        auto [It, Inserted]          = m_PrimitiveBounds.try_emplace(Key);
+        CachedPrimitiveBounds& Entry = It->second;
+        if (Inserted)
+        {
+            Entry.Valid = ComputePrimitiveBounds(m_GltfModel, Key, Entry.Bounds);
+        }
+        Bounds = Entry.Bounds;
+        return Entry.Valid;
     }
 
     RADIENT_STATUS GetOrCreateVertexData(const GLTF::TinyGltfPrimitiveView& GltfPrimitive,
@@ -431,14 +494,8 @@ private:
         if (RADIENT_FAILED(Result.Status) || Result.pVertexData == nullptr)
             return RADIENT_FAILED(Result.Status) ? Result.Status : RADIENT_STATUS_FAILED;
 
-        PlannedVertexData VertexData;
-        VertexData.pVertexData = std::move(Result.pVertexData);
-        VertexData.VertexCount = Result.VertexCount;
-        VertexData.BBMin       = Result.BBMin;
-        VertexData.BBMax       = Result.BBMax;
-
         VertexDataIndex = static_cast<Uint32>(m_VertexData.size());
-        m_VertexData.emplace_back(std::move(VertexData));
+        m_VertexData.emplace_back(std::move(Result));
         m_VertexDataMap.emplace(Key, VertexDataIndex);
         return RADIENT_STATUS_OK;
     }
@@ -483,6 +540,7 @@ private:
     std::unordered_map<PrimitiveVertexKey, Uint32, PrimitiveVertexKey::Hasher> m_VertexDataMap;
     std::vector<PlannedIndexData>                                              m_IndexData;
     std::unordered_map<PrimitiveIndexKey, Uint32, PrimitiveIndexKey::Hasher>   m_IndexDataMap;
+    absl::flat_hash_map<PrimitiveBoundsKey, CachedPrimitiveBounds>             m_PrimitiveBounds;
     std::vector<PlannedMesh>                                                   m_Meshes;
     std::vector<bool>                                                          m_ScannedMeshes;
 };
@@ -866,8 +924,8 @@ public:
                                                                               0u,
                                                                               pVertexData->VertexCount,
                                                                               MaterialSlot,
-                                                                              pVertexData->BBMin,
-                                                                              pVertexData->BBMax);
+                                                                              RadientMath::ToFloat3(PlannedPrimitive.LocalBounds.Min),
+                                                                              RadientMath::ToFloat3(PlannedPrimitive.LocalBounds.Max));
 
             const auto GltfPrimitive = GltfMesh.GetPrimitive(PlannedPrimitive.SourcePrimitiveIndex);
             if (!GLTF::LoadMorphTargets(GltfModel, GltfPrimitive, pVertexData->VertexCount, NewPrimitive))
@@ -880,6 +938,7 @@ public:
 
             RadientMeshPrimitiveCreateInfo& Primitive = Primitives.emplace_back();
             Primitive.FirstElement                    = 0;
+            Primitive.pLocalBounds                    = &PlannedPrimitive.LocalBounds;
             // Indexed counts already exclude incomplete triangles. Keep the
             // full non-indexed vertex data, but draw only complete triangles.
             Primitive.ElementCount = pIndexData != nullptr ? IndexCount : pVertexData->VertexCount - pVertexData->VertexCount % 3;

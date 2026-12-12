@@ -53,6 +53,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <atomic>
 #include <chrono>
@@ -60,6 +61,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -2363,6 +2365,11 @@ TEST(RadientGLTFLoaderTest, LoadScenePreservesNonIndexedPrimitives)
     TempDirectory                   TempDir{"RadientGLTFLoaderTest"};
     const std::string               GLTFPath  = WriteGLTFMeshFile(TempDir, false, false);
     std::shared_ptr<GLTF::Document> pDocument = LoadMetadataOnlyDocument(GLTFPath);
+
+    // Stale but well-formed extrema must not shrink the full non-indexed draw.
+    tinygltf::Model& Model          = const_cast<tinygltf::Model&>(pDocument->GetModel());
+    Model.accessors[0].maxValues[0] = 0.5;
+
     RadientImport::ImportedDocument Scene;
     ASSERT_EQ(LoadScene(*pAssetManager, GLTFPath, pDocument, {}, Scene), RADIENT_STATUS_OK);
     ASSERT_EQ(Scene.Meshes.size(), 1u);
@@ -2384,6 +2391,9 @@ TEST(RadientGLTFLoaderTest, LoadScenePreservesNonIndexedPrimitives)
     EXPECT_EQ(Desc.pGeometries[0].IndexType, RADIENT_INDEX_TYPE_NONE);
     EXPECT_EQ(Desc.pGeometries[0].IndexCount, 0u);
     ASSERT_EQ(Desc.PrimitiveCount, 1u);
+    const RadientBounds Expected{{0, 0, 0}, {1, 1, 0}};
+    EXPECT_EQ(Desc.LocalBounds, Expected);
+    EXPECT_EQ(Desc.pPrimitives[0].LocalBounds, Expected);
     EXPECT_EQ(Desc.pPrimitives[0].FirstElement, 0u);
     EXPECT_EQ(Desc.pPrimitives[0].ElementCount, 3u);
 
@@ -2605,6 +2615,124 @@ TEST(RadientGLTFLoaderTest, LoadScenePreservesHierarchyAndCameraWhenAllPrimitive
     pThreadPool->StopThreads();
 }
 
+// Shared draws may reuse bounds across meshes and topologies. Changing either
+// accessor or the number of source elements drawn must select a different box.
+TEST(RadientGLTFLoaderTest, SharedGeometryBoundsRespectAccessorsAndDrawnElementCount)
+{
+    const RefCntAutoPtr<IThreadPool>             pThreadPool   = CreateThreadPool(ThreadPoolCreateInfo{0});
+    const RefCntAutoPtr<RadientAssetManagerImpl> pAssetManager = CreateLoaderAssetManager(pThreadPool);
+    TempDirectory                                TempDir{"RadientGLTFLoaderTest"};
+
+    const std::vector<TopologyMesh> Meshes{
+        {TINYGLTF_MODE_TRIANGLES, 0, true},
+        {TINYGLTF_MODE_TRIANGLE_STRIP, 0, true},
+        {TINYGLTF_MODE_TRIANGLE_FAN, 0, true},
+        {TINYGLTF_MODE_TRIANGLES, 1, true},
+        {TINYGLTF_MODE_TRIANGLES, 0, true},
+        {TINYGLTF_MODE_TRIANGLES, 0, true},
+    };
+    const std::string                     Path      = WriteGLTFTopologyMeshesFile(TempDir, Meshes);
+    const std::shared_ptr<GLTF::Document> pDocument = LoadMetadataOnlyDocument(Path);
+    tinygltf::Model&                      Model     = const_cast<tinygltf::Model&>(pDocument->GetModel());
+
+    // Lists draw the first triangle. The strip and fan also reach vertex 4.
+    // Give mesh 4 a separate index accessor drawing the last three vertices.
+    Model.bufferViews[2].byteOffset = AppendBytes(Model.buffers[0].data, std::array<Uint16, 5>{0, 1, 2, 3, 4});
+    tinygltf::Accessor Tail         = Model.accessors[3];
+    Tail.byteOffset                 = 2 * sizeof(Uint16);
+    Tail.count                      = 3;
+    Model.accessors.push_back(Tail);
+    Model.meshes[4].primitives[0].indices = 4;
+
+    RadientImport::ImportedDocument Scene;
+    ASSERT_EQ(LoadScene(*pAssetManager, Path, pDocument, {}, Scene), RADIENT_STATUS_OK);
+    ProcessQueuedTasks(*pThreadPool);
+    const RadientBounds Expected[] = {
+        {{0, 0, 0}, {1, 1, 0}}, // List
+        {{0, 0, 0}, {1, 2, 0}}, // Strip
+        {{0, 0, 0}, {1, 2, 0}}, // Fan
+        {{0, 0, 0}, {2, 2, 0}}, // Scaled positions
+        {{0, 1, 0}, {1, 2, 0}}, // Shifted indices
+        {{0, 0, 0}, {1, 1, 0}}, // Original list
+    };
+    ASSERT_EQ(Scene.Meshes.size(), std::size(Expected));
+    for (size_t i = 0; i < Scene.Meshes.size(); ++i)
+    {
+        SCOPED_TRACE(i);
+        ASSERT_EQ(RadientMeshAssetManager::GetLoadStatus(Scene.Meshes[i]), RADIENT_STATUS_OK);
+        const RadientMeshAssetDesc& Desc = Scene.Meshes[i]->GetDesc();
+        ASSERT_EQ(Desc.PrimitiveCount, 1u);
+        EXPECT_EQ(Desc.pPrimitives[0].LocalBounds, Expected[i]);
+        EXPECT_EQ(Desc.LocalBounds, Expected[i]);
+    }
+    pThreadPool->StopThreads();
+}
+
+// With missing or inverted accessor bounds, only primitives drawing the
+// bad position should be skipped, regardless of draw order.
+TEST(RadientGLTFLoaderTest, KeepsValidDrawsSharingNonFinitePositions)
+{
+    const RefCntAutoPtr<IThreadPool>             pThreadPool   = CreateThreadPool(ThreadPoolCreateInfo{0});
+    const RefCntAutoPtr<RadientAssetManagerImpl> pAssetManager = CreateLoaderAssetManager(pThreadPool);
+    TempDirectory                                TempDir{"RadientGLTFLoaderTest"};
+    const std::string                            Path = WriteGLTFTopologyMeshesFile(TempDir, {{TINYGLTF_MODE_TRIANGLES, 0, true}}, 4);
+
+    for (bool InvalidFirst : {false, true})
+    {
+        SCOPED_TRACE(InvalidFirst);
+        std::shared_ptr<GLTF::Document> pDocument = LoadMetadataOnlyDocument(Path);
+        tinygltf::Model&                Model     = const_cast<tinygltf::Model&>(pDocument->GetModel());
+        tinygltf::Accessor&             Positions = Model.accessors[0];
+        if (InvalidFirst)
+        {
+            Positions.minValues.clear();
+            Positions.maxValues.clear();
+        }
+        else
+        {
+            Positions.minValues[0] = 10;
+        }
+
+        // The first triangle and the non-indexed triangle list omit vertex 3.
+        // The shifted index range and the full strip both need it.
+        const float Bad = InvalidFirst ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity();
+        std::memcpy(Model.buffers[0].data.data() + Model.bufferViews[0].byteOffset + 3 * sizeof(float3), &Bad, sizeof(Bad));
+        Model.accessors[3].count   = 3;
+        tinygltf::Accessor Shifted = Model.accessors[3];
+        Shifted.byteOffset         = sizeof(Uint16);
+        Model.accessors.push_back(Shifted);
+        const tinygltf::Primitive Indexed        = Model.meshes[0].primitives[0];
+        tinygltf::Primitive       InvalidIndexed = Indexed;
+        InvalidIndexed.indices                   = 4;
+        tinygltf::Primitive NonIndexed           = Indexed;
+        NonIndexed.indices                       = -1;
+        tinygltf::Primitive Strip                = NonIndexed;
+        Strip.mode                               = TINYGLTF_MODE_TRIANGLE_STRIP;
+        Model.meshes[0].primitives               = {Indexed, NonIndexed, InvalidIndexed, Strip, InvalidIndexed};
+        if (InvalidFirst)
+        {
+            std::reverse(Model.meshes[0].primitives.begin(), Model.meshes[0].primitives.end());
+        }
+
+        RadientImport::ImportedDocument Scene;
+        ScopedTopologyWarningCapture    Warnings;
+        ASSERT_EQ(LoadScene(*pAssetManager, Path, pDocument, {}, Scene), RADIENT_STATUS_OK);
+        // The repeated invalid range must still produce a warning for each draw.
+        EXPECT_EQ(Warnings.WarningCount, 4u); // One incomplete triangle and three skipped draws.
+        pDocument.reset();
+        ProcessQueuedTasks(*pThreadPool);
+        ASSERT_EQ(Scene.Meshes.size(), 1u);
+        ASSERT_EQ(RadientMeshAssetManager::GetLoadStatus(Scene.Meshes[0]), RADIENT_STATUS_OK);
+        const RadientMeshAssetDesc& Desc = Scene.Meshes[0]->GetDesc();
+        ASSERT_EQ(Desc.PrimitiveCount, 2u);
+        const RadientBounds Expected{{0, 0, 0}, {1, 1, 0}};
+        EXPECT_EQ(Desc.LocalBounds, Expected);
+        EXPECT_EQ(Desc.pPrimitives[0].LocalBounds, Expected);
+        EXPECT_EQ(Desc.pPrimitives[1].LocalBounds, Expected);
+    }
+    pThreadPool->StopThreads();
+}
+
 TEST(RadientGLTFLoaderTest, LoadSceneIgnoresIncompleteTriangleListTail)
 {
     const RefCntAutoPtr<IThreadPool> pThreadPool = CreateThreadPool(ThreadPoolCreateInfo{0});
@@ -2644,6 +2772,10 @@ TEST(RadientGLTFLoaderTest, LoadSceneIgnoresIncompleteTriangleListTail)
             EXPECT_EQ(Desc.pGeometries[0].IndexType, Indexed ? RADIENT_INDEX_TYPE_UINT16 : RADIENT_INDEX_TYPE_NONE);
             EXPECT_EQ(Desc.pGeometries[0].IndexCount, Indexed ? 3u : 0u);
             ASSERT_EQ(Desc.PrimitiveCount, 1u);
+            // Only the indexed five-element case draws vertex 4, at y = 2.
+            const RadientBounds ExpectedBounds{{0, 0, 0}, {1.f, Indexed && ElementCount == 5 ? 2.f : 1.f, 0.f}};
+            EXPECT_EQ(Desc.pPrimitives[0].LocalBounds, ExpectedBounds);
+            EXPECT_EQ(Desc.LocalBounds, ExpectedBounds);
             EXPECT_EQ(Desc.pPrimitives[0].FirstElement, 0u);
             EXPECT_EQ(Desc.pPrimitives[0].ElementCount, 3u);
 
@@ -2772,6 +2904,10 @@ TEST(RadientGLTFLoaderTest, LoadSceneRecoversFromMalformedPrimitiveData)
         {"mismatched NORMAL count", [](tinygltf::Model& Model, tinygltf::Primitive& Primitive) {
              Primitive.attributes["NORMAL"] = 4;
              Model.accessors[4].count       = 2;
+         }},
+        {"draw index outside POSITION accessor", [](tinygltf::Model& Model, tinygltf::Primitive&) {
+             // Leave the valid sibling's index bytes intact.
+             Model.bufferViews[3].byteOffset = AppendBytes(Model.buffers[0].data, std::array<Uint16, 3>{0, 1, 3});
          }},
         {"unsupported index component type", [](tinygltf::Model& Model, tinygltf::Primitive&) {
              Model.accessors[3].componentType = TINYGLTF_COMPONENT_TYPE_SHORT;

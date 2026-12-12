@@ -30,11 +30,14 @@
 #include "Assets/RadientVertexLayout.hpp"
 #include "Core/RadientValidation.hpp"
 
+#include "Math/RadientMeshUtils.hpp"
+#include "Float16.hpp"
 #include "GLTFVertexDataConverter.hpp"
 #include "GraphicsAccessories.hpp"
 #include "XXH128Hasher.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <utility>
 
@@ -211,6 +214,57 @@ RadientMeshVertexSource::RadientMeshVertexSource(const RadientMeshVertexData& Ve
     m_SrcAttributes = std::move(SrcAttributes);
     m_SrcBuffers    = std::move(Buffers);
     m_Status        = RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientMeshVertexSource::ResolvePositionBounds(RadientBounds& Bounds) const
+{
+    if (m_Status != RADIENT_STATUS_OK)
+        return m_Status;
+
+    if (m_PositionBounds)
+    {
+        Bounds = *m_PositionBounds;
+        return RADIENT_STATUS_OK;
+    }
+
+    const SrcAttributeData& Position = m_SrcAttributes.at(GLTF::PositionAttributeName);
+    if (Position.Type == VT_FLOAT32)
+    {
+        return RadientMeshUtils::ComputePositionBounds(Position.pData, Position.Stride, m_VertexCount, Bounds) ?
+            RADIENT_STATUS_OK :
+            RADIENT_STATUS_INVALID_DATA;
+    }
+
+    if (Position.Type == VT_FLOAT16)
+    {
+        const bool Valid = RadientMeshUtils::ComputeBounds(m_VertexCount, Bounds, [&](Uint32 i, float3& Value) {
+            const std::array<Uint16, 3> Bits = RadientMeshUtils::ReadElement<std::array<Uint16, 3>>(Position.pData, Position.Stride, i);
+            Value = {Float16::HalfBitsToFloat(Bits[0]), Float16::HalfBitsToFloat(Bits[1]), Float16::HalfBitsToFloat(Bits[2])};
+            return true;
+        });
+        return Valid ? RADIENT_STATUS_OK : RADIENT_STATUS_INVALID_DATA;
+    }
+
+    // Use the vertex packer's normalization rules without materializing the full decoded stream.
+    constexpr Uint32 BlockSize = 64;
+    float3   Decoded[BlockSize];
+    BoundBox Box = BoundBox::Invalid();
+    for (Uint32 First = 0; First < m_VertexCount;)
+    {
+        const Uint32 Count = std::min(m_VertexCount - First, BlockSize);
+        if (!GLTF::VertexDataConverter::Write({Position.pData + size_t{First} * Position.Stride, Position.Type, 3, Position.Stride,
+                                               Decoded, VT_FLOAT32, 3, sizeof(float3), Count, Position.IsNormalized}))
+            return RADIENT_STATUS_INVALID_DATA;
+
+        // Integer-to-float conversion always produces finite values.
+        for (Uint32 i = 0; i < Count; ++i)
+        {
+            Box = Box.Enclose(Decoded[i]);
+        }
+        First += Count;
+    }
+    Bounds = RadientMeshUtils::ToRadientBounds(Box);
+    return RADIENT_STATUS_OK;
 }
 
 std::string RadientMeshVertexSource::MakeCacheKey() const

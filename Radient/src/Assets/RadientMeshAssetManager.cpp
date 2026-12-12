@@ -39,6 +39,7 @@
 #include "Assets/RadientMeshVertexSource.hpp"
 #include "Assets/RadientMeshViewSource.hpp"
 #include "Render/RadientVertexAttributes.hpp"
+#include "Math/RadientMeshUtils.hpp"
 #include "Align.hpp"
 #include "Cast.hpp"
 #include "DebugUtilities.hpp"
@@ -49,6 +50,7 @@
 #include "BufferSuballocator.h"
 #include "VertexPool.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -62,10 +64,10 @@ namespace Diligent
 namespace
 {
 
-static constexpr INTERFACE_ID IID_MeshAssetImpl              = {0xee010529, 0xc9ad, 0x4044, {0xbb, 0x1a, 0x7c, 0x3e, 0x5f, 0x63, 0xc1, 0x5a}};
-static constexpr INTERFACE_ID IID_MeshIndexDataImpl          = {0xdb8786a7, 0xe63e, 0x4128, {0x92, 0xce, 0x22, 0x86, 0xa4, 0x76, 0x9d, 0x14}};
-static constexpr INTERFACE_ID IID_MeshVertexDataImpl         = {0x059bbe7e, 0x96ed, 0x4213, {0xb6, 0x90, 0xa4, 0x28, 0x60, 0xb0, 0x34, 0xa7}};
-static constexpr INTERFACE_ID IID_MeshMorphTargetDataImpl    = {0x2d315efd, 0x3fd0, 0x4904, {0x8a, 0x15, 0xb6, 0x5f, 0xfd, 0x55, 0x53, 0x1b}};
+static constexpr INTERFACE_ID IID_MeshAssetImpl           = {0xee010529, 0xc9ad, 0x4044, {0xbb, 0x1a, 0x7c, 0x3e, 0x5f, 0x63, 0xc1, 0x5a}};
+static constexpr INTERFACE_ID IID_MeshIndexDataImpl       = {0xdb8786a7, 0xe63e, 0x4128, {0x92, 0xce, 0x22, 0x86, 0xa4, 0x76, 0x9d, 0x14}};
+static constexpr INTERFACE_ID IID_MeshVertexDataImpl      = {0x059bbe7e, 0x96ed, 0x4213, {0xb6, 0x90, 0xa4, 0x28, 0x60, 0xb0, 0x34, 0xa7}};
+static constexpr INTERFACE_ID IID_MeshMorphTargetDataImpl = {0x2d315efd, 0x3fd0, 0x4904, {0x8a, 0x15, 0xb6, 0x5f, 0xfd, 0x55, 0x53, 0x1b}};
 
 } // namespace
 
@@ -232,6 +234,17 @@ public:
 namespace
 {
 
+template <RADIENT_ASSET_TYPE AssetType>
+struct MeshDataMetadata
+{};
+
+template <>
+struct MeshDataMetadata<RADIENT_ASSET_TYPE_MESH_VERTEX_DATA>
+{
+    // Fallback for views of this handle. Supplied bounds do not participate in GPU payload sharing.
+    RadientBounds PositionBounds{};
+};
+
 template <typename InterfaceType,
           const INTERFACE_ID& InterfaceID,
           const INTERFACE_ID& ImplID,
@@ -243,7 +256,8 @@ class MeshDataAssetImpl final :
                             ImplID,
                             AssetType,
                             PayloadType,
-                            MeshDataAssetImpl<InterfaceType, InterfaceID, ImplID, AssetType, PayloadType>>
+                            MeshDataAssetImpl<InterfaceType, InterfaceID, ImplID, AssetType, PayloadType>>,
+    public MeshDataMetadata<AssetType>
 {
 public:
     using TBase = RadientAssetImpl<InterfaceType,
@@ -375,17 +389,26 @@ public:
     using TBase::Create;
     using TBase::ResolveAsset;
 
-    void SetMeshPayload(RefCntAutoPtr<MeshPayloadImpl>&& pPayload,
-                        const RadientMeshViewSource&     View)
+    void SetMeshPayload(RefCntAutoPtr<MeshPayloadImpl>&&      pPayload,
+                        const RadientMeshViewSource&          View,
+                        absl::Span<const MeshGeometryStorage> ViewGeometries)
     {
         const MeshStorage& Storage = pPayload->GetStorage();
         m_Desc                     = Storage.Desc;
         m_Primitives.resize(Storage.DrawableMesh.Primitives.size());
         m_PrimitiveNames.resize(m_Primitives.size());
+        BoundBox MeshBounds = BoundBox::Invalid();
         for (Uint32 PrimitiveIndex = 0; PrimitiveIndex < m_Primitives.size(); ++PrimitiveIndex)
         {
-            const auto& DrawablePrimitive = Storage.DrawableMesh.Primitives[PrimitiveIndex];
-            const Char* Name              = View.GetPrimitive(PrimitiveIndex).Name;
+            const auto&                           DrawablePrimitive = Storage.DrawableMesh.Primitives[PrimitiveIndex];
+            const RadientMeshPrimitiveCreateInfo& Primitive         = View.GetPrimitive(PrimitiveIndex);
+
+            const RadientBounds& Bounds = Primitive.pLocalBounds != nullptr ?
+                *Primitive.pLocalBounds :
+                ViewGeometries[DrawablePrimitive.GeometryIndex].pVertexDataAsset->PositionBounds;
+
+            MeshBounds       = MeshBounds.Combine({RadientMath::ToFloat3(Bounds.Min), RadientMath::ToFloat3(Bounds.Max)});
+            const Char* Name = Primitive.Name;
             if (Name != nullptr)
             {
                 m_PrimitiveNames[PrimitiveIndex] = Name;
@@ -396,13 +419,17 @@ public:
                 DrawablePrimitive.GeometryIndex,
                 DrawablePrimitive.FirstElement,
                 DrawablePrimitive.ElementCount,
-                DrawablePrimitive.pMaterialAsset};
+                DrawablePrimitive.pMaterialAsset,
+                Bounds};
+        }
+        if (!m_Primitives.empty())
+        {
+            m_Desc.LocalBounds = RadientMeshUtils::ToRadientBounds(MeshBounds);
         }
         m_Desc.pPrimitives    = m_Primitives.empty() ? nullptr : m_Primitives.data();
         m_Desc.PrimitiveCount = static_cast<Uint32>(m_Primitives.size());
 
-        // Publish per-asset names and reflection before readers can acquire the
-        // shared payload. Names do not affect cached geometry or drawable data.
+        // Publish per-view names and bounds before readers can acquire the shared payload.
         TBase::SetPayload(std::move(pPayload));
     }
 
@@ -1072,13 +1099,16 @@ bool ValidateMeshUploadSize(const RadientMorphTargetSource& Source)
     return true;
 }
 
+constexpr auto SkipMeshMetadata = [](const auto&, auto&) { return RADIENT_STATUS_OK; };
+
 template <typename AssetImplType,
           typename SourceType,
           typename DataInterfaceType,
           typename PayloadType,
           typename PrepareSourceType,
           typename CreatePayloadType,
-          typename InitializePayloadType>
+          typename InitializePayloadType,
+          typename PrepareMetadataType = decltype(SkipMeshMetadata)>
 RADIENT_STATUS CreateMeshDataAsset(IThreadPool&                    ThreadPool,
                                    MeshDataCreationContext         Context,
                                    RadientAssetCache<PayloadType>& Cache,
@@ -1088,7 +1118,8 @@ RADIENT_STATUS CreateMeshDataAsset(IThreadPool&                    ThreadPool,
                                    const Char*                     DataName,
                                    PrepareSourceType&&             PrepareSource,
                                    CreatePayloadType&&             CreatePayload,
-                                   InitializePayloadType&&         InitializePayload)
+                                   InitializePayloadType&&         InitializePayload,
+                                   PrepareMetadataType             PrepareMetadata = SkipMeshMetadata)
 {
     if (ppData == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
@@ -1111,6 +1142,7 @@ RADIENT_STATUS CreateMeshDataAsset(IThreadPool&                    ThreadPool,
              CacheAccessor = std::move(CacheAccessor),
              pSource       = std::move(pSource),
              pDataAsset,
+             PrepareMetadata,
              PrepareSource     = std::forward<PrepareSourceType>(PrepareSource),
              CreatePayload     = std::forward<CreatePayloadType>(CreatePayload),
              InitializePayload = std::forward<InitializePayloadType>(InitializePayload)](Uint32) mutable //
@@ -1134,6 +1166,10 @@ RADIENT_STATUS CreateMeshDataAsset(IThreadPool&                    ThreadPool,
                 // CPU-only loading does not use staging pages and has no such limit.
                 if (Context.pDevice != nullptr && !ValidateMeshUploadSize(*pSource))
                     return Fail(RADIENT_STATUS_INVALID_ARGUMENT);
+
+                const RADIENT_STATUS MetadataStatus = PrepareMetadata(*pSource, *pDataAsset);
+                if (RADIENT_FAILED(MetadataStatus))
+                    return Fail(MetadataStatus);
 
                 std::string CacheKey = pSource->MakeCacheKey();
                 if (CacheKey.empty())
@@ -1274,10 +1310,13 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMesh(IThreadPool&                 
         MeshCI.pPrimitives,
         MeshCI.PrimitiveCount};
 
+    const bool RequirePositionBounds = std::any_of(
+        MeshCI.pPrimitives, MeshCI.pPrimitives + MeshCI.PrimitiveCount,
+        [](const RadientMeshPrimitiveCreateInfo& Primitive) {
+            return Primitive.pLocalBounds == nullptr;
+        });
     RefCntAutoPtr<IRadientMeshVertexData> pVertexData;
-    RADIENT_STATUS                        Status = CreateMeshVertexData(ThreadPool,
-                                                                        std::move(pVertexSource),
-                                                                        pVertexData.GetAddressOfEmpty());
+    RADIENT_STATUS                        Status = CreateMeshVertexData(ThreadPool, std::move(pVertexSource), pVertexData.GetAddressOfEmpty(), RequirePositionBounds);
     if (RADIENT_FAILED(Status) || pVertexData == nullptr)
         return RADIENT_FAILED(Status) ? Status : RADIENT_STATUS_FAILED;
 
@@ -1373,7 +1412,8 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMeshIndexData(IThreadPool&        
 
 RADIENT_STATUS RadientMeshAssetManager::CreateMeshVertexData(IThreadPool&                             ThreadPool,
                                                              std::unique_ptr<RadientMeshVertexSource> pVertexSource,
-                                                             IRadientMeshVertexData**                 ppVertexData)
+                                                             IRadientMeshVertexData**                 ppVertexData,
+                                                             bool                                     RequirePositionBounds)
 {
     return CreateMeshDataAsset<MeshVertexDataAssetImpl>(
         ThreadPool,
@@ -1401,7 +1441,10 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMeshVertexData(IThreadPool&       
                                                      std::move(CacheKey),
                                                      Source);
         },
-        CreateMeshVertexDataFromSource);
+        CreateMeshVertexDataFromSource,
+        [RequirePositionBounds](const RadientMeshVertexSource& Source, MeshVertexDataAssetImpl& Asset) {
+            return RequirePositionBounds ? Source.ResolvePositionBounds(Asset.PositionBounds) : RADIENT_STATUS_OK;
+        });
 }
 
 RADIENT_STATUS RadientMeshAssetManager::CreateMeshMorphTargetData(IThreadPool&                              ThreadPool,
@@ -1638,12 +1681,14 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMeshView(IThreadPool&             
                                                            MeshView);
                         });
 
-                (void)PayloadCreated;
-
                 if (!pMeshPayload)
                     return FailMesh();
 
-                pMeshAsset->SetMeshPayload(std::move(pMeshPayload), MeshView);
+                // A miss moves this view's handles into the payload. On a hit the cached
+                // handles belong to another view, so resolve fallback bounds from our own.
+                const std::vector<MeshGeometryStorage>& ViewGeometries =
+                    PayloadCreated ? pMeshPayload->GetStorage().Geometries : ConcreteGeometries;
+                pMeshAsset->SetMeshPayload(std::move(pMeshPayload), MeshView, ViewGeometries);
                 return ASYNC_TASK_STATUS_COMPLETE;
             });
 
@@ -1887,7 +1932,7 @@ RADIENT_STATUS GetMeshGeometryGPUResourceStatus(MeshStorage& Mesh)
             return CacheTerminalStatus(Mesh.GeometryGPUResourceStatus, RADIENT_STATUS_INVALID_OPERATION);
 
         const MeshVertexDataStorage& VertexData = Geometry.pVertexDataPayload->GetStorage();
-        Status = CombineDependencyStatus(Status, VertexData.GPUResourceStatus.load(std::memory_order_acquire));
+        Status                                  = CombineDependencyStatus(Status, VertexData.GPUResourceStatus.load(std::memory_order_acquire));
         if (Geometry.pIndexDataPayload != nullptr)
         {
             const MeshIndexDataStorage& IndexData = Geometry.pIndexDataPayload->GetStorage();

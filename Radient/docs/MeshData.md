@@ -123,6 +123,13 @@ the referenced materials and geometry data. Input arrays and caller-owned
 references can be released when it returns. Primitive ranges and compatibility
 of morph targets across geometries are checked after data processing finishes.
 
+Each primitive reports mesh-local bounds before skinning and morphing. The mesh
+reports their union. Use `pLocalBounds` for a known draw-range box. A primitive
+that omits it uses the full position stream of its geometry, even for an indexed
+subrange. Reusable vertex handles take `pPositionBounds` or compute those extrema
+while the source is readable. A one-shot mesh with a box for every primitive skips
+the stream scan. Bounds do not require retaining CPU positions or indices.
+
 ## Create a non-indexed mesh
 
 For regular `CreateMesh`, leave `IndexData` at its default empty value and

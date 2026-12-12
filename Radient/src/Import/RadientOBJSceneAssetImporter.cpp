@@ -29,9 +29,11 @@
 #include "Errors.hpp"
 #include "ObjectBase.hpp"
 #include "OBJLoader.hpp"
+#include "Math/RadientMeshUtils.hpp"
 #include "RadientDataBlob.h"
 #include "RadientStandardMaterialParameters.h"
 #include "RadientTypesX.hpp"
+#include "Utilities/RadientAbseilInlinedVector.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -118,8 +120,44 @@ RADIENT_STATUS AddVertexBuffer(const std::shared_ptr<const OBJ::Document>&   pDo
     return RADIENT_STATUS_OK;
 }
 
+struct GeometryBounds
+{
+    RadientBounds                         Positions;
+    absl::InlinedVector<RadientBounds, 8> Primitives;
+};
+
+bool ComputeGeometryBounds(const OBJ::Document& Document, GeometryBounds& Bounds)
+{
+    size_t PrimitiveCount = 0;
+    for (const OBJ::Mesh& Mesh : Document.Meshes)
+    {
+        PrimitiveCount += Mesh.Primitives.size();
+    }
+    Bounds.Primitives.reserve(PrimitiveCount);
+
+    // OBJ::Parse emits unified vertices only for triangulated faces, so the
+    // union of all primitive boxes covers the entire shared position stream.
+    BoundBox Box = BoundBox::Invalid();
+    for (const OBJ::Mesh& Mesh : Document.Meshes)
+    {
+        for (const OBJ::Primitive& Primitive : Mesh.Primitives)
+        {
+            RadientBounds& LocalBounds = Bounds.Primitives.emplace_back();
+            if (!RadientMeshUtils::ComputeIndexedBounds<Uint32>(
+                    Document.Positions.data(), sizeof(float3), static_cast<Uint32>(Document.Positions.size()),
+                    Document.Indices.data() + Primitive.FirstIndex, Primitive.IndexCount, LocalBounds))
+                return false;
+
+            Box = Box.Combine({RadientMath::ToFloat3(LocalBounds.Min), RadientMath::ToFloat3(LocalBounds.Max)});
+        }
+    }
+    Bounds.Positions = RadientMeshUtils::ToRadientBounds(Box);
+    return true;
+}
+
 RADIENT_STATUS CreateGeometry(IRadientMeshImportServices&                 Services,
                               const std::shared_ptr<const OBJ::Document>& pDocument,
+                              const RadientBounds&                        PositionBounds,
                               RefCntAutoPtr<IRadientMeshVertexData>&      pVertexData,
                               RefCntAutoPtr<IRadientMeshIndexData>&       pIndexData)
 {
@@ -145,6 +183,7 @@ RADIENT_STATUS CreateGeometry(IRadientMeshImportServices&                 Servic
     VertexData.VertexLayout    = Layout;
     VertexData.ppVertexBuffers = RawBlobs.data();
     VertexData.VertexCount     = static_cast<Uint32>(pDocument->Positions.size());
+    VertexData.pPositionBounds = &PositionBounds;
 
     Status = Services.CreateMeshVertexData(VertexData, pVertexData.GetAddressOfEmpty());
     if (RADIENT_FAILED(Status) || pVertexData == nullptr)
@@ -441,9 +480,13 @@ public:
             Materials.emplace(Source.Material.Name, std::move(pMaterial));
         }
 
+        GeometryBounds Bounds;
+        if (!ComputeGeometryBounds(*pDocument, Bounds))
+            return RADIENT_STATUS_INVALID_DATA;
+
         RefCntAutoPtr<IRadientMeshVertexData> pVertexData;
         RefCntAutoPtr<IRadientMeshIndexData>  pIndexData;
-        Status = CreateGeometry(*Context.pMeshImportServices, pDocument, pVertexData, pIndexData);
+        Status = CreateGeometry(*Context.pMeshImportServices, pDocument, Bounds.Positions, pVertexData, pIndexData);
         if (RADIENT_FAILED(Status))
             return Status;
 
@@ -452,16 +495,20 @@ public:
         Scene.Name = SourceURI;
         std::unordered_set<std::string> MissingMaterials;
         bool                            DefaultMaterialRecorded = false;
+
+        absl::InlinedVector<RadientMeshPrimitiveCreateInfo, 8> Primitives;
+        size_t                                                 PrimitiveIndex = 0;
         for (const OBJ::Mesh& Mesh : pDocument->Meshes)
         {
-            std::vector<RadientMeshPrimitiveCreateInfo> Primitives;
+            Primitives.clear();
             Primitives.reserve(Mesh.Primitives.size());
             for (const OBJ::Primitive& SourcePrimitive : Mesh.Primitives)
             {
-                RadientMeshPrimitiveCreateInfo Primitive;
-                Primitive.Name         = Mesh.Name.c_str();
-                Primitive.FirstElement = SourcePrimitive.FirstIndex;
-                Primitive.ElementCount = SourcePrimitive.IndexCount;
+                RadientMeshPrimitiveCreateInfo& Primitive = Primitives.emplace_back();
+                Primitive.pLocalBounds                    = &Bounds.Primitives[PrimitiveIndex++];
+                Primitive.Name                            = Mesh.Name.c_str();
+                Primitive.FirstElement                    = SourcePrimitive.FirstIndex;
+                Primitive.ElementCount                    = SourcePrimitive.IndexCount;
                 const std::unordered_map<std::string, RefCntAutoPtr<IRadientMaterialAsset>>::const_iterator Material =
                     Materials.find(SourcePrimitive.MaterialName);
                 if (Material != Materials.end())
@@ -482,7 +529,6 @@ public:
                                             SourcePrimitive.MaterialName, "'; using the default material");
                     }
                 }
-                Primitives.push_back(Primitive);
             }
 
             RadientMeshViewCreateInfo ViewCI;

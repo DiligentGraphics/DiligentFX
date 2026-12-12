@@ -41,6 +41,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <limits>
 #include <string>
 #include <thread>
 #include <utility>
@@ -177,9 +178,9 @@ RadientMeshViewCreateInfo MakeMeshView(RadientMeshPrimitiveCreateInfo& Primitive
     return ViewCI;
 }
 
-MeshSources MakeCustomLayoutMeshSources()
+MeshSources MakeCustomLayoutMeshSources(IRadientDataBlob* pPositions = nullptr)
 {
-    MeshSources Sources = MakeMeshSources();
+    MeshSources Sources = MakeMeshSources({0, 1, 2}, pPositions);
 
     // Preconfigure a custom destination layout. The manager must preserve this
     // layout instead of overwriting it with the default Radient layout.
@@ -1066,8 +1067,10 @@ TEST(RadientMeshAssetManagerTest, CreateMeshAcceptsMultipleGeometrySources)
     ASSERT_NE(DefaultGeometry.pVertexData, nullptr);
     ASSERT_NE(DefaultGeometry.pIndexData, nullptr);
 
-    MeshGeometryHandles CustomGeometry;
-    EXPECT_TRUE(IsAcceptedOrMissingGPU(CreateMeshGeometryData(*pMeshManager, *pThreadPool, MakeCustomLayoutMeshSources(), CustomGeometry)));
+    const std::array<RadientFloat3, 3>    CustomPositions{{{3, 4, 5}, {3, 8, 6}, {9, 5, 4}}};
+    const RefCntAutoPtr<IRadientDataBlob> CustomBlob = Testing::MakeTestDataBlob(CustomPositions.data(), sizeof(CustomPositions));
+    MeshGeometryHandles                   CustomGeometry;
+    EXPECT_TRUE(IsAcceptedOrMissingGPU(CreateMeshGeometryData(*pMeshManager, *pThreadPool, MakeCustomLayoutMeshSources(CustomBlob), CustomGeometry)));
     ASSERT_NE(CustomGeometry.pVertexData, nullptr);
     ASSERT_NE(CustomGeometry.pIndexData, nullptr);
 
@@ -1142,11 +1145,15 @@ TEST(RadientMeshAssetManagerTest, CreateMeshAcceptsMultipleGeometrySources)
     ASSERT_EQ(Desc.PrimitiveCount, 3u);
     ASSERT_NE(Desc.pPrimitives, nullptr);
     const std::array<Uint32, 3> ReflectedGeometryIndices{0, 1, 0};
+    const RadientBounds         CustomBounds{{3, 4, 4}, {9, 8, 6}};
+    const RadientBounds         DefaultBounds{{0, 0, 0}, {1, 1, 0}};
+    EXPECT_EQ(Desc.LocalBounds, (RadientBounds{DefaultBounds.Min, CustomBounds.Max}));
     for (Uint32 PrimitiveIndex = 0; PrimitiveIndex < Desc.PrimitiveCount; ++PrimitiveIndex)
     {
         const RadientMeshPrimitiveDesc& Primitive = Desc.pPrimitives[PrimitiveIndex];
         EXPECT_STREQ(Primitive.Name, Primitives[PrimitiveIndex].Name);
         EXPECT_EQ(Primitive.GeometryIndex, ReflectedGeometryIndices[PrimitiveIndex]);
+        EXPECT_EQ(Primitive.LocalBounds, PrimitiveIndex == 1 ? DefaultBounds : CustomBounds);
         EXPECT_EQ(Primitive.FirstElement, Primitives[PrimitiveIndex].FirstElement);
         EXPECT_EQ(Primitive.ElementCount, Primitives[PrimitiveIndex].ElementCount);
         EXPECT_EQ(Primitive.pMaterial, Primitives[PrimitiveIndex].pMaterial);
@@ -1424,6 +1431,94 @@ TEST(RadientMeshAssetManagerTest, MeshTasksKeepManagerAliveUntilCompletion)
     EXPECT_EQ(RadientMeshAssetManager::GetLoadStatus(pMesh), RADIENT_STATUS_OK);
     EXPECT_EQ(RadientMeshAssetManager::GetGPUResourceStatus(pMesh), RADIENT_STATUS_NO_GPU_DATA);
     EXPECT_NE(RadientMeshAssetManager::GetMeshPayload(pMesh), nullptr);
+}
+
+// Identical draws share their payload while each view publishes its own primitive boxes and union.
+TEST(RadientMeshAssetManagerTest, ComputesBoundsPerViewOfSharedGeometry)
+{
+    const RefCntAutoPtr<IThreadPool>       Pool    = CreateThreadPool(ThreadPoolCreateInfo{0});
+    const RadientMeshAssetManagerSharedPtr Manager = RadientMeshAssetManager::Create({});
+    const std::array<RadientFloat3, 3>     Positions{{{2, -4, 7}, {5, -2, 7}, {3, -6, 7}}};
+    const RefCntAutoPtr<IRadientDataBlob>  Blob   = Testing::MakeTestDataBlob(Positions.data(), sizeof(Positions));
+    IRadientDataBlob* const                Buffer = Blob;
+    RadientVertexLayoutDescX               Layout;
+    Layout.AddBuffer().AddAttribute("POSITION", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 3);
+
+    const RadientBounds            First{{2, -4, 7}, {2, -4, 7}};
+    const RadientBounds            Second{{3, -6, 7}, {5, -2, 7}};
+    const RadientBounds            Whole{{2, -6, 7}, {5, -2, 7}};
+    const RadientBounds            Expanded{{1, -8, 4}, {6, -1, 10}};
+    RadientMeshPrimitiveCreateInfo Primitives[2]{};
+    Primitives[0].ElementCount = 1;
+    Primitives[0].pLocalBounds = &First;
+    Primitives[1].FirstElement = 1;
+    Primitives[1].ElementCount = 2;
+    Primitives[1].pLocalBounds = &Second;
+    RadientMeshCreateInfo CI;
+    CI.VertexData     = {Layout, &Buffer, 3};
+    CI.pPrimitives    = Primitives;
+    CI.PrimitiveCount = 2;
+    RefCntAutoPtr<IRadientMeshAsset> TightMesh;
+    ASSERT_EQ(Manager->CreateMesh(*Pool, CI, &TightMesh), RADIENT_STATUS_PENDING);
+    DrainThreadPool(*Pool);
+
+    // The first one-shot mesh skipped the stream scan. A reusable handle created
+    // on a cache hit must still prepare its own fallback for later views.
+    RefCntAutoPtr<IRadientMeshVertexData> Vertices;
+    ASSERT_EQ(Manager->CreateMeshVertexData(*Pool, CI.VertexData, &Vertices), RADIENT_STATUS_PENDING);
+    const RadientMeshGeometryData Geometry{Vertices};
+    Primitives[0].pLocalBounds = nullptr;
+    Primitives[1].pLocalBounds = &Expanded;
+    const RadientMeshViewCreateInfo  View{Primitives, 2};
+    RefCntAutoPtr<IRadientMeshAsset> MixedMesh;
+    ASSERT_EQ(Manager->CreateMeshView(*Pool, &Geometry, 1, View, &MixedMesh), RADIENT_STATUS_PENDING);
+    DrainThreadPool(*Pool);
+    ASSERT_EQ(Manager->GetLoadStatus(TightMesh), RADIENT_STATUS_OK);
+    ASSERT_EQ(Manager->GetLoadStatus(MixedMesh), RADIENT_STATUS_OK);
+    EXPECT_EQ(Manager->GetMeshPayload(TightMesh), Manager->GetMeshPayload(MixedMesh));
+
+    const RadientMeshAssetDesc& Tight = TightMesh->GetDesc();
+    const RadientMeshAssetDesc& Mixed = MixedMesh->GetDesc();
+    ASSERT_EQ(Tight.PrimitiveCount, 2u);
+    ASSERT_EQ(Mixed.PrimitiveCount, 2u);
+    EXPECT_EQ(Tight.pPrimitives[0].LocalBounds, First);
+    EXPECT_EQ(Tight.pPrimitives[1].LocalBounds, Second);
+    EXPECT_EQ(Tight.LocalBounds, Whole);
+    EXPECT_EQ(Mixed.pPrimitives[0].LocalBounds, Whole);
+    EXPECT_EQ(Mixed.pPrimitives[1].LocalBounds, Expanded);
+    EXPECT_EQ(Mixed.LocalBounds, Expanded);
+}
+
+// A non-finite unused vertex fails a required whole-stream scan; supplied bounds let the draw skip it.
+TEST(RadientMeshAssetManagerTest, NonFinitePositionFailsOnlyWhenBoundsAreScanned)
+{
+    const RefCntAutoPtr<IThreadPool>       Pool    = CreateThreadPool(ThreadPoolCreateInfo{0});
+    const RadientMeshAssetManagerSharedPtr Manager = RadientMeshAssetManager::Create({});
+    const std::array<RadientFloat3, 2>     Positions{{{3, 2, 1}, {0, std::numeric_limits<float>::quiet_NaN(), 0}}};
+    const RefCntAutoPtr<IRadientDataBlob>  Blob   = Testing::MakeTestDataBlob(Positions.data(), sizeof(Positions));
+    IRadientDataBlob* const                Buffer = Blob;
+    RadientVertexLayoutDescX               Layout;
+    Layout.AddBuffer().AddAttribute("POSITION", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 3);
+    RadientMeshPrimitiveCreateInfo Primitive;
+    Primitive.ElementCount = 1;
+    const RadientBounds Point{Positions[0], Positions[0]};
+    Primitive.pLocalBounds = &Point;
+    RadientMeshCreateInfo CI;
+    CI.VertexData     = {Layout, &Buffer, 2};
+    CI.pPrimitives    = &Primitive;
+    CI.PrimitiveCount = 1;
+    RefCntAutoPtr<IRadientMeshAsset> Supplied;
+    ASSERT_EQ(Manager->CreateMesh(*Pool, CI, &Supplied), RADIENT_STATUS_PENDING);
+    DrainThreadPool(*Pool);
+    ASSERT_EQ(Manager->GetLoadStatus(Supplied), RADIENT_STATUS_OK);
+    EXPECT_EQ(Supplied->GetDesc().LocalBounds, Point);
+
+    Primitive.pLocalBounds = nullptr;
+    RefCntAutoPtr<IRadientMeshAsset> Scanned;
+    ASSERT_EQ(Manager->CreateMesh(*Pool, CI, &Scanned), RADIENT_STATUS_PENDING);
+    DrainThreadPool(*Pool);
+    EXPECT_EQ(Manager->GetLoadStatus(Scanned), RADIENT_STATUS_INVALID_DATA);
+    EXPECT_EQ(Scanned->GetDesc().PrimitiveCount, 0u);
 }
 
 TEST(RadientMeshAssetManagerTest, CreatesNonIndexedMeshWithoutIndexData)

@@ -93,6 +93,9 @@ public:
         return m_PositionBounds;
     }
 
+    /// Resolves whole-stream bounds while the borrowed source buffers are readable.
+    RADIENT_STATUS ResolvePositionBounds(RadientBounds& Bounds) const;
+
     Uint32 GetVertexBufferCount() const
     {
         VerifyVertexAttributesSet();

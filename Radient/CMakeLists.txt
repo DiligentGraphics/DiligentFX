@@ -130,6 +130,7 @@ set(INCLUDE
     include/Import/RadientSceneInstantiation.hpp
     include/Import/RadientSceneImporterImpl.hpp
     include/Math/RadientMath.hpp
+    include/Math/RadientMeshUtils.hpp
     include/Render/RadientDrawableMesh.hpp
     include/Render/RadientDrawList.hpp
     include/Render/RadientFrameSRBCache.hpp

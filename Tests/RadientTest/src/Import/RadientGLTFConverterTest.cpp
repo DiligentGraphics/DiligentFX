@@ -589,8 +589,8 @@ void ExpectDefaultResult(const RadientGLTFConverter::MeshVertexDataResult& Resul
     EXPECT_EQ(Result.Status, RADIENT_STATUS_INVALID_DATA);
     EXPECT_EQ(Result.pVertexData, nullptr);
     EXPECT_EQ(Result.VertexCount, 0u);
-    ExpectFloat3Eq(Result.BBMin, float3{0.f, 0.f, 0.f});
-    ExpectFloat3Eq(Result.BBMax, float3{0.f, 0.f, 0.f});
+    ExpectFloat3Eq(Result.PositionBounds.Min, RadientFloat3{0.f, 0.f, 0.f});
+    ExpectFloat3Eq(Result.PositionBounds.Max, RadientFloat3{0.f, 0.f, 0.f});
 }
 
 void ExpectDefaultResult(const RadientGLTFConverter::MeshIndexDataResult& Result)
@@ -1266,9 +1266,8 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataReturnsDefaultResultAfterPart
     RadientGLTFConverter::MeshVertexDataResult Result =
         RadientGLTFConverter::CreateMeshVertexData(*pServices, GltfModel, GetFirstPrimitive(pDocument), pDocument);
 
-    // The position accessor is valid and bounding-box computation succeeds
-    // before the mismatched normal count is detected. The failed result should
-    // still be indistinguishable from a fresh default result.
+    // A mismatched normal count must leave the result empty even though the
+    // position accessor passed validation.
     ExpectDefaultResult(Result);
 }
 
@@ -1285,8 +1284,93 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataComputesBoundingBox)
 
     ASSERT_EQ(Result.Status, RADIENT_STATUS_OK);
     ASSERT_NE(Result.pVertexData, nullptr);
-    ExpectFloat3Eq(Result.BBMin, float3{-1.f, -2.f, -3.f});
-    ExpectFloat3Eq(Result.BBMax, float3{4.f, 5.f, 6.f});
+    ExpectFloat3Eq(Result.PositionBounds.Min, RadientFloat3{-1.f, -2.f, -3.f});
+    ExpectFloat3Eq(Result.PositionBounds.Max, RadientFloat3{4.f, 5.f, 6.f});
+}
+
+// Sparse extrema describe the replacement (x = 2). Bounds must match the
+// packed vertex even when conversion keeps the base position (x = 100).
+TEST(RadientGLTFConverterTest, SparsePositionBoundsMatchPackedVertices)
+{
+    const RefCntAutoPtr<ConverterMeshImportServices> pServices{MakeNewRCObj<ConverterMeshImportServices>()()};
+    std::array<float, 9>                             Positions = TestPositions;
+    Positions[3]                                               = 100.f;
+    AttributeData Attribute                                    = MakePositionAttribute();
+    Attribute.Bytes                                            = MakeBytes(Positions);
+
+    const std::shared_ptr<GLTF::Document> pDocument = MakePrimitiveDocument({Attribute});
+    tinygltf::Model&                      Model     = const_cast<tinygltf::Model&>(pDocument->GetModel());
+    Model.bufferViews.resize(3);
+    Model.bufferViews[1].buffer     = 0;
+    Model.bufferViews[1].byteOffset = AppendBytes(Model.buffers[0].data, std::array<float, 3>{2, -2, 6});
+    Model.bufferViews[1].byteLength = sizeof(float3);
+    Model.bufferViews[2].buffer     = 0;
+    Model.bufferViews[2].byteOffset = AppendBytes(Model.buffers[0].data, std::array<Uint8, 1>{1});
+    Model.bufferViews[2].byteLength = sizeof(Uint8);
+
+    tinygltf::Accessor& Accessor          = Model.accessors[0];
+    Accessor.maxValues[0]                 = 2;
+    Accessor.sparse.isSparse              = true;
+    Accessor.sparse.count                 = 1;
+    Accessor.sparse.values.bufferView     = 1;
+    Accessor.sparse.indices.bufferView    = 2;
+    Accessor.sparse.indices.componentType = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
+
+    const GLTF::TinyGltfModelView                    GltfModel{Model};
+    const RadientGLTFConverter::MeshVertexDataResult Result =
+        RadientGLTFConverter::CreateMeshVertexData(*pServices, GltfModel, GetFirstPrimitive(pDocument), pDocument);
+    ASSERT_EQ(Result.Status, RADIENT_STATUS_OK);
+    ASSERT_NE(Result.pVertexData, nullptr);
+    RadientMeshVertexSource& Source = static_cast<ConvertedVertexData*>(Result.pVertexData.RawPtr())->Source;
+    ASSERT_EQ(Source.SetVertexAttributes(MakeDestinationLayout(GLTF::PositionAttributeName)), RADIENT_STATUS_OK);
+    const std::vector<Uint8> Packed = PackAttributeBuffer(Source, 0);
+    const float3             Vertex = ReadValue<float3>(Packed, sizeof(float3));
+    ExpectFloat3Eq(Result.PositionBounds.Min, RadientFloat3{-1, -2, -3});
+    ExpectFloat3Eq(Result.PositionBounds.Max, RadientFloat3{Vertex.x, 5, 6});
+}
+
+// Finite accessor extrema must not hide non-finite positions in a strided
+// stream. Bounds computation must preserve the original bytes, including NaNs.
+TEST(RadientGLTFConverterTest, ComputesBoundsFromFinitePositionsWithoutChangingVertices)
+{
+    const RefCntAutoPtr<ConverterMeshImportServices> pServices{MakeNewRCObj<ConverterMeshImportServices>()()};
+    const float                                      NaN = std::numeric_limits<float>::quiet_NaN();
+    for (bool AllInvalid : {false, true})
+    {
+        SCOPED_TRACE(AllInvalid);
+        const std::array<float, 12> Positions{
+            NaN, 1, 2, 42,
+            5, AllInvalid ? NaN : 4.f, 3, 42,
+            6, 8, AllInvalid ? NaN : 7.f, 42};
+        AttributeData Attribute                   = MakePositionAttribute();
+        Attribute.Bytes                           = MakeBytes(Positions);
+        std::shared_ptr<GLTF::Document> pDocument = MakePrimitiveDocument({Attribute});
+        tinygltf::Model&                Model     = const_cast<tinygltf::Model&>(pDocument->GetModel());
+        Model.accessors[0].count                  = 3;
+        Model.bufferViews[0].byteStride           = 4 * sizeof(float);
+        const GLTF::TinyGltfModelView                    GltfModel{Model};
+        const RadientGLTFConverter::MeshVertexDataResult Result =
+            RadientGLTFConverter::CreateMeshVertexData(*pServices, GltfModel, GetFirstPrimitive(pDocument), pDocument);
+        if (AllInvalid)
+        {
+            EXPECT_EQ(Result.Status, RADIENT_STATUS_INVALID_DATA);
+            EXPECT_EQ(Result.pVertexData, nullptr);
+            continue;
+        }
+
+        ASSERT_EQ(Result.Status, RADIENT_STATUS_OK);
+        ASSERT_NE(Result.pVertexData, nullptr);
+        EXPECT_TRUE(Result.HasNonFinitePositions);
+        EXPECT_EQ(Result.PositionBounds, (RadientBounds{{5, 4, 3}, {6, 8, 7}}));
+        RadientMeshVertexSource& Source = static_cast<ConvertedVertexData*>(Result.pVertexData.RawPtr())->Source;
+        ASSERT_EQ(Source.SetVertexAttributes(MakeDestinationLayout(GLTF::PositionAttributeName)), RADIENT_STATUS_OK);
+        const std::vector<Uint8> Packed = PackAttributeBuffer(Source, 0);
+        ASSERT_EQ(Packed.size(), 3 * sizeof(float3));
+        for (size_t i = 0; i < 3; ++i)
+        {
+            EXPECT_EQ(std::memcmp(Packed.data() + i * sizeof(float3), Positions.data() + i * 4, sizeof(float3)), 0);
+        }
+    }
 }
 
 TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksPositionAttribute)
@@ -1682,8 +1766,8 @@ TEST(RadientGLTFConverterTest, MeshDataConversionPreservesServiceStatusAndPendin
             ASSERT_NE(IndicesResult.pIndexData, nullptr);
             EXPECT_EQ(Vertices.VertexCount, TestVertexCount);
             EXPECT_EQ(IndicesResult.IndexCount, Indices.size());
-            ExpectFloat3Eq(Vertices.BBMin, float3{-1.f, -2.f, -3.f});
-            ExpectFloat3Eq(Vertices.BBMax, float3{4.f, 5.f, 6.f});
+            ExpectFloat3Eq(Vertices.PositionBounds.Min, RadientFloat3{-1.f, -2.f, -3.f});
+            ExpectFloat3Eq(Vertices.PositionBounds.Max, RadientFloat3{4.f, 5.f, 6.f});
             ExpectPackedIndices(static_cast<ConvertedIndexData*>(IndicesResult.pIndexData.RawPtr())->Source, {2, 0, 1});
         }
         else
@@ -1692,8 +1776,8 @@ TEST(RadientGLTFConverterTest, MeshDataConversionPreservesServiceStatusAndPendin
             EXPECT_EQ(IndicesResult.pIndexData, nullptr);
             EXPECT_EQ(Vertices.VertexCount, 0u);
             EXPECT_EQ(IndicesResult.IndexCount, 0u);
-            ExpectFloat3Eq(Vertices.BBMin, float3{});
-            ExpectFloat3Eq(Vertices.BBMax, float3{});
+            ExpectFloat3Eq(Vertices.PositionBounds.Min, RadientFloat3{});
+            ExpectFloat3Eq(Vertices.PositionBounds.Max, RadientFloat3{});
         }
     }
 }

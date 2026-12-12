@@ -94,7 +94,8 @@ public:
 
     RADIENT_STATUS CreateMeshVertexData(IThreadPool&                             ThreadPool,
                                         std::unique_ptr<RadientMeshVertexSource> pVertexSource,
-                                        IRadientMeshVertexData**                 ppVertexData);
+                                        IRadientMeshVertexData**                 ppVertexData,
+                                        bool                                     RequirePositionBounds = true);
 
     RADIENT_STATUS CreateMeshMorphTargetData(IThreadPool&                              ThreadPool,
                                              std::unique_ptr<RadientMorphTargetSource> pMorphTargetSource,

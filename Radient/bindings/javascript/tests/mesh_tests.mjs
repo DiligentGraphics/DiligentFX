@@ -34,16 +34,17 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.equal(desc.pGeometries[0].VertexCount, 3); // Copied metadata survives the owner.
     });
 
-    test("mesh creation validates optional position and primitive bounds", async t => {
+    test("mesh creation reflects and validates supplied bounds", async t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const ci = f.triangle();
         const bounds = {Min: {x: 0, y: 0, z: 0}, Max: {x: 1, y: 1, z: 0}};
         ci.VertexData.pPositionBounds = bounds;
-        ci.pPrimitives[0].pLocalBounds = bounds;
+        const primitiveBounds = {Min: {x: -3, y: -2, z: -1}, Max: {x: 4, y: 5, z: 6}};
+        ci.pPrimitives[0].pLocalBounds = primitiveBounds;
         const mesh = await f.ready(f.asset(f.manager.CreateMesh(ci)));
         const desc = mesh.GetDesc();
-        assert.ok(desc.LocalBounds.Min && desc.LocalBounds.Max);
-        assert.ok(desc.pPrimitives[0].LocalBounds.Min && desc.pPrimitives[0].LocalBounds.Max);
+        assert.deepEqual(desc.LocalBounds, primitiveBounds);
+        assert.deepEqual(desc.pPrimitives[0].LocalBounds, primitiveBounds);
 
         ci.pPrimitives[0].pLocalBounds = {Min: {z: 1}, Max: {z: 0}};
         assert.equal(f.manager.CreateMesh(ci).status, INVALID);

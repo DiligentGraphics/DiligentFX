@@ -235,6 +235,49 @@ TEST(RadientMeshVertexSourceTest, RejectsMissingRequiredVertexData)
     EXPECT_EQ(MissingWeights.GetStatus(), RADIENT_STATUS_INVALID_ARGUMENT);
 }
 
+// Decode a padded, unaligned normalized POSITION stream spanning two conversion blocks.
+TEST(RadientMeshVertexSourceTest, ComputesDecodedPositionBounds)
+{
+    constexpr Uint32                  Count  = 65;
+    constexpr Uint32                  Stride = 9;
+    std::array<Uint8, Count * Stride> Bytes{};
+    for (Uint32 i = 0; i < Count; ++i)
+    {
+        const std::array<Int16, 3> Position{i == Count - 1 ? Int16{-32768} : Int16{32767}, 0, 32767};
+        std::memcpy(Bytes.data() + size_t{i} * Stride + 1, Position.data(), sizeof(Position));
+    }
+    const RefCntAutoPtr<IRadientDataBlob> Blob   = MakeTestDataBlob(Bytes.data(), Bytes.size());
+    IRadientDataBlob* const               Buffer = Blob;
+    RadientVertexLayoutDescX              Layout;
+    Layout.AddBuffer(Stride).AddAttribute("POSITION", RADIENT_VERTEX_COMPONENT_TYPE_INT16, 3, 0, 1, True);
+    const RadientMeshVertexSource Source{{Layout, &Buffer, Count}};
+    ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
+    RadientBounds Bounds;
+    ASSERT_EQ(Source.ResolvePositionBounds(Bounds), RADIENT_STATUS_OK);
+    ExpectFloat3Eq(Bounds.Min, RadientFloat3{-1, 0, 1});
+    ExpectFloat3Eq(Bounds.Max, RadientFloat3{1, 0, 1});
+}
+
+// Half-float source positions contribute their decoded values, and infinity rejects the scan.
+TEST(RadientMeshVertexSourceTest, ComputesHalfFloatPositionBounds)
+{
+    for (bool UseInfinity : {false, true})
+    {
+        VertexMeshData Data;
+        // (-2, 1, 0) and (0.5, 1, 4), or positive infinity in the last component.
+        const std::array<Uint16, 6> Positions{0xc000, 0x3c00, 0, 0x3800, 0x3c00, UseInfinity ? Uint16{0x7c00} : Uint16{0x4400}};
+        Data.Add("POSITION", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT16, 3, False, Positions);
+        const RadientMeshVertexSource Source{Data.GetVertexData()};
+        ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
+        RadientBounds Bounds;
+        ASSERT_EQ(Source.ResolvePositionBounds(Bounds), UseInfinity ? RADIENT_STATUS_INVALID_DATA : RADIENT_STATUS_OK);
+        if (!UseInfinity)
+        {
+            EXPECT_EQ(Bounds, (RadientBounds{{-2, 1, 0}, {0.5f, 1, 4}}));
+        }
+    }
+}
+
 // A source keeps its own position box and distinguishes an omitted box from a point.
 TEST(RadientMeshVertexSourceTest, CopiesSuppliedPositionBounds)
 {
@@ -251,6 +294,8 @@ TEST(RadientMeshVertexSourceTest, CopiesSuppliedPositionBounds)
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
     ASSERT_TRUE(Source.GetPositionBounds().has_value());
     EXPECT_EQ(*Source.GetPositionBounds(), Expected);
+    ASSERT_EQ(Source.ResolvePositionBounds(Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, Expected);
 }
 
 TEST(RadientMeshVertexSourceTest, RejectsInvalidVertexLayout)

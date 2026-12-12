@@ -82,9 +82,11 @@ struct MeshVertexDataResult
     /// Number of vertices described by the POSITION accessor, or zero on failure.
     Uint32 VertexCount = 0;
 
-    /// Primitive bounds computed from the POSITION accessor.
-    float3 BBMin{};
-    float3 BBMax{};
+    /// Bounds of all finite positions in the vertex stream used for packing.
+    RadientBounds PositionBounds{};
+
+    /// A partial box cannot be used for a draw covering the entire accessor.
+    bool HasNonFinitePositions = false;
 };
 
 struct MeshIndexDataResult

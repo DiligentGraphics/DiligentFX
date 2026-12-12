@@ -28,6 +28,7 @@
 
 #include "Core/RadientValidation.hpp"
 #include "Math/RadientMath.hpp"
+#include "Math/RadientMeshUtils.hpp"
 #include "RadientAnimation.h"
 #include "RadientMorphTargets.h"
 #include "RadientSkinning.h"
@@ -1707,6 +1708,35 @@ RefCntAutoPtr<IRadientMeshAsset> GetRadientMeshAsset(const GLTF::Mesh& Mesh)
     return RefCntAutoPtr<IRadientMeshAsset>{Mesh.pUserData.RawPtr(), IID_RadientMeshAsset};
 }
 
+// A shared accessor may contain unused vertices. Only finite positions contribute
+// to its box. Each primitive's own range is checked separately by the loader.
+bool ComputeAccessorPositionBounds(const void*    pPositions,
+                                   Uint32         Stride,
+                                   Uint32         Count,
+                                   RadientBounds& Bounds,
+                                   bool&          HasNonFinitePositions)
+{
+    BoundBox Box = BoundBox::Invalid();
+    HasNonFinitePositions = false;
+    for (Uint32 i = 0; i < Count; ++i)
+    {
+        const float3 Position = RadientMeshUtils::ReadElement<float3>(pPositions, Stride, i);
+        if (RadientMath::IsFinite(RadientMath::ToRadientFloat3(Position)))
+        {
+            Box = Box.Enclose(Position);
+        }
+        else
+        {
+            HasNonFinitePositions = true;
+        }
+    }
+    if (!Box.IsValid())
+        return false;
+
+    Bounds = RadientMeshUtils::ToRadientBounds(Box);
+    return true;
+}
+
 } // namespace
 
 namespace RadientGLTFConverter
@@ -1819,15 +1849,18 @@ MeshVertexDataResult CreateMeshVertexData(IRadientMeshImportServices&           
     if (AttributeCount == 0)
         return {};
 
-    float3 BBMin;
-    float3 BBMax;
-    if (!GLTF::ComputePrimitiveBoundingBox(PositionData, BBMin, BBMax))
+    // Scan the same bytes used for vertex packing. Accessor extrema may be stale
+    // or describe sparse replacements that packing does not apply.
+    RadientBounds PositionBounds;
+    bool          HasNonFinitePositions = false;
+    if (!ComputeAccessorPositionBounds(PositionData.pData, static_cast<Uint32>(PositionData.ByteStride), VertexCount, PositionBounds, HasNonFinitePositions))
         return {};
 
     RadientMeshVertexData VertexCI;
     VertexCI.VertexLayout    = {SourceAttributes.data(), AttributeCount, SourceBufferLayouts.data(), AttributeCount};
     VertexCI.ppVertexBuffers = SourceBuffers.data();
     VertexCI.VertexCount     = VertexCount;
+    VertexCI.pPositionBounds = &PositionBounds;
 
     MeshVertexDataResult Result;
     Result.Status = MeshImportServices.CreateMeshVertexData(VertexCI, &Result.pVertexData);
@@ -1839,9 +1872,9 @@ MeshVertexDataResult CreateMeshVertexData(IRadientMeshImportServices&           
         return Result;
     }
 
-    Result.VertexCount = VertexCount;
-    Result.BBMin       = BBMin;
-    Result.BBMax       = BBMax;
+    Result.VertexCount           = VertexCount;
+    Result.PositionBounds        = PositionBounds;
+    Result.HasNonFinitePositions = HasNonFinitePositions;
     return Result;
 }
 

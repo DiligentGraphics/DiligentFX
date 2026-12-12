@@ -44,18 +44,31 @@ public final class MeshTest {
             }
         });
 
-        run("mesh creation validates optional position and primitive bounds", () -> {
+        run("mesh creation reflects and validates supplied bounds", () -> {
             try (AssetFixture f = new AssetFixture()) {
                 RadientMeshCreateInfo info = f.triangle();
                 RadientBounds bounds = new RadientBounds();
                 bounds.Max.x = 1;
                 bounds.Max.y = 1;
                 info.VertexData.pPositionBounds = bounds;
-                info.pPrimitives[0].pLocalBounds = bounds;
+                RadientBounds primitiveBounds = new RadientBounds();
+                primitiveBounds.Min.x = -3;
+                primitiveBounds.Min.y = -2;
+                primitiveBounds.Min.z = -1;
+                primitiveBounds.Max.x = 4;
+                primitiveBounds.Max.y = 5;
+                primitiveBounds.Max.z = 6;
+                info.pPrimitives[0].pLocalBounds = primitiveBounds;
                 var created = f.manager.CreateMesh(info);
                 var desc = f.meshDesc(f.ready(f.asset(created.ppMesh, created.returnValue)));
-                check(desc.LocalBounds.Min != null && desc.LocalBounds.Max != null);
-                check(desc.pPrimitives[0].LocalBounds.Min != null && desc.pPrimitives[0].LocalBounds.Max != null);
+                for (RadientBounds actual : new RadientBounds[]{desc.LocalBounds, desc.pPrimitives[0].LocalBounds}) {
+                    equal(-3f, actual.Min.x);
+                    equal(-2f, actual.Min.y);
+                    equal(-1f, actual.Min.z);
+                    equal(4f, actual.Max.x);
+                    equal(5f, actual.Max.y);
+                    equal(6f, actual.Max.z);
+                }
 
                 info.pPrimitives[0].pLocalBounds = new RadientBounds();
                 info.pPrimitives[0].pLocalBounds.Min.z = 1;

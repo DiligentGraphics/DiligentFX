@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -115,6 +116,49 @@ public:
 
 private:
     RefCntAutoPtr<IThreadPool> m_pThreadPool;
+};
+
+// The final mesh descriptor cannot tell us whether the importer supplied
+// position bounds or the vertex worker had to scan the stream again.
+class RecordingMeshImportServices final : public ObjectBase<IRadientMeshImportServices>
+{
+public:
+    using TBase = ObjectBase<IRadientMeshImportServices>;
+    RecordingMeshImportServices(IReferenceCounters* pRefCounters, IRadientMeshImportServices* pServices) :
+        TBase{pRefCounters},
+        m_pServices{pServices}
+    {}
+
+    IMPLEMENT_QUERY_INTERFACE_IN_PLACE(IID_RadientMeshImportServices, TBase)
+
+    RADIENT_STATUS DILIGENT_CALL_TYPE CreateMeshVertexData(const RadientMeshVertexData& Data, IRadientMeshVertexData** ppData) override
+    {
+        if (Data.pPositionBounds != nullptr)
+        {
+            PositionBounds = *Data.pPositionBounds;
+        }
+        return m_pServices->CreateMeshVertexData(Data, ppData);
+    }
+
+    RADIENT_STATUS DILIGENT_CALL_TYPE CreateMeshIndexData(const RadientMeshIndexData& Data, IRadientMeshIndexData** ppData) override
+    {
+        return m_pServices->CreateMeshIndexData(Data, ppData);
+    }
+
+    RADIENT_STATUS DILIGENT_CALL_TYPE CreateMeshMorphTargetData(const RadientMeshMorphTargetData& Data, Uint32 VertexCount, IRadientMeshMorphTargetData** ppData) override
+    {
+        return m_pServices->CreateMeshMorphTargetData(Data, VertexCount, ppData);
+    }
+
+    RADIENT_STATUS DILIGENT_CALL_TYPE CreateMeshView(const RadientMeshViewCreateInfo& ViewCI, IRadientMeshAsset** ppMesh) override
+    {
+        return m_pServices->CreateMeshView(ViewCI, ppMesh);
+    }
+
+    std::optional<RadientBounds> PositionBounds;
+
+private:
+    RefCntAutoPtr<IRadientMeshImportServices> m_pServices;
 };
 
 class RadientOBJSceneAssetImporterTest : public testing::Test
@@ -218,11 +262,16 @@ TEST_F(RadientOBJSceneAssetImporterTest, SharesGeometryAndRetainsParsedBuffersAf
 {
     // Both object views reference one vertex/index domain. Processing starts
     // only after Import returns and the source text has been destroyed.
+    const RefCntAutoPtr<RecordingMeshImportServices> pRecorder{MakeNewRCObj<RecordingMeshImportServices>()(pServices.RawPtr())};
+    pServices = pRecorder;
     RadientImport::ImportedDocument Document;
-    ASSERT_EQ(Import("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\ns 1\n"
+    ASSERT_EQ(Import("v 0 0 -2\nv 1 0 0\nv 0 1 0\nv 1 1 3\nv 99 99 99\ns 1\n"
                      "o First\nf 1 2 3\no Second\nf 2 4 3\n",
                      Document),
               RADIENT_STATUS_OK);
+    // The unified stream spans both objects and excludes the unused source vertex.
+    ASSERT_TRUE(pRecorder->PositionBounds.has_value());
+    EXPECT_EQ(*pRecorder->PositionBounds, (RadientBounds{{0, 0, -2}, {1, 1, 3}}));
     EXPECT_EQ(pResolver->GetStats().OpenCount, 0u);
     EXPECT_EQ(pSourceStats->AssetDataDestroyCount, 1u);
     ASSERT_EQ(Document.Meshes.size(), 2u);
@@ -245,6 +294,10 @@ TEST_F(RadientOBJSceneAssetImporterTest, SharesGeometryAndRetainsParsedBuffersAf
         EXPECT_EQ(Desc.pGeometries[0].VertexCount, 4u);
         EXPECT_EQ(Desc.pGeometries[0].IndexCount, 6u);
         ASSERT_EQ(Desc.PrimitiveCount, 1u);
+        // The two objects share position data but use opposite Z extrema.
+        const RadientBounds Expected{{0, 0, MeshIndex == 0 ? -2.f : 0.f}, {1, 1, MeshIndex == 0 ? 0.f : 3.f}};
+        EXPECT_EQ(Desc.pPrimitives[0].LocalBounds, Expected);
+        EXPECT_EQ(Desc.LocalBounds, Expected);
         EXPECT_EQ(Desc.pPrimitives[0].FirstElement, MeshIndex * 3);
         EXPECT_EQ(Desc.pPrimitives[0].ElementCount, 3u);
         EXPECT_EQ(Desc.pPrimitives[0].pMaterial, pDefaultMaterial);
@@ -258,7 +311,7 @@ TEST_F(RadientOBJSceneAssetImporterTest, ConvertsMTLFactorsAndMaterialRanges)
             "newmtl Flat\nillum 0\nKd 0.7 0.8 0.9\n");
     RadientImport::ImportedDocument Document;
     ASSERT_EQ(Import(std::string{"mtllib materials/surface.mtl\nusemtl Paint\n"} + Triangle +
-                         "usemtl Flat\nf 1 2 3\n",
+                         "v 0 0 2\nusemtl Flat\nf 1 2 4\n",
                      Document),
               RADIENT_STATUS_OK);
     EXPECT_EQ(pResolver->GetStats().LastBaseURI, "memory://models/model.obj");
@@ -266,6 +319,10 @@ TEST_F(RadientOBJSceneAssetImporterTest, ConvertsMTLFactorsAndMaterialRanges)
     ASSERT_EQ(Testing::WaitForAssetLoad(Document.Meshes[0], *pThreadPool), RADIENT_STATUS_OK);
     const RadientMeshAssetDesc& Desc = Document.Meshes[0]->GetDesc();
     ASSERT_EQ(Desc.PrimitiveCount, 2u);
+    // Each material range keeps its own box while the mesh spans both triangles.
+    EXPECT_EQ(Desc.pPrimitives[0].LocalBounds, (RadientBounds{{0, 0, 0}, {1, 1, 0}}));
+    EXPECT_EQ(Desc.pPrimitives[1].LocalBounds, (RadientBounds{{0, 0, 0}, {1, 0, 2}}));
+    EXPECT_EQ(Desc.LocalBounds, (RadientBounds{{0, 0, 0}, {1, 1, 2}}));
     IRadientMaterialAsset* pPaint = Desc.pPrimitives[0].pMaterial;
     IRadientMaterialAsset* pFlat  = Desc.pPrimitives[1].pMaterial;
     ASSERT_NE(pPaint, nullptr);
