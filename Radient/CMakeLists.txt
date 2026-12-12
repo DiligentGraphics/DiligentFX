@@ -49,6 +49,7 @@ set(SOURCE
     src/Import/RadientSceneImporterImpl.cpp
     src/Import/RadientSceneInstantiation.cpp
     src/Math/RadientMath.cpp
+    src/Math/RadientMeshUtils.cpp
     src/Render/RadientDrawList.cpp
     src/Render/RadientFrameSRBCache.cpp
     src/Render/RadientFrameRenderTargets.cpp
@@ -131,6 +132,10 @@ set(INCLUDE
     include/Import/RadientSceneImporterImpl.hpp
     include/Math/RadientMath.hpp
     include/Math/RadientMeshUtils.hpp
+    include/Math/RadientSIMD.hpp
+    include/Math/RadientSIMDNEON.hpp
+    include/Math/RadientSIMDSSE.hpp
+    include/Math/RadientSIMDWasm.hpp
     include/Render/RadientDrawableMesh.hpp
     include/Render/RadientDrawList.hpp
     include/Render/RadientFrameSRBCache.hpp
@@ -203,6 +208,7 @@ set(INTERFACE
 
 if(PLATFORM_WEB)
     list(APPEND SOURCE src/Assets/RadientNetworkAssetResolverWeb.cpp)
+    set_source_files_properties(src/Math/RadientMeshUtils.cpp PROPERTIES COMPILE_OPTIONS "-msimd128")
 elseif(PLATFORM_ANDROID)
     list(APPEND SOURCE src/Assets/RadientNetworkAssetResolverAndroid.cpp)
 elseif(PLATFORM_APPLE)
@@ -266,6 +272,7 @@ if(PLATFORM_WEB)
     # dependencies do not retain native exports; propagate additive linker
     # requirements without replacing the application's EXPORTED_FUNCTIONS.
     target_link_options(Radient INTERFACE
+        "-msimd128"
         "-Wl,--export=malloc"
         "-Wl,--export=free"
     )

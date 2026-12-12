@@ -69,26 +69,12 @@ bool ComputeBounds(Uint32 Count, RadientBounds& Bounds, ReadPositionType ReadPos
     return true;
 }
 
-inline bool ComputePositionBounds(const void* pPositions, Uint32 Stride, Uint32 Count, RadientBounds& Bounds)
-{
-    return ComputeBounds(Count, Bounds, [&](Uint32 i, float3& Position) {
-        Position = ReadElement<float3>(pPositions, Stride, i);
-        return true;
-    });
-}
+// Compute bounds of float3 positions. Empty ranges and non-finite positions fail.
+bool ComputePositionBounds(const void* pPositions, Uint32 Stride, Uint32 Count, RadientBounds& Bounds);
 
+// Only referenced positions contribute. Indices must be Uint8, Uint16 or Uint32.
 template <typename IndexType>
-bool ComputeIndexedBounds(const void* pPositions, Uint32 Stride, Uint32 VertexCount, const void* pIndices, Uint32 IndexCount, RadientBounds& Bounds)
-{
-    return ComputeBounds(IndexCount, Bounds, [&](Uint32 i, float3& Position) {
-        const Uint32 Vertex = ReadElement<IndexType>(pIndices, sizeof(IndexType), i);
-        if (Vertex >= VertexCount)
-            return false;
-
-        Position = ReadElement<float3>(pPositions, Stride, Vertex);
-        return true;
-    });
-}
+bool ComputeIndexedBounds(const void* pPositions, Uint32 Stride, Uint32 VertexCount, const void* pIndices, Uint32 IndexCount, RadientBounds& Bounds);
 
 } // namespace RadientMeshUtils
 

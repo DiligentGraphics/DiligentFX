@@ -1716,8 +1716,12 @@ bool ComputeAccessorPositionBounds(const void*    pPositions,
                                    RadientBounds& Bounds,
                                    bool&          HasNonFinitePositions)
 {
-    BoundBox Box = BoundBox::Invalid();
     HasNonFinitePositions = false;
+    if (RadientMeshUtils::ComputePositionBounds(pPositions, Stride, Count, Bounds))
+        return true;
+
+    // Recover the finite subset only when the full accessor scan fails.
+    BoundBox Box = BoundBox::Invalid();
     for (Uint32 i = 0; i < Count; ++i)
     {
         const float3 Position = RadientMeshUtils::ReadElement<float3>(pPositions, Stride, i);
