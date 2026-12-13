@@ -143,6 +143,46 @@ public:
     }
 };
 
+// Keep the wrapper's identity while forwarding private interfaces to the real material.
+class TestMaterialAssetWrapper : public ObjectBase<IRadientMaterialAsset>
+{
+public:
+    TestMaterialAssetWrapper(IReferenceCounters* Counters, IRadientMaterialAsset* Material) :
+        ObjectBase<IRadientMaterialAsset>{Counters},
+        m_Material{Material}
+    {}
+
+    void DILIGENT_CALL_TYPE QueryInterface(const INTERFACE_ID& IID, IObject** Object) override
+    {
+        if (Object == nullptr)
+            return;
+        if (IID == IID_Unknown || IID == IID_RadientAsset || IID == IID_RadientMaterialAsset)
+        {
+            *Object = this;
+            AddRef();
+        }
+        else
+            m_Material->QueryInterface(IID, Object);
+    }
+    const RadientAssetReference& DILIGENT_CALL_TYPE     GetReference() const override { return m_Material->GetReference(); }
+    const Char* DILIGENT_CALL_TYPE                      GetName() const override { return m_Material->GetName(); }
+    RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE               GetType() const override { return m_Material->GetType(); }
+    IRadientMaterialDefinitionAsset* DILIGENT_CALL_TYPE GetDefinition() const override { return m_Material->GetDefinition(); }
+    Uint64 DILIGENT_CALL_TYPE                           GetVersion() const override { return m_Material->GetVersion(); }
+    RADIENT_STATUS DILIGENT_CALL_TYPE                   GetParameter(const RadientMaterialParameterHandle& Handle, void* Data, Uint32 Size) const override
+    {
+        return m_Material->GetParameter(Handle, Data, Size);
+    }
+    RADIENT_STATUS DILIGENT_CALL_TYPE GetTexture(const RadientMaterialParameterHandle& Handle, Uint32 Index, IRadientTextureAsset** Texture) const override
+    {
+        return m_Material->GetTexture(Handle, Index, Texture);
+    }
+    RADIENT_STATUS DILIGENT_CALL_TYPE CreateWriter(IRadientMaterialWriter** Writer) override { return m_Material->CreateWriter(Writer); }
+
+private:
+    RefCntAutoPtr<IRadientMaterialAsset> m_Material;
+};
+
 class TestMaterialAsset final : public TestRadientAssetBase<IRadientMaterialAsset, IID_RadientMaterialAsset, RADIENT_ASSET_TYPE_MATERIAL>
 {
 public:

@@ -55,47 +55,22 @@ namespace
 
 
 // A client wrapper supplies its own reference while retaining a real material.
-// Forward private-interface queries as well so normal material loading applies.
-class ContextualMaterial final : public ObjectBase<IRadientMaterialAsset>
+class ContextualMaterial final : public Testing::TestMaterialAssetWrapper
 {
 public:
-    using TBase = ObjectBase<IRadientMaterialAsset>;
     ContextualMaterial(IReferenceCounters* Counters, IRadientMaterialAsset* Material, const char* BaseURI) :
-        TBase{Counters}, m_Material{Material}, m_BaseURI{BaseURI != nullptr ? BaseURI : ""}
+        TestMaterialAssetWrapper{Counters, Material},
+        m_BaseURI{BaseURI != nullptr ? BaseURI : ""}
     {
         m_Reference = {"material%20name", 1, BaseURI != nullptr ? m_BaseURI.c_str() : nullptr};
     }
-    void DILIGENT_CALL_TYPE QueryInterface(const INTERFACE_ID& IID, IObject** Object) override
-    {
-        if (Object == nullptr)
-            return;
-        if (IID == IID_Unknown || IID == IID_RadientAsset || IID == IID_RadientMaterialAsset)
-        {
-            *Object = this;
-            AddRef();
-        }
-        else
-            m_Material->QueryInterface(IID, Object);
-    }
-    const RadientAssetReference& DILIGENT_CALL_TYPE     GetReference() const override { return m_Reference; }
-    const Char* DILIGENT_CALL_TYPE                      GetName() const override { return nullptr; }
-    RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE               GetType() const override { return RADIENT_ASSET_TYPE_MATERIAL; }
-    IRadientMaterialDefinitionAsset* DILIGENT_CALL_TYPE GetDefinition() const override { return m_Material->GetDefinition(); }
-    Uint64 DILIGENT_CALL_TYPE                           GetVersion() const override { return m_Material->GetVersion(); }
-    RADIENT_STATUS DILIGENT_CALL_TYPE                   GetParameter(const RadientMaterialParameterHandle& Handle, void* Data, Uint32 Size) const override
-    {
-        return m_Material->GetParameter(Handle, Data, Size);
-    }
-    RADIENT_STATUS DILIGENT_CALL_TYPE GetTexture(const RadientMaterialParameterHandle& Handle, Uint32 Index, IRadientTextureAsset** Texture) const override
-    {
-        return m_Material->GetTexture(Handle, Index, Texture);
-    }
-    RADIENT_STATUS DILIGENT_CALL_TYPE CreateWriter(IRadientMaterialWriter** Writer) override { return m_Material->CreateWriter(Writer); }
+
+    const RadientAssetReference& DILIGENT_CALL_TYPE GetReference() const override { return m_Reference; }
+    const Char* DILIGENT_CALL_TYPE                  GetName() const override { return nullptr; }
 
 private:
-    RefCntAutoPtr<IRadientMaterialAsset> m_Material;
-    std::string                          m_BaseURI;
-    RadientAssetReference                m_Reference;
+    std::string           m_BaseURI;
+    RadientAssetReference m_Reference;
 };
 
 bool IsAcceptedOrMissingGPU(RADIENT_STATUS Status)

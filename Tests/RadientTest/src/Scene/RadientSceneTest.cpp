@@ -34,6 +34,7 @@
 #include "RadientStandardMaterialParameters.h"
 #include "Assets/RadientAssetManagerImpl.hpp"
 #include "Assets/RadientMaterialAssetManager.hpp"
+#include "Assets/RadientMaterialAssetImplBase.hpp"
 #include "Assets/RadientTextureAssetManager.hpp"
 #include "Core/RadientViewImpl.hpp"
 #include "Scene/RadientSceneImpl.hpp"
@@ -714,12 +715,18 @@ TEST(RadientSceneTest, ComputeWorldBoundsIgnoresMaterialDependencies)
     auto pScene   = CreateTestScene(*pEngine);
     auto pWriter  = CreateTestSceneWriter(*pEngine, pScene);
 
-    // Hold texture decoding until the mesh geometry has loaded.
-    auto                       pTexturePool    = CreateThreadPool(ThreadPoolCreateInfo{0});
-    auto                       pTextureManager = RadientTextureAssetManager::Create({});
-    const std::array<Uint8, 4> InvalidImage{1, 2, 3, 4};
-    RadientTextureLoadInfoX    LoadInfo;
-    LoadInfo.SetDataBlob(MakeTestDataBlob(InvalidImage.data(), InvalidImage.size()));
+    auto pTexturePool = CreateThreadPool(ThreadPoolCreateInfo{0});
+
+    // Fail the queued texture load without throwing from the image decoder on WebAssembly.
+    RefCntAutoPtr<TestRadientAssetResolver> pResolver{MakeNewRCObj<TestRadientAssetResolver>()()};
+    pResolver->AddAsset("texture.png", "memory://assets/texture.png", {});
+    pResolver->SetOpenAssetStatus(RADIENT_STATUS_FAILED);
+    RadientTextureAssetManager::CreateInfo ManagerCI;
+    ManagerCI.pAssetResolver = pResolver;
+    auto pTextureManager     = RadientTextureAssetManager::Create(ManagerCI);
+
+    RadientTextureLoadInfoX LoadInfo;
+    LoadInfo.SetURI("texture.png");
     RefCntAutoPtr<IRadientTextureAsset> pTexture;
     ASSERT_EQ(pTextureManager->LoadTexture(*pTexturePool, LoadInfo, &pTexture), RADIENT_STATUS_PENDING);
 
@@ -736,7 +743,23 @@ TEST(RadientSceneTest, ComputeWorldBoundsIgnoresMaterialDependencies)
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
     ASSERT_EQ(pManager->CreateMaterial({pDefinition}, &pMaterial), RADIENT_STATUS_OK);
 
-    auto pMesh = CreateTestMesh(*pManager, pMaterial);
+    class CountingMaterial final : public TestMaterialAssetWrapper
+    {
+    public:
+        using TestMaterialAssetWrapper::TestMaterialAssetWrapper;
+
+        void DILIGENT_CALL_TYPE QueryInterface(const INTERFACE_ID& IID, IObject** ppObject) override
+        {
+            if (IID == RadientMaterialDetail::IID_MaterialStorageProvider)
+                ++StorageQueries;
+            TestMaterialAssetWrapper::QueryInterface(IID, ppObject);
+        }
+
+        Uint32 StorageQueries = 0;
+    };
+
+    RefCntAutoPtr<CountingMaterial> pCountingMaterial{MakeNewRCObj<CountingMaterial>()(pMaterial)};
+    auto                            pMesh = CreateTestMesh(*pManager, pCountingMaterial);
     while (pPool->GetQueueSize() != 0)
         pPool->ProcessTask(0, false);
 
@@ -747,18 +770,27 @@ TEST(RadientSceneTest, ComputeWorldBoundsIgnoresMaterialDependencies)
 
     RadientBounds       Bounds;
     const RadientBounds Expected{{0, 0, 0}, {1, 1, 0}};
+
+    // Confirm the pending material is actually queried by a mesh load status check.
+    pCountingMaterial->StorageQueries = 0;
     ASSERT_EQ(GetRadientAssetLoadStatus(pMesh), RADIENT_STATUS_PENDING);
+    ASSERT_GT(pCountingMaterial->StorageQueries, 0u);
     EXPECT_EQ(pMesh->GetDesc().PrimitiveCount, 0u);
+
+    pCountingMaterial->StorageQueries = 0;
     EXPECT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_OK);
     EXPECT_EQ(Bounds, Expected);
+    EXPECT_EQ(pCountingMaterial->StorageQueries, 0u);
 
-    {
-        TestingEnvironment::ErrorScope ExpectedErrors{"Failed to create texture loader from memory", "Unable to derive image format"};
-        ASSERT_EQ(WaitForAssetLoad(pTexture, *pTexturePool), RADIENT_STATUS_FAILED);
-    }
+    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {0, 0}), RADIENT_STATUS_OK);
+    pCountingMaterial->StorageQueries = 0;
+    EXPECT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, Expected);
+    EXPECT_EQ(pCountingMaterial->StorageQueries, 0u);
+
+    ASSERT_EQ(WaitForAssetLoad(pTexture, *pTexturePool), RADIENT_STATUS_FAILED);
     ASSERT_EQ(GetRadientAssetLoadStatus(pMesh), RADIENT_STATUS_FAILED);
     EXPECT_EQ(pMesh->GetDesc().PrimitiveCount, 0u);
-    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {0, 0}), RADIENT_STATUS_OK);
     EXPECT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_OK);
     EXPECT_EQ(Bounds, Expected);
 
