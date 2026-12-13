@@ -135,6 +135,7 @@ void RadientScene_C_TestMacros(IRadientScene* pScene)
     Bool                             HasComponent    = False;
     RadientTransform                 Transform       = {0};
     RadientMatrix4x4                 WorldMatrix     = {0};
+    RadientBounds                    WorldBounds     = {0};
     RadientCameraComponent           Camera          = {0};
     RadientMeshComponent             Mesh            = {0};
     RadientMeshRendererComponent     Renderer        = {0};
@@ -163,6 +164,7 @@ void RadientScene_C_TestMacros(IRadientScene* pScene)
     Status     = IRadientScene_GetLocalTransform(pScene, Entity, &Transform);
     Status     = IRadientScene_GetWorldMatrix(pScene, Entity, &WorldMatrix);
     Status     = IRadientScene_GetCachedWorldMatrix(pScene, Entity, &WorldMatrix);
+    Status     = IRadientScene_ComputeWorldBounds(pScene, Entity, &WorldBounds);
     Status     = IRadientScene_GetCamera(pScene, Entity, &Camera);
     Status     = IRadientScene_GetMesh(pScene, Entity, &Mesh);
     Status     = IRadientScene_GetMeshRenderer(pScene, Entity, &Renderer);

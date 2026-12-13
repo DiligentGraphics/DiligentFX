@@ -614,6 +614,157 @@ TEST(RadientSceneTest, GetMesh)
     EXPECT_EQ(Mesh.pMesh, nullptr);
 }
 
+TEST(RadientSceneTest, ComputeWorldBounds)
+{
+    auto pPool    = CreateThreadPool(ThreadPoolCreateInfo{0});
+    auto pEngine  = CreateTestEngine(pPool);
+    auto pManager = GetTestAssetManager(*pEngine);
+    auto pScene   = CreateTestScene(*pEngine);
+    auto pWriter  = CreateTestSceneWriter(*pEngine, pScene);
+    auto pMesh    = CreateTestMesh(*pManager, nullptr);
+
+    RadientBounds Bounds{{1, 2, 3}, {4, 5, 6}};
+    EXPECT_EQ(pScene->ComputeWorldBounds(InvalidRadientEntityID, Bounds), RADIENT_STATUS_NOT_FOUND);
+    EXPECT_EQ(Bounds, RadientBounds{});
+
+    RadientEntityID   Parent, Root, Group, Child, Sibling;
+    RadientEntityDesc Desc;
+    ASSERT_EQ(pWriter->CreateEntity(Desc, Parent), RADIENT_STATUS_OK);
+    Desc.Parent          = Parent;
+    Desc.Transform.Scale = {-2, 3, 1};
+    ASSERT_EQ(pWriter->CreateEntity(Desc, Root), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMesh(Root, {pMesh}), RADIENT_STATUS_OK);
+    EXPECT_EQ(pScene->ComputeWorldBounds(Root, Bounds), RADIENT_STATUS_NOT_FOUND);
+    ASSERT_EQ(pWriter->SetMeshRenderer(Root, {}), RADIENT_STATUS_OK);
+    EXPECT_EQ(pScene->ComputeWorldBounds(Root, Bounds), RADIENT_STATUS_PENDING);
+    EXPECT_EQ(Bounds, RadientBounds{});
+    ASSERT_EQ(WaitForAssetLoad(pMesh, *pPool), RADIENT_STATUS_OK);
+
+    Desc.Transform          = {};
+    Desc.Transform.Position = {100, 0, 0};
+    ASSERT_EQ(pWriter->CreateEntity(Desc, Sibling), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMesh(Sibling, {pMesh}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMeshRenderer(Sibling, {}), RADIENT_STATUS_OK);
+    Desc.Parent             = Root;
+    Desc.Transform.Position = {4, -1, 2};
+    ASSERT_EQ(pWriter->CreateEntity(Desc, Group), RADIENT_STATUS_OK);
+    Desc.Parent    = Group;
+    Desc.Transform = {};
+    ASSERT_EQ(pWriter->CreateEntity(Desc, Child), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMesh(Child, {pMesh}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMeshRenderer(Child, {0}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+
+    // An edit above the requested root affects both instances and the off-path sibling.
+    RadientTransform Transform;
+    Transform.Position = {10, 0, 0};
+    ASSERT_EQ(pWriter->SetLocalTransform(Parent, Transform), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetEntityOwnVisibility(Group, False), RADIENT_STATUS_OK);
+    const auto Revisions = pScene->GetSceneRevisions();
+    ASSERT_EQ(pScene->ComputeWorldBounds(Root, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, (RadientBounds{{0, -3, 0}, {10, 3, 2}}));
+    EXPECT_EQ(pScene->GetSceneRevisions(), Revisions);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Child, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, (RadientBounds{{0, -3, 2}, {2, 0, 2}}));
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    Bool Visible = True;
+    ASSERT_EQ(pScene->GetCachedEntityEffectiveVisibility(Child, Visible), RADIENT_STATUS_OK);
+    EXPECT_FALSE(Visible);
+    RadientMatrix4x4 Matrix;
+    ASSERT_EQ(pScene->GetCachedWorldMatrix(Sibling, Matrix), RADIENT_STATUS_OK);
+    EXPECT_EQ(Matrix.Data[12], 110.f);
+
+    // A dirty intermediate node must also update its otherwise clean descendants.
+    Transform.Position = {-2, 1, 0};
+    ASSERT_EQ(pWriter->SetLocalTransform(Group, Transform), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Root, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, (RadientBounds{{8, 0, 0}, {14, 6, 0}}));
+    ASSERT_EQ(pWriter->SetParent(Group, Parent, False), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Root, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, (RadientBounds{{8, 0, 0}, {10, 3, 0}}));
+
+    // Do not expose a partial result while another instance is loading.
+    auto pPending = CreateTestMesh(*pManager, nullptr, 1.f);
+    ASSERT_EQ(pWriter->SetMesh(Child, {pPending}), RADIENT_STATUS_OK);
+    EXPECT_EQ(pScene->ComputeWorldBounds(Parent, Bounds), RADIENT_STATUS_PENDING);
+    EXPECT_EQ(Bounds, RadientBounds{});
+    ASSERT_EQ(WaitForAssetLoad(pPending, *pPool), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Parent, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, (RadientBounds{{8, 0, 0}, {111, 3, 0}}));
+
+    auto pFailed = CreateTestMesh(*pManager, nullptr, std::numeric_limits<float>::quiet_NaN());
+    ASSERT_EQ(WaitForAssetLoad(pFailed, *pPool), RADIENT_STATUS_INVALID_DATA);
+    ASSERT_EQ(pWriter->SetMesh(Child, {pFailed}), RADIENT_STATUS_OK);
+    Transform.Position = {20, 0, 0};
+    ASSERT_EQ(pWriter->SetLocalTransform(Parent, Transform), RADIENT_STATUS_OK);
+    EXPECT_EQ(pScene->ComputeWorldBounds(Parent, Bounds), RADIENT_STATUS_INVALID_DATA);
+    EXPECT_EQ(Bounds, RadientBounds{});
+    ASSERT_EQ(pScene->ComputeWorldBounds(Root, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, (RadientBounds{{18, 0, 0}, {20, 3, 0}}));
+    pPool->StopThreads();
+}
+
+TEST(RadientSceneTest, ComputeWorldBoundsPrimitiveSelection)
+{
+    auto pPool    = CreateThreadPool(ThreadPoolCreateInfo{0});
+    auto pEngine  = CreateTestEngine(pPool);
+    auto pManager = GetTestAssetManager(*pEngine);
+    auto pScene   = CreateTestScene(*pEngine);
+    auto pWriter  = CreateTestSceneWriter(*pEngine, pScene);
+
+    const RadientFloat3                  Positions[] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {2, 1, 0}, {3, 1, 0}, {2, 4, 0}};
+    const RadientBounds                  Point{};
+    const RadientBounds                  Triangle{{2, 1, 0}, {3, 4, 0}};
+    const RadientMeshPrimitiveCreateInfo Primitives[] = {
+        {nullptr, 0, 3, nullptr, &Point},
+        {nullptr, 3, 3, nullptr, &Triangle}};
+    RadientVertexLayoutDescX Layout;
+    Layout.AddBuffer().AddAttribute("POSITION", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 3);
+    const auto              pPositions = MakeTestDataBlob(Positions, sizeof(Positions));
+    IRadientDataBlob* const Buffers[]{pPositions};
+    RadientMeshCreateInfo   CI;
+    CI.VertexData.VertexLayout    = Layout;
+    CI.VertexData.ppVertexBuffers = Buffers;
+    CI.VertexData.VertexCount     = 6;
+    CI.pPrimitives                = Primitives;
+    CI.PrimitiveCount             = 2;
+    RefCntAutoPtr<IRadientMeshAsset> pMesh;
+    ASSERT_EQ(pManager->CreateMesh(CI, &pMesh), RADIENT_STATUS_PENDING);
+    ASSERT_EQ(WaitForAssetLoad(pMesh, *pPool), RADIENT_STATUS_OK);
+
+    RadientEntityID Entity;
+    ASSERT_EQ(pWriter->CreateEntity({}, Entity), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMesh(Entity, {pMesh}), RADIENT_STATUS_OK);
+    RadientBounds Bounds;
+    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, (RadientBounds{{0, 0, 0}, {3, 4, 0}}));
+    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {0, 0}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, Point);
+    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {0, 1}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_OK);
+    EXPECT_EQ(Bounds, Triangle);
+
+    RadientTransform Transform;
+    Transform.Rotation = {0, 0, 0.70710678f, 0.70710678f};
+    ASSERT_EQ(pWriter->SetLocalTransform(Entity, Transform), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_OK);
+    EXPECT_NEAR(Bounds.Min.x, -4.f, 1e-5f);
+    EXPECT_NEAR(Bounds.Max.x, -1.f, 1e-5f);
+    EXPECT_NEAR(Bounds.Min.y, 2.f, 1e-5f);
+    EXPECT_NEAR(Bounds.Max.y, 3.f, 1e-5f);
+    Transform         = {};
+    Transform.Scale.x = std::numeric_limits<float>::max();
+    ASSERT_EQ(pWriter->SetLocalTransform(Entity, Transform), RADIENT_STATUS_OK);
+    EXPECT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_INVALID_DATA);
+    EXPECT_EQ(Bounds, RadientBounds{});
+    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {0, 2}), RADIENT_STATUS_OK);
+    EXPECT_EQ(pScene->ComputeWorldBounds(Entity, Bounds), RADIENT_STATUS_NOT_FOUND);
+    EXPECT_EQ(Bounds, RadientBounds{});
+    pPool->StopThreads();
+}
+
 TEST(RadientSceneTest, GetMeshRenderer)
 {
     // Read back renderer settings before and after changes, without needing

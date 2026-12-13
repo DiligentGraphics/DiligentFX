@@ -1720,6 +1720,31 @@ RadientDrawableMeshResolveResult RadientMeshAssetManager::GetDrawableMesh(IRadie
     return ResolveDrawableMesh(pMeshImpl->GetStorage(), RequireGPUResourcesReady);
 }
 
+RADIENT_STATUS RadientMeshAssetManager::GetMeshDesc(IRadientMeshAsset* pMesh, const RadientMeshAssetDesc*& pDesc)
+{
+    pDesc = nullptr;
+    if (pMesh == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    const RadientMeshAssetDesc& Desc = pMesh->GetDesc();
+    if (Desc.PrimitiveCount != 0)
+    {
+        pDesc = &Desc;
+        return RADIENT_STATUS_OK;
+    }
+
+    // An empty descriptor may indicate pending or failed loading. The worker
+    // can publish the descriptor between the two queries.
+    RefCntAutoPtr<MeshAssetImpl> pImpl{pMesh, IID_MeshAssetImpl};
+    if (!pImpl)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    const RADIENT_STATUS Status = GetLoadStatus(pImpl.RawPtr());
+    if (Status == RADIENT_STATUS_OK)
+        pDesc = &pImpl->GetDesc();
+    return Status;
+}
+
 RADIENT_STATUS RadientMeshAssetManager::GetLoadStatus(IRadientAsset* pMeshAsset)
 {
     MeshAssetImpl* pMesh = ClassPtrCast<MeshAssetImpl>(pMeshAsset);

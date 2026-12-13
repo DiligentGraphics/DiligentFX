@@ -93,6 +93,13 @@ public final class ImportTest {
                 ok(world.returnValue);
                 equal(Fixtures.number("import.localX"), local.Transform.Position.x);
                 equal(Fixtures.number("import.worldX"), world.Matrix.Data[12]);
+                var bounds = f.scene.ComputeWorldBounds(root);
+                ok(bounds.returnValue);
+                equal(Fixtures.number("import.worldX"), bounds.Bounds.Min.x);
+                equal(Fixtures.number("import.worldX") + 1f, bounds.Bounds.Max.x);
+                equal(1f, bounds.Bounds.Max.y);
+                equal(0f, bounds.Bounds.Max.z);
+                equal(RADIENT_STATUS_NOT_FOUND, f.scene.ComputeWorldBounds(InvalidRadientEntityID).returnValue);
                 asset.close();
                 equal(Fixtures.number("import.duration"), desc.ppAnimationClips[0].GetDesc().Duration);
             }

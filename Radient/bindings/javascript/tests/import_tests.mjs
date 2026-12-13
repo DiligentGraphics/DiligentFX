@@ -47,6 +47,12 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         }
         assert.equal(f.value(f.scene.GetLocalTransform(node)).Position.x, f.data.number("import.localX"));
         assert.equal(f.value(f.scene.GetWorldMatrix(node)).Data[12], f.data.number("import.worldX"));
+        const x = f.data.number("import.worldX");
+        assert.deepEqual(f.value(f.scene.ComputeWorldBounds(root)), {
+            Min: {x, y: 0, z: 0}, Max: {x: x + 1, y: 1, z: 0},
+        });
+        assert.equal(f.scene.ComputeWorldBounds(constants.InvalidRadientEntityID).status,
+            constants.RADIENT_STATUS.RADIENT_STATUS_NOT_FOUND);
         asset.dispose();
         assert.equal(desc.ppAnimationClips[0].GetDesc().Duration, f.data.number("import.duration"));
     });

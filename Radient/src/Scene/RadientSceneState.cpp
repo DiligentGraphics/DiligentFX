@@ -26,8 +26,10 @@
 
 #include "Scene/RadientSceneState.hpp"
 
+#include "Assets/RadientMeshAssetManager.hpp"
 #include "DebugUtilities.hpp"
 #include "Math/RadientMath.hpp"
+#include "Math/RadientMeshUtils.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -122,6 +124,31 @@ bool IsValidLightComponent(const RadientLightComponent& Light)
             Light.OuterConeAngle >= Light.InnerConeAngle &&
             Light.OuterConeAngle <= MaxSpotConeAngle &&
             IsFinite(Light.ShapingFocus));
+}
+
+RADIENT_STATUS AccumulateMeshBounds(IRadientMeshAsset*      pMesh,
+                                    Uint32                  PrimitiveIndex,
+                                    const RadientMatrix4x4& WorldMatrix,
+                                    BoundBox&               Bounds)
+{
+    const RadientMeshAssetDesc* pDesc  = nullptr;
+    const RADIENT_STATUS        Status = RadientMeshAssetManager::GetMeshDesc(pMesh, pDesc);
+    if (Status != RADIENT_STATUS_OK)
+        return Status;
+
+    if (PrimitiveIndex != RADIENT_ALL_PRIMITIVES && PrimitiveIndex >= pDesc->PrimitiveCount)
+        return RADIENT_STATUS_OK;
+
+    const RadientBounds& Local = PrimitiveIndex == RADIENT_ALL_PRIMITIVES ?
+        pDesc->LocalBounds :
+        pDesc->pPrimitives[PrimitiveIndex].LocalBounds;
+    const BoundBox       LocalBox{RadientMath::ToFloat3(Local.Min), RadientMath::ToFloat3(Local.Max)};
+    const BoundBox       WorldBox = LocalBox.Transform(RadientMath::ToFloat4x4(WorldMatrix));
+    if (!RadientMath::IsValidBounds(RadientMeshUtils::ToRadientBounds(WorldBox)))
+        return RADIENT_STATUS_INVALID_DATA;
+
+    Bounds = Bounds.Combine(WorldBox);
+    return RADIENT_STATUS_OK;
 }
 
 } // namespace
@@ -340,6 +367,68 @@ RADIENT_STATUS RadientSceneState::GetCachedWorldMatrix(RadientEntityID Entity, R
     return (m_DirtyFlags & DIRTY_FLAG_TRANSFORM) != DIRTY_FLAG_NONE ?
         RADIENT_STATUS_OUT_OF_DATE :
         RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientSceneState::ComputeWorldBounds(RadientEntityID Root, RadientBounds& Bounds)
+{
+    Bounds                        = {};
+    const entt::entity RootEntity = FindEntity(Root);
+    if (RootEntity == entt::null)
+        return RADIENT_STATUS_NOT_FOUND;
+
+    // Repair only the path above Root. Updating Root in the traversal avoids
+    // putting all its children on the dirty list when Root itself is dirty.
+    const RadientMatrix4x4* pParentWorld = nullptr;
+    if (const entt::entity Parent = m_CoreStorages.get<HierarchyComponent>(RootEntity).Parent; Parent != entt::null)
+    {
+        UpdateDerivedStatePathToRoot(Parent, DIRTY_FLAG_TRANSFORM);
+        pParentWorld = &m_CoreStorages.get<WorldTransformComponent>(Parent).Matrix;
+    }
+
+    std::vector<DirtyWorkItem>& Stack = m_TmpDirtyWorkItems;
+    Stack.clear();
+    Stack.push_back({RootEntity, DIRTY_FLAG_NONE, pParentWorld});
+
+    const auto     Meshes      = std::as_const(m_Registry).view<const MeshComponentStorage, const RadientMeshRendererComponent>();
+    BoundBox       WorldBounds = BoundBox::Invalid();
+    RADIENT_STATUS Status      = RADIENT_STATUS_OK;
+    while (!Stack.empty())
+    {
+        const DirtyWorkItem Item = Stack.back();
+        Stack.pop_back();
+
+        DirtyStateComponent& Dirty = m_CoreStorages.get<DirtyStateComponent>(Item.Entity);
+        const DIRTY_FLAGS    Flags = (Dirty.Flags | Item.Flags) & DIRTY_FLAG_TRANSFORM;
+        if (Flags != DIRTY_FLAG_NONE)
+            UpdateEntityDerivedState(Item.Entity, Dirty, Flags, Item.pParentWorldMatrix, True);
+
+        const RadientMatrix4x4& World = m_CoreStorages.get<WorldTransformComponent>(Item.Entity).Matrix;
+
+        // Finish propagating inherited transforms even after a load error.
+        // A failed mesh takes precedence over a pending one.
+        if (RADIENT_SUCCEEDED(Status) && Meshes.contains(Item.Entity))
+        {
+            const auto&          Mesh       = Meshes.get<const MeshComponentStorage>(Item.Entity);
+            const auto&          Renderer   = Meshes.get<const RadientMeshRendererComponent>(Item.Entity);
+            const RADIENT_STATUS MeshStatus = AccumulateMeshBounds(Mesh.Component.pMesh, Renderer.PrimitiveIndex, World, WorldBounds);
+            if (MeshStatus != RADIENT_STATUS_OK)
+                Status = MeshStatus;
+        }
+
+        for (const entt::entity Child : m_CoreStorages.get<HierarchyComponent>(Item.Entity).Children)
+            Stack.push_back({Child, Flags, &World});
+    }
+
+    if (m_DirtyEntities.empty())
+        m_DirtyFlags = DIRTY_FLAG_NONE;
+
+    if (Status != RADIENT_STATUS_OK)
+        return Status;
+    if (!WorldBounds.IsValid())
+        return RADIENT_STATUS_NOT_FOUND;
+
+    Bounds = RadientMeshUtils::ToRadientBounds(WorldBounds);
+    return RADIENT_STATUS_OK;
 }
 
 RADIENT_STATUS RadientSceneState::GetCamera(RadientEntityID Entity, RadientCameraComponent& Camera) const

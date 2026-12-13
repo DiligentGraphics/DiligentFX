@@ -98,6 +98,9 @@ public:
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetCachedWorldMatrix(RadientEntityID   Entity,
                                                                    RadientMatrix4x4& Matrix) const override final;
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE ComputeWorldBounds(RadientEntityID Root,
+                                                                 RadientBounds&  Bounds) override final;
+
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetCamera(RadientEntityID         Entity,
                                                         RadientCameraComponent& Camera) const override final;
 

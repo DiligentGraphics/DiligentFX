@@ -173,6 +173,7 @@ public:
     RADIENT_STATUS GetLocalTransform(RadientEntityID Entity, RadientTransform& Transform) const;
     RADIENT_STATUS GetWorldMatrix(RadientEntityID Entity, RadientMatrix4x4& Matrix);
     RADIENT_STATUS GetCachedWorldMatrix(RadientEntityID Entity, RadientMatrix4x4& Matrix) const;
+    RADIENT_STATUS ComputeWorldBounds(RadientEntityID Root, RadientBounds& Bounds);
     RADIENT_STATUS GetCamera(RadientEntityID Entity, RadientCameraComponent& Camera) const;
     RADIENT_STATUS GetMesh(RadientEntityID Entity, RadientMeshComponent& Mesh) const;
     RADIENT_STATUS GetSkin(RadientEntityID Entity, RadientSkinComponent& Skin) const;

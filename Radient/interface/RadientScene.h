@@ -520,8 +520,8 @@ static DILIGENT_CONSTEXPR INTERFACE_ID IID_RadientScene =
 ///
 /// Scene access is externally synchronized, including access through any writer
 /// or animation destination that modifies this scene. Mutations, CommitChanges(),
-/// GetWorldMatrix(), GetEntityEffectiveVisibility(), and rendering the scene
-/// require exclusive access: they must not overlap other accesses to this scene.
+/// GetWorldMatrix(), ComputeWorldBounds(), GetEntityEffectiveVisibility(), and
+/// rendering require exclusive access and must not overlap other scene accesses.
 /// Read-only queries may run concurrently while the scene is otherwise unchanged.
 /// For animation, exclusive access spans the entire BeginUpdate()/EndUpdate() scope.
 ///
@@ -692,6 +692,20 @@ DILIGENT_BEGIN_INTERFACE(IRadientScene, IObject)
     /// Returns renderer-relevant scene revisions. Relevant revisions advance
     /// when the scene is edited, without waiting for CommitChanges().
     VIRTUAL const RadientSceneRevisions REF METHOD(GetSceneRevisions)(THIS) CONST PURE;
+
+    /// Computes the world-space axis-aligned bounds of Root and its descendants.
+    /// Includes entities with both mesh and mesh renderer components regardless
+    /// of visibility or visibility mask. Uses the selected primitive or the whole
+    /// mesh before morphing and skinning. An out-of-range index contributes nothing.
+    ///
+    /// Updates dirty world transforms as needed and requires exclusive scene access.
+    /// Does not wait for GPU resources. Returns RADIENT_STATUS_NOT_FOUND if Root
+    /// is missing or no geometry contributes, RADIENT_STATUS_PENDING if mesh data
+    /// is still loading, or a failure status on error. Bounds is reset to zero
+    /// unless the result is RADIENT_STATUS_OK.
+    VIRTUAL RADIENT_STATUS METHOD(ComputeWorldBounds)(THIS_
+                                                      RadientEntityID   Root,
+                                                      RadientBounds REF Bounds) PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -714,6 +728,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientScene_GetLocalTransform(This, ...)           CALL_IFACE_METHOD(RadientScene, GetLocalTransform,           This, __VA_ARGS__)
 #    define IRadientScene_GetWorldMatrix(This, ...)              CALL_IFACE_METHOD(RadientScene, GetWorldMatrix,              This, __VA_ARGS__)
 #    define IRadientScene_GetCachedWorldMatrix(This, ...)        CALL_IFACE_METHOD(RadientScene, GetCachedWorldMatrix,        This, __VA_ARGS__)
+#    define IRadientScene_ComputeWorldBounds(This, ...)          CALL_IFACE_METHOD(RadientScene, ComputeWorldBounds,          This, __VA_ARGS__)
 #    define IRadientScene_GetCamera(This, ...)                   CALL_IFACE_METHOD(RadientScene, GetCamera,                   This, __VA_ARGS__)
 #    define IRadientScene_GetMesh(This, ...)                     CALL_IFACE_METHOD(RadientScene, GetMesh,                     This, __VA_ARGS__)
 #    define IRadientScene_GetSkin(This, ...)                     CALL_IFACE_METHOD(RadientScene, GetSkin,                     This, __VA_ARGS__)

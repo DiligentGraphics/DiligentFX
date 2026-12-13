@@ -130,6 +130,11 @@ RADIENT_STATUS RadientSceneImpl::GetCachedWorldMatrix(RadientEntityID Entity, Ra
     return m_pState->GetCachedWorldMatrix(Entity, Matrix);
 }
 
+RADIENT_STATUS RadientSceneImpl::ComputeWorldBounds(RadientEntityID Root, RadientBounds& Bounds)
+{
+    return m_pState->ComputeWorldBounds(Root, Bounds);
+}
+
 RADIENT_STATUS RadientSceneImpl::GetCamera(RadientEntityID Entity, RadientCameraComponent& Camera) const
 {
     return m_pState->GetCamera(Entity, Camera);
