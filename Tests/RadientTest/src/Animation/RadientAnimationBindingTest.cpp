@@ -3530,7 +3530,7 @@ protected:
         RadientStandardMaterialDefinitionCreateInfo Definition;
         ASSERT_EQ(pAssetManager->CreateStandardMaterialDefinition(Definition, m_pDefinition.GetAddressOfEmpty()),
                   RADIENT_STATUS_OK);
-        ASSERT_EQ(pAssetManager->CreateMaterial(m_pDefinition, m_pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+        ASSERT_EQ(pAssetManager->CreateMaterial({m_pDefinition}, m_pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
         ASSERT_NE(m_pMaterial, nullptr);
         m_pMaterial->QueryInterface(IID_RadientAnimationDestination, m_pDestination.GetAddressOfEmpty());
         ASSERT_NE(m_pDestination, nullptr);
@@ -3572,7 +3572,7 @@ protected:
         m_pMaterial.Release();
         m_pDefinition.Release();
         ASSERT_EQ(RadientMaterialAssetManager::CreateDefinition(Definition, m_pDefinition.GetAddressOfEmpty()), RADIENT_STATUS_OK);
-        ASSERT_EQ(pAssetManager->CreateMaterial(m_pDefinition, m_pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+        ASSERT_EQ(pAssetManager->CreateMaterial({m_pDefinition}, m_pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
         m_pMaterial->QueryInterface(IID_RadientAnimationDestination, m_pDestination.GetAddressOfEmpty());
         ASSERT_NE(m_pDestination, nullptr);
     }
@@ -3860,7 +3860,7 @@ TEST_F(RadientMaterialAnimationDestinationTest, SamePropertyDoesNotDependOnParam
         RefCntAutoPtr<IRadientMaterialDefinitionAsset> pDefinition;
         ASSERT_EQ(RadientMaterialAssetManager::CreateDefinition(Definition, pDefinition.GetAddressOfEmpty()), RADIENT_STATUS_OK);
         RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-        ASSERT_EQ(pAssetManager->CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+        ASSERT_EQ(pAssetManager->CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
         RadientMaterialParameterHandle ColorHandle;
         ASSERT_EQ(pDefinition->FindParameter("BaseColorFactor", &ColorHandle), RADIENT_STATUS_OK);
         EXPECT_EQ(ColorHandle.Index, ColorIndex);

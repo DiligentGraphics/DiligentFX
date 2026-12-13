@@ -107,7 +107,7 @@ void RadientMaterials_CPP_TestInterfaces(IRadientAssetManager*            pAsset
 
     Status                                          = pDefinition->GetParameterHandle(0, &Handle);
     Status                                          = pDefinition->FindParameter("Parameter", &Handle);
-    Status                                          = pAssetManager->CreateMaterial(pDefinition, &pMaterial);
+    Status                                          = pAssetManager->CreateMaterial({pDefinition}, &pMaterial);
     pDefinition                                     = pMaterial->GetDefinition();
     const Uint64 Version                            = pMaterial->GetVersion();
     Status                                          = pMaterial->GetParameter(Handle, &Value, static_cast<Uint32>(sizeof(Value)));

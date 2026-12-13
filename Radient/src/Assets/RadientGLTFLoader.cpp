@@ -1113,7 +1113,7 @@ RADIENT_STATUS CreateImportedMaterial(IRadientAssetManager&                   As
         return Status;
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    Status = AssetManager.CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty());
+    Status = AssetManager.CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty());
     if (Status != RADIENT_STATUS_OK)
         return Status;
 

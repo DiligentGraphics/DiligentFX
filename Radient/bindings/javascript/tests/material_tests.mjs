@@ -31,8 +31,9 @@ export function registerTests({test, assert, api, constants, testData}) {
 
     test("material and scene bindings retain their referenced native assets", async t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
+        assert.throws(() => f.manager.CreateMaterial({pDefinition: null}), TypeError);
         const definition = f.keep(f.value(f.manager.CreateStandardMaterialDefinition({})));
-        const material = f.keep(f.value(f.manager.CreateMaterial(definition)));
+        const material = f.keep(f.value(f.manager.CreateMaterial({pDefinition: definition})));
         assert.equal(typeof material.GetVersion(), "bigint");
         const borrowed = f.keep(material.GetDefinition());
         definition.dispose();

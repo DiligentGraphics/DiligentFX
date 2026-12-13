@@ -7,7 +7,7 @@ export function registerTests({test, assert, api, constants, testData}) {
     function materialFixture(t) {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const definition = f.keep(f.value(f.manager.CreateStandardMaterialDefinition({})));
-        const material = f.keep(f.value(f.manager.CreateMaterial(definition)));
+        const material = f.keep(f.value(f.manager.CreateMaterial({pDefinition: definition})));
         const writer = f.keep(f.value(material.CreateWriter()));
         return {...f, definition, material, materialWriter: writer};
     }

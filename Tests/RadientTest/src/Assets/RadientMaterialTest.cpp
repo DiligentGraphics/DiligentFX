@@ -79,7 +79,7 @@ RADIENT_STATUS CreateMaterial(IRadientMaterialDefinitionAsset* pDefinition,
 {
     static const RadientMaterialAssetManagerSharedPtr pMaterialManager =
         RadientMaterialAssetManager::Create();
-    return pMaterialManager->CreateMaterial(pDefinition, ppMaterial);
+    return pMaterialManager->CreateMaterial({pDefinition}, ppMaterial);
 }
 
 RefCntAutoPtr<IRadientMaterialDefinitionAsset> CreateDefinition(

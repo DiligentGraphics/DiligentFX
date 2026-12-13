@@ -261,7 +261,7 @@ RefCntAutoPtr<IRadientMaterialAsset> CreateStandardMaterialAsset(
         return {};
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    Status = AssetManager.CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty());
+    Status = AssetManager.CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty());
     EXPECT_EQ(Status, RADIENT_STATUS_OK);
     if (Status != RADIENT_STATUS_OK)
         return {};
@@ -330,7 +330,7 @@ TEST(RadientStandardMaterialTest, DefinitionsAreCached)
     EXPECT_EQ(pFirstDefinition, pSecondDefinition);
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    ASSERT_EQ(pAssetManager->CreateMaterial(pFirstDefinition, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+    ASSERT_EQ(pAssetManager->CreateMaterial({pFirstDefinition}, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
     ASSERT_NE(pMaterial, nullptr);
 
     RadientMaterialParameterHandle BaseColorHandle;
@@ -385,7 +385,7 @@ TEST(RadientStandardMaterialTest, MaterialsUseDefinitionTextureDefaults)
     ASSERT_NE(pDefinition, nullptr);
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    ASSERT_EQ(pMaterialManager->CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+    ASSERT_EQ(pMaterialManager->CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
     ASSERT_NE(pMaterial, nullptr);
 
     struct ExpectedTextureDefault
@@ -433,7 +433,7 @@ TEST(RadientStandardMaterialTest, MaterialsUseDefinitionTextureDefaults)
     ASSERT_NE(pDefinition, nullptr);
 
     pMaterial.Release();
-    ASSERT_EQ(pMaterialManager->CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+    ASSERT_EQ(pMaterialManager->CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
     ASSERT_NE(pMaterial, nullptr);
 
     const std::array<ExpectedTextureDefault, 5> SpecularGlossinessDefaults{{
@@ -526,7 +526,7 @@ TEST(RadientStandardMaterialTest, StandardTextureParameterHelper)
     }
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    ASSERT_EQ(pMaterialManager->CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+    ASSERT_EQ(pMaterialManager->CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
     ASSERT_NE(pMaterial, nullptr);
 
     RefCntAutoPtr<IRadientMaterialWriter> pWriter;
@@ -634,7 +634,7 @@ TEST(RadientStandardMaterialTest, StandardTextureParametersFromC)
     RefCntAutoPtr<IRadientMaterialDefinitionAsset> pDefinition;
     ASSERT_EQ(pManager->CreateStandardMaterialDefinition({}, &pDefinition), RADIENT_STATUS_OK);
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    ASSERT_EQ(pManager->CreateMaterial(pDefinition, &pMaterial), RADIENT_STATUS_OK);
+    ASSERT_EQ(pManager->CreateMaterial({pDefinition}, &pMaterial), RADIENT_STATUS_OK);
     RefCntAutoPtr<IRadientMaterialWriter> pWriter;
     ASSERT_EQ(pMaterial->CreateWriter(&pWriter), RADIENT_STATUS_OK);
 
@@ -677,7 +677,7 @@ TEST(RadientStandardMaterialTest, TextureTransformPackingTracksScaleAndRotation)
     RefCntAutoPtr<IRadientMaterialDefinitionAsset> pDefinition;
     ASSERT_EQ(pAssetManager->CreateStandardMaterialDefinition(DefinitionCI, &pDefinition), RADIENT_STATUS_OK);
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    ASSERT_EQ(pAssetManager->CreateMaterial(pDefinition, &pMaterial), RADIENT_STATUS_OK);
+    ASSERT_EQ(pAssetManager->CreateMaterial({pDefinition}, &pMaterial), RADIENT_STATUS_OK);
 
     RadientMaterialParameterHandle ScaleHandle;
     RadientMaterialParameterHandle RotationHandle;
@@ -1015,7 +1015,7 @@ TEST(RadientStandardMaterialTest, DefinitionUsesPublishedParameterSchema)
     }
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    ASSERT_EQ(pAssetManager->CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+    ASSERT_EQ(pAssetManager->CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
     ASSERT_NE(pMaterial, nullptr);
 
     const RadientFloat2 ExpectedUVScale{1.f, 1.f};
@@ -1236,7 +1236,7 @@ TEST(RadientStandardMaterialTest, MinimalSchemasAreExact)
     EXPECT_EQ(pDefinition->FindParameter(RadientStandardMaterialMetallicRoughnessTextureName, &Handle), RADIENT_STATUS_NOT_FOUND);
 
     RefCntAutoPtr<IRadientMaterialAsset> pSpecularGlossinessMaterial;
-    ASSERT_EQ(pAssetManager->CreateMaterial(pDefinition, pSpecularGlossinessMaterial.GetAddressOfEmpty()),
+    ASSERT_EQ(pAssetManager->CreateMaterial({pDefinition}, pSpecularGlossinessMaterial.GetAddressOfEmpty()),
               RADIENT_STATUS_OK);
     ASSERT_NE(pSpecularGlossinessMaterial, nullptr);
 

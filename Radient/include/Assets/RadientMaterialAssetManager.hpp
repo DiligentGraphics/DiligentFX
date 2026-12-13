@@ -162,8 +162,7 @@ public:
     RADIENT_STATUS CreateStandardMaterialDefinition(const RadientStandardMaterialDefinitionCreateInfo& DefinitionCI,
                                                     IRadientMaterialDefinitionAsset**                  ppDefinition);
 
-    // pDefinition must have been created by Radient.
-    RADIENT_STATUS CreateMaterial(IRadientMaterialDefinitionAsset* pDefinition,
+    RADIENT_STATUS CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                   IRadientMaterialAsset**          ppMaterial);
 
     /// Monotonically increases after every effective material state publication.

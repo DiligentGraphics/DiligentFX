@@ -122,16 +122,14 @@ void RadientAssets_C_UseTypes(void)
 
 void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
 {
-    const RadientAssetManagerDesc*   pDesc               = IRadientAssetManager_GetDesc(pAssetManager);
-    RadientMeshCreateInfo            MeshCI              = {0};
-    RadientTextureLoadInfo           TextureInfo         = {0};
-    RadientSceneLoadInfo             SceneLoadInfo       = {0};
-    IRadientMeshAsset*               pMesh               = 0;
-    IRadientMaterialDefinitionAsset* pMaterialDefinition = 0;
-    IRadientMaterialAsset*           pMaterial           = 0;
-    IRadientTextureAsset*            pTexture            = 0;
-    IRadientSceneAsset*              pScene              = 0;
-    RADIENT_STATUS                   Status              = RADIENT_STATUS_OK;
+    const RadientAssetManagerDesc* pDesc         = IRadientAssetManager_GetDesc(pAssetManager);
+    RadientMeshCreateInfo          MeshCI        = {0};
+    RadientTextureLoadInfo         TextureInfo   = {0};
+    RadientSceneLoadInfo           SceneLoadInfo = {0};
+    IRadientMeshAsset*             pMesh         = 0;
+    IRadientTextureAsset*          pTexture      = 0;
+    IRadientSceneAsset*            pScene        = 0;
+    RADIENT_STATUS                 Status        = RADIENT_STATUS_OK;
 
     Status = IRadientAssetManager_CreateMesh(pAssetManager, &MeshCI, &pMesh);
     if (pMesh != 0)
@@ -153,7 +151,6 @@ void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
         }
         (void)pWeights;
     }
-    Status = IRadientAssetManager_CreateMaterial(pAssetManager, pMaterialDefinition, &pMaterial);
     Status = IRadientAssetManager_LoadTexture(pAssetManager, &TextureInfo, &pTexture);
     if (pTexture != 0)
     {
@@ -182,7 +179,6 @@ void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
 
     (void)pDesc;
     (void)pMesh;
-    (void)pMaterial;
     (void)pTexture;
     (void)pScene;
     (void)Status;

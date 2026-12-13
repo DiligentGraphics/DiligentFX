@@ -592,7 +592,7 @@ TEST(RadientMaterialAssetManagerTest, CreateMaterialPreservesGenericTextureLayou
     RadientMaterialAssetManagerSharedPtr pMaterialManager = RadientMaterialAssetManager::Create();
     ASSERT_NE(pMaterialManager, nullptr);
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    ASSERT_EQ(pMaterialManager->CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty()),
+    ASSERT_EQ(pMaterialManager->CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty()),
               RADIENT_STATUS_OK);
 
     EXPECT_EQ(pMaterial->GetDefinition(), pDefinition);
@@ -674,9 +674,9 @@ TEST(RadientMaterialAssetManagerTest, CreateMaterialRejectsInvalidArguments)
     ASSERT_NE(pExistingMaterial, nullptr);
     IRadientMaterialDefinitionAsset* const pDefinition = pExistingMaterial->GetDefinition();
     ASSERT_NE(pDefinition, nullptr);
-    EXPECT_EQ(pMaterialManager->CreateMaterial(pDefinition, nullptr), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pMaterialManager->CreateMaterial({pDefinition}, nullptr), RADIENT_STATUS_INVALID_ARGUMENT);
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    EXPECT_EQ(pMaterialManager->CreateMaterial(nullptr, &pMaterial), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pMaterialManager->CreateMaterial({}, &pMaterial), RADIENT_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(pMaterial, nullptr);
 }
 
@@ -766,7 +766,7 @@ protected:
             return {};
 
         RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-        EXPECT_EQ(m_pMaterialManager->CreateMaterial(pDefinition, &pMaterial), RADIENT_STATUS_OK);
+        EXPECT_EQ(m_pMaterialManager->CreateMaterial({pDefinition}, &pMaterial), RADIENT_STATUS_OK);
         if (!pMaterial)
             return {};
         RefCntAutoPtr<IRadientMaterialWriter> pWriter;

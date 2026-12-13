@@ -40,6 +40,7 @@ public final class MaterialTest {
 
         run("material and scene bindings retain their referenced native assets", () -> {
             try (AssetFixture f = new AssetFixture()) {
+                throwsType(IllegalArgumentException.class, () -> f.manager.CreateMaterial(new RadientMaterialCreateInfo()));
                 var definition = f.definition();
                 var material = f.material(definition);
                 long version = material.GetVersion(); // Native Uint64 is represented by Java long.

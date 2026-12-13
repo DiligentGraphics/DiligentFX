@@ -89,7 +89,7 @@ RADIENT_STATUS CreateStandardMaterialDefinitionAndAsset(
     if (Status != RADIENT_STATUS_OK)
         return Status;
 
-    return Manager.CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty());
+    return Manager.CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty());
 }
 
 } // namespace Detail

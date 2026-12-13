@@ -1127,7 +1127,7 @@ TEST(RadientAssetManagerTest, MethodsFailAfterStop)
               RADIENT_STATUS_INVALID_OPERATION);
     EXPECT_EQ(pMaterialDefinition, nullptr);
 
-    EXPECT_EQ(pAssetManager->CreateMaterial(pSourceMaterialDefinition, pMaterial.GetAddressOfEmpty()),
+    EXPECT_EQ(pAssetManager->CreateMaterial({pSourceMaterialDefinition}, pMaterial.GetAddressOfEmpty()),
               RADIENT_STATUS_INVALID_OPERATION);
     EXPECT_EQ(pMaterial, nullptr);
 

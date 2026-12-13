@@ -93,16 +93,16 @@ RADIENT_STATUS RadientMaterialAssetManager::CreateDefinition(
 }
 
 RADIENT_STATUS RadientMaterialAssetManager::CreateMaterial(
-    IRadientMaterialDefinitionAsset* pDefinition,
+    const RadientMaterialCreateInfo& MaterialCI,
     IRadientMaterialAsset**          ppMaterial)
 {
-    if (pDefinition == nullptr || ppMaterial == nullptr)
+    if (MaterialCI.pDefinition == nullptr || ppMaterial == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
     DEV_CHECK_ERR(*ppMaterial == nullptr, "Output material pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
     *ppMaterial = nullptr;
 
     RefCntAutoPtr<RadientMaterialDefinitionImpl> pDefinitionImpl{
-        pDefinition, IID_MaterialDefinitionImpl};
+        MaterialCI.pDefinition, IID_MaterialDefinitionImpl};
     if (pDefinitionImpl == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 

@@ -393,6 +393,15 @@ struct RadientStandardMaterialDefinitionCreateInfo
 typedef struct RadientStandardMaterialDefinitionCreateInfo RadientStandardMaterialDefinitionCreateInfo;
 
 
+/// Material instance creation attributes.
+struct RadientMaterialCreateInfo
+{
+    /// Required Radient material definition. The created material retains it.
+    IRadientMaterialDefinitionAsset* pDefinition DEFAULT_INITIALIZER(nullptr);
+};
+typedef struct RadientMaterialCreateInfo RadientMaterialCreateInfo;
+
+
 // {FD30372C-A009-425B-A649-1AE74E33EA46}
 static DILIGENT_CONSTEXPR INTERFACE_ID IID_RadientMaterialDefinitionAsset =
     {0xfd30372c, 0xa009, 0x425b, {0xa6, 0x49, 0x1a, 0xe7, 0x4e, 0x33, 0xea, 0x46}};

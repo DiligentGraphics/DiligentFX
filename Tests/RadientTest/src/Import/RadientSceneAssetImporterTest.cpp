@@ -154,7 +154,7 @@ public:
         if (RADIENT_FAILED(Status))
             return Status;
         RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-        Status = Context.pAssetManager->CreateMaterial(pDefinition, &pMaterial);
+        Status = Context.pAssetManager->CreateMaterial({pDefinition}, &pMaterial);
         if (RADIENT_FAILED(Status))
             return Status;
 
@@ -776,7 +776,7 @@ TEST_F(RadientConcurrentSceneAssetImporterTest, ImportsDistinctSourcesConcurrent
         if (RADIENT_FAILED(Status))
             return Status;
         RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-        Status = Context.pAssetManager->CreateMaterial(pDefinition, &pMaterial);
+        Status = Context.pAssetManager->CreateMaterial({pDefinition}, &pMaterial);
         if (RADIENT_FAILED(Status))
             return Status;
         Document.Materials.push_back(pMaterial);

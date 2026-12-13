@@ -251,7 +251,7 @@ RefCntAutoPtr<IRadientMaterialAsset> ConvertMaterial(
         return {};
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    Status = pManager->CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty());
+    Status = pManager->CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty());
     EXPECT_EQ(Status, RADIENT_STATUS_OK);
     if (Status != RADIENT_STATUS_OK)
         return {};

@@ -152,7 +152,9 @@ final class AssetFixture implements AutoCloseable {
     }
 
     IRadientMaterialAsset material(IRadientMaterialDefinitionAsset definition) {
-        var result = manager.CreateMaterial(definition);
+        RadientMaterialCreateInfo info = new RadientMaterialCreateInfo();
+        info.pDefinition = definition;
+        var result = manager.CreateMaterial(info);
         return value(result.ppMaterial, result.returnValue);
     }
 

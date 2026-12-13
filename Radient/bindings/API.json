@@ -168,6 +168,9 @@
     "Diligent::IRadientAssetManager": {
       "exclude_methods": ["RegisterSceneAssetImporter", "Stop", "UpdateGPUResources"]
     },
+    "Diligent::RadientMaterialCreateInfo": {
+      "fields": {"pDefinition": {"nullable": false}}
+    },
     "Diligent::IRadientMaterialAsset": {
       "methods": {
         "GetParameter": {

@@ -52,6 +52,7 @@ typedef struct IRadientMorphTargetWeights      IRadientMorphTargetWeights;
 typedef struct IDeviceContext                  IDeviceContext;
 
 typedef struct RadientStandardMaterialDefinitionCreateInfo RadientStandardMaterialDefinitionCreateInfo;
+typedef struct RadientMaterialCreateInfo                   RadientMaterialCreateInfo;
 typedef struct RadientSkeletonDesc                         RadientSkeletonDesc;
 typedef struct RadientSkinDesc                             RadientSkinDesc;
 typedef struct RadientAnimationClipDesc                    RadientAnimationClipDesc;
@@ -1123,12 +1124,11 @@ DILIGENT_BEGIN_INTERFACE(IRadientAssetManager, IObject)
                                                                     const RadientStandardMaterialDefinitionCreateInfo REF DefinitionCI,
                                                                     IRadientMaterialDefinitionAsset**                          ppDefinition) PURE;
 
-    /// Creates a mutable material asset initialized with Definition's default
-    /// parameter values. Definition must be a compatible Radient material
-    /// definition asset. On success, ppMaterial receives a strong reference.
+    /// Creates a mutable material asset initialized with its definition's default
+    /// parameter values. On success, ppMaterial receives a strong reference.
     VIRTUAL RADIENT_STATUS METHOD(CreateMaterial)(THIS_
-                                                  IRadientMaterialDefinitionAsset* pDefinition,
-                                                  IRadientMaterialAsset**          ppMaterial) PURE;
+                                                  const RadientMaterialCreateInfo REF MaterialCI,
+                                                  IRadientMaterialAsset**             ppMaterial) PURE;
 
     /// Starts loading a texture asset from a URI or texture data.
     ///

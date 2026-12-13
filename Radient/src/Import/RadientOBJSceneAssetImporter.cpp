@@ -306,7 +306,7 @@ public:
         RADIENT_STATUS Status = m_AssetManager.CreateStandardMaterialDefinition(DefinitionCI, pDefinition.GetAddressOfEmpty());
         if (RADIENT_FAILED(Status) || pDefinition == nullptr)
             return RADIENT_FAILED(Status) ? Status : RADIENT_STATUS_FAILED;
-        Status = m_AssetManager.CreateMaterial(pDefinition, pMaterial.GetAddressOfEmpty());
+        Status = m_AssetManager.CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty());
         if (RADIENT_FAILED(Status) || pMaterial == nullptr)
             return RADIENT_FAILED(Status) ? Status : RADIENT_STATUS_FAILED;
 

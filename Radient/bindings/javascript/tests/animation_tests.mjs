@@ -75,7 +75,7 @@ export function registerTests({test, assert, api, constants, testData}) {
     test("compiled animation reaches real material, skeleton, and morph destinations", async t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const definition = f.keep(f.value(f.manager.CreateStandardMaterialDefinition({})));
-        const material = f.keep(f.value(f.manager.CreateMaterial(definition)));
+        const material = f.keep(f.value(f.manager.CreateMaterial({pDefinition: definition})));
         const colorClip = createClip(f, constants, constants.RadientMaterialAnimationSchemaID,
             constants.RadientStandardMaterialBaseColorFactorName, types.RADIENT_ANIMATION_VALUE_TYPE_FLOAT4,
             new Float32Array(data.numbers("animation.colorValues")));

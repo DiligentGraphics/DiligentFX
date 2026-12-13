@@ -525,7 +525,7 @@ RadientAssetManagerImpl::RadientAssetManagerImpl(IReferenceCounters* pRefCounter
             DefinitionCI, pDefinition.GetAddressOfEmpty());
 
         if (DefaultMaterialStatus == RADIENT_STATUS_OK)
-            DefaultMaterialStatus = m_pMaterialManager->CreateMaterial(pDefinition, m_pDefaultMaterial.GetAddressOfEmpty());
+            DefaultMaterialStatus = m_pMaterialManager->CreateMaterial({pDefinition}, m_pDefaultMaterial.GetAddressOfEmpty());
     }
     if (RADIENT_FAILED(DefaultMaterialStatus) || m_pDefaultMaterial == nullptr)
         LOG_ERROR_AND_THROW("Failed to create the default Radient material");
@@ -688,7 +688,7 @@ RADIENT_STATUS RadientAssetManagerImpl::CreateStandardMaterialDefinition(const R
     return m_pMaterialManager->CreateStandardMaterialDefinition(DefinitionCI, ppDefinition);
 }
 
-RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(IRadientMaterialDefinitionAsset* pDefinition,
+RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                                        IRadientMaterialAsset**          ppMaterial)
 {
     if (ppMaterial == nullptr)
@@ -699,7 +699,7 @@ RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(IRadientMaterialDefinitio
     if (m_Stopped.load(std::memory_order_acquire))
         return RADIENT_STATUS_INVALID_OPERATION;
 
-    return m_pMaterialManager->CreateMaterial(pDefinition, ppMaterial);
+    return m_pMaterialManager->CreateMaterial(MaterialCI, ppMaterial);
 }
 
 RADIENT_STATUS RadientAssetManagerImpl::LoadTexture(const RadientTextureLoadInfo& LoadInfo,

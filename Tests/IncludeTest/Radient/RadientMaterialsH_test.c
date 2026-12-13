@@ -123,6 +123,10 @@ void RadientMaterials_C_TestAssetManagerMacros(IRadientAssetManager* pAssetManag
     IRadientMaterialDefinitionAsset*            pStandardDefinition = 0;
     RADIENT_STATUS                              Status              = IRadientAssetManager_CreateStandardMaterialDefinition(pAssetManager, &StandardCI, &pStandardDefinition);
 
-    (void)pStandardDefinition;
+    RadientMaterialCreateInfo MaterialCI = {0};
+    IRadientMaterialAsset*    pMaterial  = 0;
+    MaterialCI.pDefinition               = pStandardDefinition;
+    Status                               = IRadientAssetManager_CreateMaterial(pAssetManager, &MaterialCI, &pMaterial);
+
     (void)Status;
 }
