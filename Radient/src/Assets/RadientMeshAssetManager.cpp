@@ -346,6 +346,7 @@ struct MeshStorage
     RadientMeshAssetDesc                 Desc;
     std::vector<RadientMeshGeometryDesc> GeometryDescs;
 
+    // Mesh construction errors only. Material failures must not truncate the view.
     std::atomic<RADIENT_STATUS> LoadStatus{RADIENT_STATUS_OK};
 
     // Aggregate dependency statuses are computed lazily while dependencies are
@@ -377,6 +378,14 @@ class MeshAssetImpl;
 
 RADIENT_STATUS GetMeshGeometryLoadStatus(MeshStorage& Mesh);
 RADIENT_STATUS GetMeshMaterialStatus(MeshStorage& Mesh);
+
+// Preserve known failures when geometry blocks resolution, without rescanning
+// pending textures on the render thread.
+RADIENT_STATUS WithKnownMaterialFailure(const MeshStorage& Mesh, RADIENT_STATUS GeometryStatus)
+{
+    const RADIENT_STATUS MaterialStatus = Mesh.MaterialStatus.load(std::memory_order_acquire);
+    return RADIENT_FAILED(MaterialStatus) ? CombineDependencyStatus(GeometryStatus, MaterialStatus) : GeometryStatus;
+}
 
 using MeshAssetBase =
     RadientAssetImpl<IRadientMeshAsset, IID_RadientMeshAsset, IID_MeshAssetImpl, RADIENT_ASSET_TYPE_MESH, MeshPayloadImpl, MeshAssetImpl>;
@@ -614,15 +623,8 @@ MeshStorage::MeshStorage(std::vector<MeshGeometryStorage> GeometryData,
 
         if (pMaterialAsset != nullptr)
         {
-            const RADIENT_STATUS MaterialLoadStatus = RadientMaterialAssetManager::GetLoadStatus(pMaterialAsset);
-            if (RADIENT_FAILED(MaterialLoadStatus))
-            {
-                LoadStatus.store(MaterialLoadStatus, std::memory_order_release);
-                return;
-            }
-
-            if (MaterialLoadStatus == RADIENT_STATUS_PENDING)
-                MaterialStatusValue = RADIENT_STATUS_PENDING;
+            MaterialStatusValue = CombineDependencyStatus(
+                MaterialStatusValue, RadientMaterialAssetManager::GetLoadStatus(pMaterialAsset));
         }
 
         Materials.emplace_back(pMaterialAsset);
@@ -1762,7 +1764,7 @@ RADIENT_STATUS RadientMeshAssetManager::GetLoadStatus(IRadientAsset* pMeshAsset)
 
     const RADIENT_STATUS MeshStatus = GetMeshGeometryLoadStatus(Storage);
     if (MeshStatus != RADIENT_STATUS_OK)
-        return MeshStatus;
+        return WithKnownMaterialFailure(Storage, MeshStatus);
 
     return GetMeshMaterialStatus(Storage);
 }
@@ -1830,7 +1832,7 @@ RADIENT_STATUS RadientMeshAssetManager::GetGPUResourceStatus(IRadientAsset* pMes
 
     const RADIENT_STATUS MeshStatus = GetMeshGeometryLoadStatus(Storage);
     if (MeshStatus != RADIENT_STATUS_OK)
-        return MeshStatus;
+        return WithKnownMaterialFailure(Storage, MeshStatus);
 
     RADIENT_STATUS Status = GetMeshGeometryGPUResourceStatus(Storage);
     Status                = CombineDependencyStatus(Status, GetMeshMaterialGPUResourceStatus(Storage));
@@ -2001,12 +2003,7 @@ RADIENT_STATUS GetMeshMaterialStatus(MeshStorage& Mesh)
         if (pMaterialAsset == nullptr)
             continue;
 
-        const RADIENT_STATUS MaterialLoadStatus = RadientMaterialAssetManager::GetLoadStatus(pMaterialAsset);
-        if (MaterialLoadStatus == RADIENT_STATUS_OK)
-            continue;
-
-        if (MaterialLoadStatus != RADIENT_STATUS_PENDING || Status == RADIENT_STATUS_OK)
-            Status = MaterialLoadStatus;
+        Status = CombineDependencyStatus(Status, RadientMaterialAssetManager::GetLoadStatus(pMaterialAsset));
     }
 
     return CacheTerminalStatus(Mesh.MaterialStatus, Status);
@@ -2073,7 +2070,7 @@ RadientDrawableMeshResolveResult ResolveDrawableMesh(MeshStorage& Mesh,
         const RADIENT_STATUS LoadStatus = GetMeshGeometryLoadStatus(Mesh);
         if (LoadStatus != RADIENT_STATUS_OK)
         {
-            Result.Status = LoadStatus;
+            Result.Status = WithKnownMaterialFailure(Mesh, LoadStatus);
             return Result;
         }
 
@@ -2084,7 +2081,15 @@ RadientDrawableMeshResolveResult ResolveDrawableMesh(MeshStorage& Mesh,
             !CanUsePendingGPUData &&
             !CanUseMissingGPUData)
         {
-            Result.Status = GPUStatus;
+            Result.Status = WithKnownMaterialFailure(Mesh, GPUStatus);
+            return Result;
+        }
+
+        // Avoid resolving every geometry on each retry while materials are pending or failed.
+        const RADIENT_STATUS MaterialStatus = ResolveMeshMaterialDependencies(Mesh);
+        if (MaterialStatus != RADIENT_STATUS_OK)
+        {
+            Result.Status = MaterialStatus;
             return Result;
         }
 
@@ -2141,13 +2146,6 @@ RadientDrawableMeshResolveResult ResolveDrawableMesh(MeshStorage& Mesh,
                     }
                 }
             }
-        }
-
-        const RADIENT_STATUS MaterialStatus = ResolveMeshMaterialDependencies(Mesh);
-        if (MaterialStatus != RADIENT_STATUS_OK)
-        {
-            Result.Status = MaterialStatus;
-            return Result;
         }
 
         Mesh.DrawableResolved.store(true, std::memory_order_release);

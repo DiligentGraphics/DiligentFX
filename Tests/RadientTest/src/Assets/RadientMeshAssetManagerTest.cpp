@@ -29,6 +29,7 @@
 #include "Assets/RadientMeshVertexSource.hpp"
 #include "Assets/RadientMeshViewSource.hpp"
 #include "Assets/RadientMaterialAssetManager.hpp"
+#include "Assets/RadientTextureAssetManager.hpp"
 #include "ThreadPool.hpp"
 #include "ThreadSignal.hpp"
 #include "TestingEnvironment.hpp"
@@ -342,6 +343,93 @@ TEST(RadientMeshAssetManagerTest, DrawableMeshRemainsPendingUntilPayloadIsReady)
     EXPECT_EQ(Desc.pPrimitives[0].pMaterial, nullptr);
     EXPECT_EQ(Desc.MorphTargetCount, 0u);
     EXPECT_EQ(Desc.pMorphTargets, nullptr);
+}
+
+TEST(RadientMeshAssetManagerTest, MaterialFailureBeforeAndAfterMeshConstruction)
+{
+    auto pMeshPool        = CreateThreadPool(ThreadPoolCreateInfo{0});
+    auto pTexturePool     = CreateThreadPool(ThreadPoolCreateInfo{0});
+    auto pMeshManager     = RadientMeshAssetManager::Create({});
+    auto pMaterialManager = RadientMaterialAssetManager::Create();
+
+    // Fail the queued texture load without throwing from the image decoder on WebAssembly.
+    RefCntAutoPtr<Testing::TestRadientAssetResolver> pResolver{MakeNewRCObj<Testing::TestRadientAssetResolver>()()};
+    pResolver->AddAsset("texture.png", "memory://assets/texture.png", {});
+    pResolver->SetOpenAssetStatus(RADIENT_STATUS_FAILED);
+    RadientTextureAssetManager::CreateInfo ManagerCI;
+    ManagerCI.pAssetResolver = pResolver;
+    auto pTextureManager     = RadientTextureAssetManager::Create(ManagerCI);
+
+    RadientTextureLoadInfoX LoadInfo;
+    LoadInfo.SetURI("texture.png");
+    RefCntAutoPtr<IRadientTextureAsset> pTexture;
+    ASSERT_EQ(pTextureManager->LoadTexture(*pTexturePool, LoadInfo, &pTexture), RADIENT_STATUS_PENDING);
+
+    RadientMaterialParameterDesc Parameter;
+    Parameter.Name            = "Texture";
+    Parameter.Type            = RADIENT_MATERIAL_PARAMETER_TYPE_TEXTURE;
+    Parameter.pDefaultTexture = pTexture;
+    RadientComputeMaterialDefinitionDesc DefinitionDesc;
+    DefinitionDesc.Name           = "Failed material";
+    DefinitionDesc.pParameters    = &Parameter;
+    DefinitionDesc.ParameterCount = 1;
+    RefCntAutoPtr<IRadientMaterialDefinitionAsset> pDefinition;
+    ASSERT_EQ(RadientMaterialAssetManager::CreateDefinition(DefinitionDesc, &pDefinition), RADIENT_STATUS_OK);
+    RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
+    ASSERT_EQ(pMaterialManager->CreateMaterial({pDefinition}, &pMaterial), RADIENT_STATUS_OK);
+
+    for (bool FailBeforeConstruction : {false, true})
+    {
+        SCOPED_TRACE(FailBeforeConstruction);
+        // A distinct second material ensures a fresh mesh payload on each iteration.
+        auto                                 pOther = CreateDefaultMaterial(*pMaterialManager);
+        RefCntWeakPtr<IRadientMaterialAsset> WeakOther{pOther.RawPtr()};
+        const RadientMeshPrimitiveCreateInfo Primitives[] = {
+            {nullptr, 0, 3, pMaterial},
+            {nullptr, 0, 3, pOther}};
+        const RadientMeshViewCreateInfo  View{Primitives, 2};
+        RefCntAutoPtr<IRadientMeshAsset> pMesh;
+        ASSERT_EQ(CreateMeshViewFromSource(*pMeshManager, *pMeshPool, MakeMeshSources(), View, pMesh), RADIENT_STATUS_PENDING);
+        DrainThreadPool(*pMeshPool);
+        ASSERT_NE(pMeshManager->GetMeshPayload(pMesh), nullptr);
+
+        if (!FailBeforeConstruction)
+        {
+            EXPECT_EQ(pMeshManager->GetLoadStatus(pMesh), RADIENT_STATUS_PENDING);
+            DrainThreadPool(*pTexturePool);
+        }
+
+        ASSERT_EQ(pMaterialManager->GetLoadStatus(pMaterial), RADIENT_STATUS_FAILED);
+        EXPECT_EQ(pMeshManager->GetLoadStatus(pMesh), RADIENT_STATUS_FAILED);
+        EXPECT_EQ(pMeshManager->GetGPUResourceStatus(pMesh), RADIENT_STATUS_FAILED);
+        EXPECT_EQ(pMesh->GetDesc().PrimitiveCount, 0u);
+        for (bool RequireGPU : {false, true})
+        {
+            const auto Drawable = pMeshManager->GetDrawableMesh(pMesh, RequireGPU);
+            EXPECT_EQ(Drawable.Status, RADIENT_STATUS_FAILED);
+            EXPECT_EQ(Drawable.pMesh, nullptr);
+        }
+
+        // The first material's failure must not truncate the primitive list.
+        pOther.Release();
+        EXPECT_TRUE(WeakOther.IsValid());
+        pMesh.Release();
+        EXPECT_FALSE(WeakOther.IsValid());
+    }
+    // A specific error on a later primitive takes priority over the texture load failure.
+    const auto pInvalid = Testing::MakeTestMaterialAsset();
+    ASSERT_EQ(pMaterialManager->GetLoadStatus(pInvalid), RADIENT_STATUS_INVALID_ARGUMENT);
+    const RadientMeshPrimitiveCreateInfo Primitives[] = {
+        {nullptr, 0, 3, pMaterial},
+        {nullptr, 0, 3, pInvalid}};
+    RefCntAutoPtr<IRadientMeshAsset> pMesh;
+    ASSERT_EQ(CreateMeshViewFromSource(*pMeshManager, *pMeshPool, MakeMeshSources(), {Primitives, 2}, pMesh), RADIENT_STATUS_PENDING);
+    DrainThreadPool(*pMeshPool);
+    EXPECT_EQ(pMeshManager->GetLoadStatus(pMesh), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pMeshManager->GetGPUResourceStatus(pMesh), RADIENT_STATUS_INVALID_ARGUMENT);
+
+    pTexturePool->StopThreads();
+    pMeshPool->StopThreads();
 }
 
 TEST(RadientMeshAssetManagerTest, CreateMeshDataAcceptsVertexAndIndexSources)
