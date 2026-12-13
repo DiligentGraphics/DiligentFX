@@ -2104,6 +2104,67 @@ TEST(RadientTesseraDrawableCacheTest, PrimitiveSelectionChangesPerRenderer)
     ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, 0, 1, 1, 2, 2});
 }
 
+TEST(RadientTesseraDrawableCacheTest, PrimitiveSelectionReusesReadyAndPendingMaterials)
+{
+    for (bool SwitchBeforeRetry : {false, true})
+    {
+        SCOPED_TRACE(SwitchBeforeRetry);
+        TestDrawableMeshProvider                     MeshProvider;
+        RadientTesseraDrawableCache                  DrawableCache{MeshProvider.GetJointBuffer(), &MeshProvider};
+        RefCntAutoPtr<RadientSceneImpl>              pScene         = RadientSceneImpl::Create();
+        RefCntAutoPtr<IRadientSceneWriter>           pWriter        = RadientSceneWriterImpl::Create(pScene);
+        RefCntAutoPtr<IRadientMeshAsset>             pMesh          = MakeTestMeshAsset("mesh://drawable-cache-switch-material", 1);
+        RefCntAutoPtr<IThreadPool>                   pThreadPool    = CreateThreadPool(ThreadPoolCreateInfo{0});
+        std::unique_ptr<RadientTesseraMaterialCache> pMaterialCache = MakeDrawableMaterialCache();
+        const RadientTesseraMaterialResolveContext   MaterialContext{*pThreadPool, pMaterialCache.get()};
+        GLTF::Model                                  Model;
+        InitTestModel(Model);
+        MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
+        const RadientEntityID Entity = AddRenderableEntity(*pWriter, pMesh);
+
+        // Sync directly so the test provider doesn't retain extra material handles.
+        ASSERT_EQ(DrawableCache.SyncScene(*pScene, MaterialContext), RADIENT_STATUS_OK);
+        pScene->ClearPendingRenderChanges();
+        ASSERT_EQ(pThreadPool->GetQueueSize(), 3u);
+        const auto ProcessTasks = [&]() {
+            while (pThreadPool->GetQueueSize() != 0)
+                ASSERT_TRUE(pThreadPool->ProcessTask(0, false));
+        };
+        ProcessTasks();
+        ASSERT_EQ(PrepareDrawableMaterialCache(*pMaterialCache), RADIENT_STATUS_OK);
+
+        // Either the pending handles or the expanded drawables are the only owners.
+        if (!SwitchBeforeRetry)
+        {
+            ASSERT_EQ(DrawableCache.SyncScene(*pScene, MaterialContext), RADIENT_STATUS_OK);
+            ASSERT_EQ(GetDrawableSlotsForEntity(DrawableCache, Entity).size(), 6u);
+        }
+
+        // Primitives 0 and 1 share a material but have different draw ranges.
+        for (Uint32 Index : {0u, 1u, 0u})
+        {
+            SCOPED_TRACE(Index);
+            RadientMeshRendererComponent Renderer;
+            Renderer.PrimitiveIndex = Index;
+            ASSERT_EQ(pWriter->SetMeshRenderer(Entity, Renderer), RADIENT_STATUS_OK);
+            ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+            ASSERT_EQ(DrawableCache.SyncScene(*pScene, MaterialContext), RADIENT_STATUS_OK);
+            pScene->ClearPendingRenderChanges();
+            EXPECT_EQ(pThreadPool->GetQueueSize(), 0u);
+            EXPECT_FALSE(DrawableCache.HasPendingRenderables());
+            const auto Slots = GetDrawableSlotsForEntity(DrawableCache, Entity);
+            EXPECT_EQ(Slots.size(), 1u);
+            if (Slots.empty())
+            {
+                ProcessTasks();
+                break;
+            }
+            EXPECT_EQ(Slots.front()->PrimitiveIndex, Index);
+            EXPECT_TRUE(DrawableSlotMatchesPrimitive(*Slots.front(), Model, Model.Meshes[0].Primitives[Index], Entity, GLTF::Material::ALPHA_MODE_OPAQUE));
+        }
+    }
+}
+
 // When selection changes on a pending mesh, only the latest primitive should
 // queue material work and become drawable once that material is ready.
 TEST(RadientTesseraDrawableCacheTest, PendingMeshResolvesOnlySelectedPrimitiveMaterial)

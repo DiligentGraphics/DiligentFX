@@ -320,7 +320,7 @@ void RadientTesseraDrawableCache::ProcessRenderableMeshAddedOrUpdated(
         record_it = m_Renderables.emplace(Mesh.Entity, RenderableRecord{}).first;
     }
     RenderableRecord& Record = record_it->second;
-    if (IsNewRecord || Record.pMesh != Mesh.Mesh.pMesh || Record.PrimitiveIndex != Mesh.Renderer.PrimitiveIndex)
+    if (IsNewRecord || Record.pMesh != Mesh.Mesh.pMesh)
     {
         RemoveRenderableDrawables(Record);
         m_PendingMaterialData.erase(Mesh.Entity);
@@ -348,9 +348,13 @@ void RadientTesseraDrawableCache::ProcessRenderableMeshAddedOrUpdated(
     if (Record.pMorphState != nullptr)
         Record.pMorphState->pEffectiveVisible = Record.pEffectiveVisible;
 
+    const bool PrimitiveChanged     = Record.PrimitiveIndex != Mesh.Renderer.PrimitiveIndex;
     const bool BindingsChanged      = Record.MaterialBindingsRevision != Mesh.MaterialBindingsRevision;
     Record.MaterialBindingsRevision = Mesh.MaterialBindingsRevision;
-    if ((BindingsChanged || Record.DrawableIDs.empty()) && !Record.PendingResolution)
+    if (PrimitiveChanged && Record.PendingResolution)
+        return; // The queued retry will replace the old drawables in this sync.
+
+    if ((PrimitiveChanged || BindingsChanged || Record.DrawableIDs.empty()) && !Record.PendingResolution)
     {
         if (TryExpandRenderable(Mesh.Entity, Record, Mesh.pMaterialBindings, MaterialResolveContext))
             return;
@@ -660,12 +664,20 @@ bool RadientTesseraDrawableCache::TryExpandRenderable(
     const RadientMaterialBindingsComponent*     pBindings,
     const RadientTesseraMaterialResolveContext& MaterialResolveContext)
 {
-    const RadientDrawableMeshResolveResult ResolveResult = m_MeshProvider.GetDrawableMesh(Record.pMesh);
-    if (ResolveResult.Status == RADIENT_STATUS_PENDING)
-    {
+    const bool PrimitiveChanged = Record.PrimitiveIndex != Record.pRenderer->PrimitiveIndex;
+    Record.PrimitiveIndex       = Record.pRenderer->PrimitiveIndex;
+
+    const auto DeferExpansion = [&]() {
+        // A pending binding change can keep the old geometry, a primitive switch cannot.
+        if (PrimitiveChanged)
+            RemoveRenderableDrawables(Record);
         AddPendingResolution(Entity, Record);
         return false;
-    }
+    };
+
+    const RadientDrawableMeshResolveResult ResolveResult = m_MeshProvider.GetDrawableMesh(Record.pMesh);
+    if (ResolveResult.Status == RADIENT_STATUS_PENDING)
+        return DeferExpansion();
 
     VERIFY(ResolveResult.Status != RADIENT_STATUS_OK || ResolveResult.pMesh != nullptr,
            "Drawable mesh provider returned ready status with null mesh data");
@@ -679,18 +691,21 @@ bool RadientTesseraDrawableCache::TryExpandRenderable(
     const RadientDrawableMesh& Mesh      = *ResolveResult.pMesh;
     const bool                 RenderAll = Record.PrimitiveIndex == RADIENT_ALL_PRIMITIVES;
     if (!RenderAll && Record.PrimitiveIndex >= Mesh.Primitives.size())
+    {
+        m_PendingMaterialData.erase(Entity);
+        RemoveRenderableDrawables(Record);
         return true;
+    }
 
     if (MaterialResolveContext.pMaterialCache == nullptr)
-    {
-        AddPendingResolution(Entity, Record);
-        return false;
-    }
+        return DeferExpansion();
 
     // Store only the selected materials. Drawable slots retain the original mesh indices.
     const size_t FirstPrimitive = RenderAll ? 0 : Record.PrimitiveIndex;
     const size_t PrimitiveCount = RenderAll ? Mesh.Primitives.size() : 1;
 
+    // Resolve before releasing the old slots or pending handles. They may be
+    // the last owners of a material shared by both selections.
     std::vector<RadientTesseraMaterialDataMap::ValueHandle> MaterialData(PrimitiveCount);
     if (ResolvePrimitiveMaterials(Mesh, FirstPrimitive, pBindings, MaterialResolveContext, MaterialData) == RADIENT_STATUS_PENDING)
     {
@@ -698,13 +713,15 @@ bool RadientTesseraDrawableCache::TryExpandRenderable(
         // including failures, while other materials are pending. Otherwise a
         // failed material would be discarded and processed again on each retry.
         m_PendingMaterialData[Entity] = std::move(MaterialData);
-        AddPendingResolution(Entity, Record);
-        return false;
+        return DeferExpansion();
     }
 
     Record.PendingResolution = false;
     m_PendingMaterialData.erase(Entity);
-    UpdateExistingPrimitiveMaterials(Record, FirstPrimitive, MaterialData);
+    if (PrimitiveChanged)
+        RemoveRenderableDrawables(Record);
+    else
+        UpdateExistingPrimitiveMaterials(Record, FirstPrimitive, MaterialData);
 
     InitializeRenderableMorph(Record, Mesh);
     if (Record.pMorphState != nullptr)
