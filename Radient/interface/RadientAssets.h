@@ -906,6 +906,9 @@ struct RadientSceneAssetDesc
 
     /// Number of imported materials accessible through IRadientSceneAsset::GetMaterials().
     Uint32 MaterialCount DEFAULT_INITIALIZER(0);
+
+    /// Number of imported textures accessible through IRadientSceneAsset::GetTextures().
+    Uint32 TextureCount DEFAULT_INITIALIZER(0);
 };
 typedef struct RadientSceneAssetDesc RadientSceneAssetDesc;
 
@@ -1094,6 +1097,24 @@ DILIGENT_BEGIN_INTERFACE(IRadientSceneAsset, IRadientAsset)
                                                  Uint32                   MaterialCount,
                                                  IRadientMaterialAsset**  ppMaterials,
                                                  Uint32 REF               NumMaterialsWritten) CONST PURE;
+
+    /// Copies up to TextureCount borrowed texture pointers starting at StartTexture
+    /// in importer order, skipping empty slots. Retain the scene asset or AddRef()
+    /// individual textures to keep them alive.
+    ///
+    /// The catalog includes unused imported textures and excludes engine-provided
+    /// defaults. Imported texture handles remain available even if loading fails
+    /// and the renderer substitutes a fallback. Check each texture's load status
+    /// separately from the scene's.
+    ///
+    /// NumTexturesWritten is zero on error, for zero capacity, or when StartTexture
+    /// is past the last texture. ppTextures may be null only when TextureCount
+    /// is zero. Returns the scene load status if loading is pending or has failed.
+    VIRTUAL RADIENT_STATUS METHOD(GetTextures)(THIS_
+                                                Uint32                  StartTexture,
+                                                Uint32                  TextureCount,
+                                                IRadientTextureAsset**  ppTextures,
+                                                Uint32 REF              NumTexturesWritten) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -1105,6 +1126,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientSceneAsset_GetAnimationClips(This, ...)     CALL_IFACE_METHOD(RadientSceneAsset, GetAnimationClips, This, __VA_ARGS__)
 #    define IRadientSceneAsset_GetMeshes(This, ...)             CALL_IFACE_METHOD(RadientSceneAsset, GetMeshes,         This, __VA_ARGS__)
 #    define IRadientSceneAsset_GetMaterials(This, ...)          CALL_IFACE_METHOD(RadientSceneAsset, GetMaterials,      This, __VA_ARGS__)
+#    define IRadientSceneAsset_GetTextures(This, ...)           CALL_IFACE_METHOD(RadientSceneAsset, GetTextures,       This, __VA_ARGS__)
 
 #endif
 

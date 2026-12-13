@@ -386,6 +386,11 @@
           "parameters": {
             "ppMaterials": {"direction": "out", "ownership": "borrowed", "lifetime": "call", "nullable": true, "length": "MaterialCount", "written": "NumMaterialsWritten"}
           }
+        },
+        "GetTextures": {
+          "parameters": {
+            "ppTextures": {"direction": "out", "ownership": "borrowed", "lifetime": "call", "nullable": true, "length": "TextureCount", "written": "NumTexturesWritten"}
+          }
         }
       }
     },

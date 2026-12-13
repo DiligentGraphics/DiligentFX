@@ -159,6 +159,12 @@ public:
         NumMaterialsWritten = 0;
         return ppMaterials != nullptr || MaterialCount == 0 ? RADIENT_STATUS_OK : RADIENT_STATUS_INVALID_ARGUMENT;
     }
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetTextures(Uint32, Uint32 TextureCount, IRadientTextureAsset** ppTextures, Uint32& NumTexturesWritten) const override final
+    {
+        NumTexturesWritten = 0;
+        return ppTextures != nullptr || TextureCount == 0 ? RADIENT_STATUS_OK : RADIENT_STATUS_INVALID_ARGUMENT;
+    }
 };
 
 // Keep the wrapper's identity while forwarding private interfaces to the real material.

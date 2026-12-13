@@ -81,6 +81,11 @@ provides:
   If any primitive uses it, append it once to `Document.Materials` after the
   authored materials so `GetMaterials()` includes the same instance as the primitive.
 
+Populate `Document.Textures` with imported texture handles in importer order,
+including unused textures and handles whose loads fail. `GetTextures()` skips
+null slots. Keep renderer defaults out of this list so a missing image remains
+identifiable even when a material uses a fallback.
+
 The context pointers are borrowed and valid throughout the call. The registered
 importer must not retain the asset manager or mesh-import service: the manager
 already owns the importer, so retaining either would create an ownership cycle.

@@ -869,6 +869,16 @@ TEST(RadientAssetManagerGPUTest, SceneWithMissingTexturesUsesDefaultsForAllSuppo
 
     ExpectMaterialTextures(*pMetallicRoughnessMaterial, MetallicRoughnessMaterialData);
 
+    // The renderer has replaced every failed binding. The catalog still
+    // exposes only the original source, with its failure available to clients.
+    IRadientTextureAsset* pCatalogTexture = nullptr;
+    Uint32                Written         = 0;
+    ASSERT_EQ(pScene->GetDesc().TextureCount, 1u);
+    ASSERT_EQ(pScene->GetTextures(0, 1, &pCatalogTexture, Written), RADIENT_STATUS_OK);
+    ASSERT_EQ(Written, 1u);
+    ASSERT_EQ(pCatalogTexture, pImportedScene->Textures[0].RawPtr());
+    EXPECT_EQ(GetRadientAssetLoadStatus(pCatalogTexture), RADIENT_STATUS_NOT_FOUND);
+
     for (Uint32 TextureIndex = 0; TextureIndex < MetallicRoughnessMaterialData.TextureCount; ++TextureIndex)
     {
         EXPECT_NE(MetallicRoughnessMaterialData.pTextures[TextureIndex].pTexture,

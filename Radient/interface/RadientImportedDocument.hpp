@@ -202,8 +202,10 @@ struct ImportedDocument
 {
     /// Strong references to imported textures. Materials reference the textures
     /// they use independently; node and animation indices do not index this array.
-    /// Null entries are permitted. Texture load failures do not independently
-    /// determine scene readiness; material dependencies account for texture use.
+    /// Include imported handles regardless of load status. Omit engine-provided
+    /// default textures. Null entries are permitted and skipped by GetTextures().
+    /// Only textures used by materials affect scene readiness through their
+    /// material dependencies.
     TextureAssetList Textures;
 
     /// Strong references to imported materials. Meshes carry their primitives'

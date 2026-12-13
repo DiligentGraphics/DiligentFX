@@ -2,7 +2,7 @@ import {createAssetFixture} from "./asset_test_helpers.mjs";
 import {sceneEntities} from "./import_test_helpers.mjs";
 
 // Both bindings read these exact files. The JS runners preload them into MEMFS.
-export const assetFiles = ["animated.glb", "obj/triangle.obj", "obj/triangle.mtl"];
+export const assetFiles = ["animated.glb", "colors.tga", "obj/triangle.obj", "obj/triangle.mtl"];
 
 export function registerTests({test, assert, api, constants, testData, wasm}) {
     const {RADIENT_STATUS_OK: OK, RADIENT_STATUS_PENDING: PENDING, RADIENT_STATUS_UNSUPPORTED: UNSUPPORTED} = constants.RADIENT_STATUS;
@@ -19,6 +19,8 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(meshes.ppMeshes.length, 1);
         assert.deepEqual(f.value(asset.GetMeshes(1, 1)), {ppMeshes: [], NumMeshesWritten: 0});
         assert.deepEqual(f.value(asset.GetMeshes(0, 0)), {ppMeshes: [], NumMeshesWritten: 0});
+        assert.equal(desc.TextureCount, 0);
+        assert.deepEqual(f.value(asset.GetTextures(0, 1)), {ppTextures: [], NumTexturesWritten: 0});
         // The GLB has no authored material. Its primitive uses the shared default.
         assert.equal(desc.MaterialCount, 1);
         const materials = f.value(asset.GetMaterials(0, 3));
@@ -148,6 +150,17 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(material.GetName(), f.data.string("import.objMaterialName"));
         assert.equal(material.IsReadOnly(), false);
         const definition = f.keep(material.GetDefinition());
+        assert.equal(asset.GetDesc().TextureCount, 1);
+        const textures = f.value(asset.GetTextures(0, 3));
+        textures.ppTextures.forEach(f.keep);
+        assert.equal(textures.NumTexturesWritten, 1);
+        assert.equal(textures.ppTextures.length, 1);
+        assert.deepEqual(f.value(asset.GetTextures(1, 1)), {ppTextures: [], NumTexturesWritten: 0});
+        assert.deepEqual(f.value(asset.GetTextures(0, 0)), {ppTextures: [], NumTexturesWritten: 0});
+        const textureHandle = f.value(definition.FindParameter(constants.RadientStandardMaterialDiffuseTextureName));
+        const diffuse = f.keep(f.value(material.GetTexture(textureHandle, 0)));
+        assert.deepEqual(textures.ppTextures[0].GetReference(), diffuse.GetReference());
+        assert.equal(textures.ppTextures[0].GetDesc().Width, 2);
         const handle = f.value(definition.FindParameter(constants.RadientStandardMaterialDiffuseFactorName));
         const value = new Float32Array(f.value(material.GetParameter(handle, 16)).buffer);
         assert.ok(Math.abs(value[1] - f.data.number("import.objGreen")) < 1e-6);

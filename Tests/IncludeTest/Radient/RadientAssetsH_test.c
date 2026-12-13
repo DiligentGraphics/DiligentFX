@@ -187,6 +187,12 @@ void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
             Uint32                 NumMaterialsWritten = 0;
             Status                                     = IRadientSceneAsset_GetMaterials(pScene, 0, 1, &pSceneMaterial, &NumMaterialsWritten);
         }
+        if (pSceneDesc->TextureCount != 0)
+        {
+            IRadientTextureAsset* pSceneTexture      = 0;
+            Uint32                NumTexturesWritten = 0;
+            Status                                   = IRadientSceneAsset_GetTextures(pScene, 0, 1, &pSceneTexture, &NumTexturesWritten);
+        }
         (void)pSceneDesc;
     }
 

@@ -453,6 +453,42 @@ TEST_F(RadientSceneAssetImporterTest, GetMaterialsPreservesImporterSlots)
     EXPECT_EQ(Written, 0u);
 }
 
+TEST_F(RadientSceneAssetImporterTest, GetTexturesSkipsEmptySlotsAndKeepsUnusedTextures)
+{
+    auto pImporter      = Register("textures");
+    pImporter->OnImport = [](const RadientSceneAssetImportContext&, RadientImport::ImportedDocument& Document) {
+        Document.Textures = {{}, MakeTestTextureAsset("first.png"), {}, MakeTestTextureAsset("second.png"), {}};
+        return RADIENT_STATUS_OK;
+    };
+
+    auto pScene = Load();
+    ASSERT_NE(pScene, nullptr);
+    IRadientTextureAsset* Page[2]{};
+    Uint32                Written = 42;
+    EXPECT_EQ(pScene->GetDesc().TextureCount, 0u);
+    EXPECT_EQ(pScene->GetTextures(0, 2, Page, Written), RADIENT_STATUS_PENDING);
+    EXPECT_EQ(Written, 0u);
+    ASSERT_EQ(Testing::WaitForAssetLoad(pScene, *pThreadPool), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->GetDesc().TextureCount, 2u);
+    ASSERT_EQ(pScene->GetTextures(0, 1, Page, Written), RADIENT_STATUS_OK);
+    ASSERT_EQ(Written, 1u);
+    ASSERT_NE(Page[0], nullptr);
+    EXPECT_STREQ(Page[0]->GetReference().URI, "first.png");
+    EXPECT_EQ(Page[1], nullptr);
+    ASSERT_EQ(pScene->GetTextures(1, 2, Page, Written), RADIENT_STATUS_OK);
+    ASSERT_EQ(Written, 1u);
+    ASSERT_NE(Page[0], nullptr);
+    EXPECT_STREQ(Page[0]->GetReference().URI, "second.png");
+    EXPECT_EQ(Page[1], nullptr);
+    EXPECT_EQ(pScene->GetTextures(~0u, 2, Page, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 0u);
+    EXPECT_EQ(pScene->GetTextures(0, 0, nullptr, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 0u);
+    Written = 42;
+    EXPECT_EQ(pScene->GetTextures(0, 1, nullptr, Written), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Written, 0u);
+}
+
 TEST_F(RadientSceneAssetImporterTest, SelectsFirstMatchAndAllowsExplicitImporterOverride)
 {
     RefCntAutoPtr<TestSceneAssetImporter> pFirst     = Register("first");
@@ -735,6 +771,11 @@ TEST_F(RadientSceneAssetImporterTest, DoesNotPublishFailedOrIncompleteDocuments)
         Written                          = 42;
         EXPECT_EQ(pScene->GetDesc().MaterialCount, 0u);
         EXPECT_EQ(pScene->GetMaterials(0, 1, &pMaterial, Written), GetRadientAssetLoadStatus(pScene));
+        EXPECT_EQ(Written, 0u);
+        IRadientTextureAsset* pTexture = nullptr;
+        Written                        = 42;
+        EXPECT_EQ(pScene->GetDesc().TextureCount, 0u);
+        EXPECT_EQ(pScene->GetTextures(0, 1, &pTexture, Written), GetRadientAssetLoadStatus(pScene));
         EXPECT_EQ(Written, 0u);
         EXPECT_EQ(RadientAssetManagerImpl::GetImportedScene(pScene), nullptr);
         EXPECT_EQ(pImporter->WeakSource.Lock(), nullptr);

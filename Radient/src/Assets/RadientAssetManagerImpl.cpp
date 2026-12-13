@@ -77,11 +77,14 @@ struct ImportedSceneStorage
     {
         Scene = std::move(ImportedScene);
 
-        // Nodes reference meshes directly, so empty importer slots can be
-        // removed once without remapping nodes or storing a second mesh list.
-        auto& Meshes = Scene.Meshes;
-        Meshes.erase(std::remove(Meshes.begin(), Meshes.end(), nullptr), Meshes.end());
-        AssetDesc.MeshCount = static_cast<Uint32>(Meshes.size());
+        // Nodes and materials reference these assets directly. Remove empty
+        // importer slots once without remapping indices or copying the lists.
+        const auto Compact = [](auto& Assets) {
+            Assets.erase(std::remove(Assets.begin(), Assets.end(), nullptr), Assets.end());
+            return static_cast<Uint32>(Assets.size());
+        };
+        AssetDesc.MeshCount    = Compact(Scene.Meshes);
+        AssetDesc.TextureCount = Compact(Scene.Textures);
 
         // Animation targets index Scene.Materials. Keep those slots intact
         // and borrow the non-null entries for paging and dependency queries.
@@ -409,6 +412,15 @@ public:
     {
         return GetAssetRange(StartMaterial, MaterialCount, ppMaterials, NumMaterialsWritten,
                              [](const ImportedSceneStorage& Storage) -> const auto& { return Storage.Materials; });
+    }
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetTextures(Uint32                 StartTexture,
+                                                          Uint32                 TextureCount,
+                                                          IRadientTextureAsset** ppTextures,
+                                                          Uint32&                NumTexturesWritten) const override final
+    {
+        return GetAssetRange(StartTexture, TextureCount, ppTextures, NumTexturesWritten,
+                             [](const ImportedSceneStorage& Storage) -> const auto& { return Storage.Scene.Textures; });
     }
 
 private:

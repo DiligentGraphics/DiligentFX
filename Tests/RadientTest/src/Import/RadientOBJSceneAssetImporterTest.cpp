@@ -266,6 +266,11 @@ TEST_F(RadientOBJSceneAssetImporterTest, BuiltInImporterLoadsAutomaticallyAndByI
         EXPECT_EQ(pCatalogMaterial, Desc.pPrimitives[0].pMaterial);
         EXPECT_TRUE(pCatalogMaterial->IsReadOnly());
         EXPECT_STREQ(pCatalogMaterial->GetName(), "Default Material");
+
+        IRadientTextureAsset* pTexture = nullptr;
+        EXPECT_EQ(pScene->GetDesc().TextureCount, 0u);
+        EXPECT_EQ(pScene->GetTextures(0, 1, &pTexture, Written), RADIENT_STATUS_OK);
+        EXPECT_EQ(Written, 0u);
     }
 }
 
