@@ -376,6 +376,11 @@
           "parameters": {
             "ppClips": {"direction": "out", "ownership": "borrowed", "lifetime": "call", "nullable": true, "length": "ClipCount", "written": "NumClipsWritten"}
           }
+        },
+        "GetMeshes": {
+          "parameters": {
+            "ppMeshes": {"direction": "out", "ownership": "borrowed", "lifetime": "call", "nullable": true, "length": "MeshCount", "written": "NumMeshesWritten"}
+          }
         }
       }
     },

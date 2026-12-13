@@ -77,6 +77,12 @@ struct ImportedSceneStorage
     {
         Scene = std::move(ImportedScene);
 
+        // Nodes reference meshes directly, so empty importer slots can be
+        // removed once without remapping nodes or storing a second mesh list.
+        auto& Meshes = Scene.Meshes;
+        Meshes.erase(std::remove(Meshes.begin(), Meshes.end(), nullptr), Meshes.end());
+        AssetDesc.MeshCount = static_cast<Uint32>(Meshes.size());
+
         AnimationClips.clear();
         AnimationClips.reserve(Scene.Animations.size());
         for (const RadientImport::ImportedAnimation& Animation : Scene.Animations)
@@ -149,10 +155,7 @@ struct ImportedSceneStorage
         }
 
         for (IRadientMeshAsset* pMesh : Scene.Meshes)
-        {
-            if (pMesh != nullptr)
-                Status = CombineDependencyStatus(Status, RadientMeshAssetManager::GetLoadStatus(pMesh));
-        }
+            Status = CombineDependencyStatus(Status, RadientMeshAssetManager::GetLoadStatus(pMesh));
 
         return Status;
     }
@@ -171,10 +174,7 @@ struct ImportedSceneStorage
         }
 
         for (IRadientMeshAsset* pMesh : Scene.Meshes)
-        {
-            if (pMesh != nullptr)
-                Status = CombineDependencyStatus(Status, RadientMeshAssetManager::GetGPUResourceStatus(pMesh));
-        }
+            Status = CombineDependencyStatus(Status, RadientMeshAssetManager::GetGPUResourceStatus(pMesh));
 
         return Status;
     }
@@ -383,20 +383,37 @@ public:
                                                                 IRadientAnimationClipAsset** ppClips,
                                                                 Uint32&                      NumClipsWritten) const override final
     {
-        NumClipsWritten = 0;
-        if (ppClips == nullptr && ClipCount != 0)
+        return GetAssetRange(StartClip, ClipCount, ppClips, NumClipsWritten,
+                             [](const ImportedSceneStorage& Storage) -> const auto& { return Storage.AnimationClips; });
+    }
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetMeshes(Uint32              StartMesh,
+                                                        Uint32              MeshCount,
+                                                        IRadientMeshAsset** ppMeshes,
+                                                        Uint32&             NumMeshesWritten) const override final
+    {
+        return GetAssetRange(StartMesh, MeshCount, ppMeshes, NumMeshesWritten,
+                             [](const ImportedSceneStorage& Storage) -> const auto& { return Storage.Scene.Meshes; });
+    }
+
+private:
+    template <typename AssetType, typename GetListType>
+    RADIENT_STATUS GetAssetRange(Uint32 Start, Uint32 Count, AssetType** ppAssets, Uint32& NumWritten, GetListType GetList) const
+    {
+        NumWritten = 0;
+        if (ppAssets == nullptr && Count != 0)
             return RADIENT_STATUS_INVALID_ARGUMENT;
 
         const RADIENT_STATUS Status = GetLoadStatus();
         if (Status != RADIENT_STATUS_OK)
             return Status;
 
-        const auto& Clips = GetStorage().AnimationClips;
-        if (ClipCount == 0 || StartClip >= Clips.size())
+        const auto& Assets = GetList(GetStorage());
+        if (Count == 0 || Start >= Assets.size())
             return RADIENT_STATUS_OK;
 
-        NumClipsWritten = std::min(ClipCount, static_cast<Uint32>(Clips.size() - StartClip));
-        std::copy_n(Clips.data() + StartClip, NumClipsWritten, ppClips);
+        NumWritten = std::min(Count, static_cast<Uint32>(Assets.size() - Start));
+        std::copy_n(Assets.data() + Start, NumWritten, ppAssets);
         return RADIENT_STATUS_OK;
     }
 };

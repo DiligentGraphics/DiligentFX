@@ -175,6 +175,12 @@ void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
             Uint32                      NumClipsWritten = 0;
             Status                                      = IRadientSceneAsset_GetAnimationClips(pScene, 0, 1, &pClip, &NumClipsWritten);
         }
+        if (pSceneDesc->MeshCount != 0)
+        {
+            IRadientMeshAsset* pSceneMesh       = 0;
+            Uint32             NumMeshesWritten = 0;
+            Status                              = IRadientSceneAsset_GetMeshes(pScene, 0, 1, &pSceneMesh, &NumMeshesWritten);
+        }
         (void)pSceneDesc;
     }
 

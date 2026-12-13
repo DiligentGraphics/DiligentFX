@@ -287,6 +287,69 @@ TEST_F(RadientSceneAssetImporterTest, ImportsThroughPublicServicesAndWaitsForPen
     EXPECT_EQ(pImporter->WeakServices.Lock(), nullptr);
 }
 
+TEST_F(RadientSceneAssetImporterTest, GetMeshes)
+{
+    auto pImporter      = Register("meshes");
+    pImporter->OnImport = [](const RadientSceneAssetImportContext& Context, RadientImport::ImportedDocument& Document) {
+        RefCntAutoPtr<TestSceneAssetImporter> pTriangle{MakeNewRCObj<TestSceneAssetImporter>()("triangle")};
+        pTriangle->CreateTriangle = true;
+        RadientImport::ImportedDocument Other;
+        for (auto* pDocument : {&Document, &Other})
+        {
+            const RADIENT_STATUS Status = pTriangle->Import(Context, *pDocument);
+            if (Status != RADIENT_STATUS_OK)
+                return Status;
+        }
+
+        // Two nodes share the first mesh. Only the catalog references the second.
+        Document.Nodes.emplace_back();
+        Document.Nodes[1].pMesh = Document.Nodes[0].pMesh;
+        Document.Scenes[0].RootNodes.push_back(1);
+        Document.Meshes = {{}, Document.Meshes[0], {}, Other.Meshes[0], {}};
+        return RADIENT_STATUS_OK;
+    };
+
+    auto pScene = Load();
+    ASSERT_NE(pScene, nullptr);
+    IRadientMeshAsset* Meshes[2]{};
+    Uint32             Written = 42;
+    EXPECT_EQ(pScene->GetDesc().MeshCount, 0u);
+    EXPECT_EQ(pScene->GetMeshes(0, 2, Meshes, Written), RADIENT_STATUS_PENDING);
+    EXPECT_EQ(Written, 0u);
+    ASSERT_TRUE(pThreadPool->ProcessTask(0, false));
+    EXPECT_EQ(pScene->GetDesc().MeshCount, 0u);
+    EXPECT_EQ(pScene->GetMeshes(0, 2, Meshes, Written), RADIENT_STATUS_PENDING);
+    ASSERT_EQ(Testing::WaitForAssetLoad(pScene, *pThreadPool), RADIENT_STATUS_OK);
+    ASSERT_EQ(pScene->GetDesc().MeshCount, 2u);
+    ASSERT_EQ(pScene->GetMeshes(0, 2, Meshes, Written), RADIENT_STATUS_OK);
+    ASSERT_EQ(Written, 2u);
+    ASSERT_NE(Meshes[0], nullptr);
+    ASSERT_NE(Meshes[1], nullptr);
+    EXPECT_NE(Meshes[0], Meshes[1]);
+    const auto* pDocument = RadientAssetManagerImpl::GetImportedScene(pScene);
+    ASSERT_NE(pDocument, nullptr);
+    EXPECT_EQ(pDocument->Nodes[0].pMesh, Meshes[0]);
+    EXPECT_EQ(pDocument->Nodes[1].pMesh, Meshes[0]);
+
+    IRadientMeshAsset* Page[2]{};
+    ASSERT_EQ(pScene->GetMeshes(0, 1, Page, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 1u);
+    EXPECT_EQ(Page[0], Meshes[0]);
+    EXPECT_EQ(Page[1], nullptr);
+    ASSERT_EQ(pScene->GetMeshes(1, 2, Page, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 1u);
+    EXPECT_EQ(Page[0], Meshes[1]);
+    EXPECT_EQ(Page[1], nullptr);
+    EXPECT_EQ(pScene->GetMeshes(~0u, 2, Page, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 0u);
+    EXPECT_EQ(Page[0], Meshes[1]);
+    EXPECT_EQ(pScene->GetMeshes(0, 0, nullptr, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 0u);
+    Written = 42;
+    EXPECT_EQ(pScene->GetMeshes(0, 1, nullptr, Written), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Written, 0u);
+}
+
 TEST_F(RadientSceneAssetImporterTest, SelectsFirstMatchAndAllowsExplicitImporterOverride)
 {
     RefCntAutoPtr<TestSceneAssetImporter> pFirst     = Register("first");
@@ -297,6 +360,12 @@ TEST_F(RadientSceneAssetImporterTest, SelectsFirstMatchAndAllowsExplicitImporter
     EXPECT_EQ(pSecond->ProbeCount.load(), 1u);
     EXPECT_EQ(pFirst->ImportCount, 1u);
     EXPECT_EQ(pSecond->ImportCount, 0u);
+
+    IRadientMeshAsset* pMesh   = nullptr;
+    Uint32             Written = 42;
+    EXPECT_EQ(pAutomatic->GetDesc().MeshCount, 0u);
+    EXPECT_EQ(pAutomatic->GetMeshes(0, 1, &pMesh, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 0u);
 
     pSecond->Matches = False;
     RadientSceneLoadInfo LoadInfo;
@@ -550,6 +619,11 @@ TEST_F(RadientSceneAssetImporterTest, DoesNotPublishFailedOrIncompleteDocuments)
             EXPECT_EQ(Testing::WaitForAssetLoad(pScene, *pThreadPool), RADIENT_STATUS_FAILED);
             EXPECT_EQ(GetRadientAssetLoadStatus(pScene), RADIENT_STATUS_FAILED);
         }
+        IRadientMeshAsset* pMesh   = nullptr;
+        Uint32             Written = 42;
+        EXPECT_EQ(pScene->GetDesc().MeshCount, 0u);
+        EXPECT_EQ(pScene->GetMeshes(0, 1, &pMesh, Written), GetRadientAssetLoadStatus(pScene));
+        EXPECT_EQ(Written, 0u);
         EXPECT_EQ(RadientAssetManagerImpl::GetImportedScene(pScene), nullptr);
         EXPECT_EQ(pImporter->WeakSource.Lock(), nullptr);
         EXPECT_EQ(pImporter->WeakServices.Lock(), nullptr);

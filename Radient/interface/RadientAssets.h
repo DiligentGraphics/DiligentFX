@@ -900,6 +900,9 @@ struct RadientSceneAssetDesc
 {
     /// Number of imported animation clips accessible through IRadientSceneAsset::GetAnimationClips().
     Uint32 AnimationClipCount DEFAULT_INITIALIZER(0);
+
+    /// Number of imported meshes accessible through IRadientSceneAsset::GetMeshes().
+    Uint32 MeshCount DEFAULT_INITIALIZER(0);
 };
 typedef struct RadientSceneAssetDesc RadientSceneAssetDesc;
 
@@ -1034,7 +1037,7 @@ DILIGENT_END_INTERFACE
 
 // clang-format off
 
-/// Imported scene/model asset and its immutable animation catalog.
+/// Imported scene/model asset and its immutable resource catalog.
 DILIGENT_BEGIN_INTERFACE(IRadientSceneAsset, IRadientAsset)
 {
     /// Returns the immutable scene asset description. The description is empty
@@ -1055,6 +1058,20 @@ DILIGENT_BEGIN_INTERFACE(IRadientSceneAsset, IRadientAsset)
                                                       Uint32                       ClipCount,
                                                       IRadientAnimationClipAsset** ppClips,
                                                       Uint32 REF                   NumClipsWritten) CONST PURE;
+
+    /// Copies up to MeshCount borrowed mesh pointers starting at StartMesh in
+    /// importer order, skipping empty slots. Multiple nodes referencing the
+    /// same mesh do not add entries. Retain the scene asset or AddRef()
+    /// individual meshes to keep them alive.
+    ///
+    /// NumMeshesWritten is zero on error, for zero capacity, or when StartMesh
+    /// is past the last mesh. ppMeshes may be null only when MeshCount is zero.
+    /// Returns the scene load status if loading is pending or has failed.
+    VIRTUAL RADIENT_STATUS METHOD(GetMeshes)(THIS_
+                                              Uint32               StartMesh,
+                                              Uint32               MeshCount,
+                                              IRadientMeshAsset**  ppMeshes,
+                                              Uint32 REF           NumMeshesWritten) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -1064,6 +1081,7 @@ DILIGENT_END_INTERFACE
 
 #    define IRadientSceneAsset_GetDesc(This)                    CALL_IFACE_METHOD(RadientSceneAsset, GetDesc,           This)
 #    define IRadientSceneAsset_GetAnimationClips(This, ...)     CALL_IFACE_METHOD(RadientSceneAsset, GetAnimationClips, This, __VA_ARGS__)
+#    define IRadientSceneAsset_GetMeshes(This, ...)             CALL_IFACE_METHOD(RadientSceneAsset, GetMeshes,         This, __VA_ARGS__)
 
 #endif
 

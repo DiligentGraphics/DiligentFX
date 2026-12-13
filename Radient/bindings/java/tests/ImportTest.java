@@ -44,6 +44,16 @@ public final class ImportTest {
                 var asset = f.ready(f.asset(loaded.ppScene, loaded.returnValue));
                 equal(RADIENT_ASSET_TYPE.RADIENT_ASSET_TYPE_SCENE, asset.GetType());
                 var desc = asset.GetDesc();
+                equal(1L, desc.MeshCount);
+                var meshes = asset.GetMeshes(0, 3);
+                ok(meshes.returnValue);
+                for (var entry : meshes.ppMeshes) f.keep(entry);
+                equal(1L, meshes.NumMeshesWritten);
+                equal(1, meshes.ppMeshes.length);
+                var emptyMeshes = asset.GetMeshes(1, 1);
+                ok(emptyMeshes.returnValue);
+                equal(0L, emptyMeshes.NumMeshesWritten);
+                equal(0, emptyMeshes.ppMeshes.length);
                 equal(1L, desc.AnimationClipCount);
                 var page = asset.GetAnimationClips(0, 3);
                 ok(page.returnValue);
@@ -110,6 +120,7 @@ public final class ImportTest {
                 equal(RADIENT_STATUS_NOT_FOUND, f.scene.ComputeWorldBounds(InvalidRadientEntityID).returnValue);
                 asset.close();
                 equal(Fixtures.number("import.duration"), page.ppClips[0].GetDesc().Duration);
+                equal(mesh.GetReference().URI, meshes.ppMeshes[0].GetReference().URI);
             }
         });
 
@@ -139,6 +150,12 @@ public final class ImportTest {
                     ok(importer.ProcessPendingImports());
                     var sceneDesc = asset.GetDesc();
                     equal(0L, sceneDesc.AnimationClipCount);
+                    equal(1L, sceneDesc.MeshCount);
+                    var meshes = asset.GetMeshes(0, 1);
+                    ok(meshes.returnValue);
+                    for (var entry : meshes.ppMeshes) f.keep(entry);
+                    equal(1L, meshes.NumMeshesWritten);
+                    equal(Fixtures.string("import.objMeshName"), meshes.ppMeshes[0].GetName());
                     long entity = f.sceneEntities(root).stream().filter(e -> f.hasComponent(e, RADIENT_COMPONENT_TYPE_MESH))
                         .findFirst().orElseThrow(() -> new AssertionError("Missing OBJ mesh"));
                     var mesh = f.ready(f.mesh(entity));

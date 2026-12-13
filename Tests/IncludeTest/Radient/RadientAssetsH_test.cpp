@@ -163,7 +163,7 @@ void RadientAssets_CPP_UseAnimationClipFactory(IRadientAssetManager*           p
     (void)pAssetManager->CreateAnimationClip(ClipDesc, ppClip);
 }
 
-void RadientAssets_CPP_UseSceneAnimationClips(IRadientSceneAsset* pScene)
+void RadientAssets_CPP_UseSceneResources(IRadientSceneAsset* pScene)
 {
     const RadientSceneAssetDesc& Desc = pScene->GetDesc();
     if (Desc.AnimationClipCount != 0)
@@ -171,6 +171,12 @@ void RadientAssets_CPP_UseSceneAnimationClips(IRadientSceneAsset* pScene)
         IRadientAnimationClipAsset* pClip           = nullptr;
         Uint32                      NumClipsWritten = 0;
         pScene->GetAnimationClips(0, 1, &pClip, NumClipsWritten);
+    }
+    if (Desc.MeshCount != 0)
+    {
+        IRadientMeshAsset* pMesh            = nullptr;
+        Uint32             NumMeshesWritten = 0;
+        pScene->GetMeshes(0, 1, &pMesh, NumMeshesWritten);
     }
 }
 

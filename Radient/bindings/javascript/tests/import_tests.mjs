@@ -12,6 +12,13 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         const asset = await f.ready(f.asset(f.manager.LoadScene({URI: "/assets/animated.glb"})));
         assert.equal(asset.GetType(), constants.RADIENT_ASSET_TYPE.RADIENT_ASSET_TYPE_SCENE);
         const desc = asset.GetDesc();
+        assert.equal(desc.MeshCount, 1);
+        const meshes = f.value(asset.GetMeshes(0, 3));
+        meshes.ppMeshes.forEach(f.keep);
+        assert.equal(meshes.NumMeshesWritten, 1);
+        assert.equal(meshes.ppMeshes.length, 1);
+        assert.deepEqual(f.value(asset.GetMeshes(1, 1)), {ppMeshes: [], NumMeshesWritten: 0});
+        assert.deepEqual(f.value(asset.GetMeshes(0, 0)), {ppMeshes: [], NumMeshesWritten: 0});
         assert.equal(desc.AnimationClipCount, 1);
         const page = f.value(asset.GetAnimationClips(0, 3));
         page.ppClips.forEach(f.keep);
@@ -60,6 +67,7 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
             constants.RADIENT_STATUS.RADIENT_STATUS_NOT_FOUND);
         asset.dispose();
         assert.equal(page.ppClips[0].GetDesc().Duration, f.data.number("import.duration"));
+        assert.deepEqual(meshes.ppMeshes[0].GetReference(), mesh.GetReference());
     });
 
     test("OBJ ImportScene marshals both outputs and resolves a relative material library", async t => {
@@ -81,6 +89,11 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(importer.ProcessPendingImports(), OK);
         assert.equal(importer.ProcessPendingImports(), OK);
         assert.equal(asset.GetDesc().AnimationClipCount, 0);
+        assert.equal(asset.GetDesc().MeshCount, 1);
+        const meshes = f.value(asset.GetMeshes(0, 1));
+        meshes.ppMeshes.forEach(f.keep);
+        assert.equal(meshes.NumMeshesWritten, 1);
+        assert.equal(meshes.ppMeshes[0].GetName(), f.data.string("import.objMeshName"));
         const entity = sceneEntities(f, root).find(entity => f.value(f.scene.HasComponent(entity, constants.RADIENT_COMPONENT_TYPE_MESH)));
         assert.ok(entity !== undefined);
         const mesh = await f.ready(f.keep(f.value(f.scene.GetMesh(entity)).pMesh));

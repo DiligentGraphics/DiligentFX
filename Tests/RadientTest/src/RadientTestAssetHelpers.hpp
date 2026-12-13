@@ -147,6 +147,12 @@ public:
         NumClipsWritten = 0;
         return ppClips != nullptr || ClipCount == 0 ? RADIENT_STATUS_OK : RADIENT_STATUS_INVALID_ARGUMENT;
     }
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetMeshes(Uint32, Uint32 MeshCount, IRadientMeshAsset** ppMeshes, Uint32& NumMeshesWritten) const override final
+    {
+        NumMeshesWritten = 0;
+        return ppMeshes != nullptr || MeshCount == 0 ? RADIENT_STATUS_OK : RADIENT_STATUS_INVALID_ARGUMENT;
+    }
 };
 
 // Keep the wrapper's identity while forwarding private interfaces to the real material.
