@@ -293,6 +293,12 @@ public:
         return m_Data.GetReference();
     }
 
+    virtual const Char* DILIGENT_CALL_TYPE GetName() const override final
+    {
+        const Char* Name = GetDesc().Name;
+        return Name != nullptr && Name[0] != 0 ? Name : nullptr;
+    }
+
     virtual RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE GetType() const override final
     {
         return RADIENT_ASSET_TYPE_SKELETON;
@@ -390,6 +396,12 @@ public:
     virtual const RadientAssetReference& DILIGENT_CALL_TYPE GetReference() const override final
     {
         return m_Data.GetReference();
+    }
+
+    virtual const Char* DILIGENT_CALL_TYPE GetName() const override final
+    {
+        const Char* Name = GetDesc().Name;
+        return Name != nullptr && Name[0] != 0 ? Name : nullptr;
     }
 
     virtual RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE GetType() const override final

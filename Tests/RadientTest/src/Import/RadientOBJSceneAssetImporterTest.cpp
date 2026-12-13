@@ -278,6 +278,8 @@ TEST_F(RadientOBJSceneAssetImporterTest, SharesGeometryAndRetainsParsedBuffersAf
     ASSERT_EQ(Document.Nodes.size(), 2u);
     EXPECT_EQ(Document.Nodes[0].Name, "First");
     EXPECT_EQ(Document.Nodes[1].Name, "Second");
+    EXPECT_STREQ(Document.Meshes[0]->GetName(), "First");
+    EXPECT_STREQ(Document.Meshes[1]->GetName(), "Second");
     EXPECT_GT(pThreadPool->GetQueueSize(), 0u);
     for (const RefCntAutoPtr<IRadientMeshAsset>& pMesh : Document.Meshes)
     {
@@ -509,6 +511,7 @@ TEST(RadientOBJSceneAssetImporterFilesystemTest, PreservesLiteralPercentEscapesI
     ASSERT_EQ(Document.Meshes.size(), 1u);
     ASSERT_EQ(GetRadientAssetLoadStatus(Document.Meshes[0]), RADIENT_STATUS_OK);
     ASSERT_EQ(GetRadientAssetLoadStatus(Document.Textures[0]), RADIENT_STATUS_OK);
+    EXPECT_STREQ(Document.Meshes[0]->GetDesc().pPrimitives[0].pMaterial->GetName(), "Paint");
     const auto Color = GetMaterialParameter<RadientFloat4>(*Document.Meshes[0]->GetDesc().pPrimitives[0].pMaterial, RadientStandardMaterialDiffuseFactorName);
     EXPECT_FLOAT_EQ(Color.x, 1.f);
     EXPECT_FLOAT_EQ(Color.y, 0.f);

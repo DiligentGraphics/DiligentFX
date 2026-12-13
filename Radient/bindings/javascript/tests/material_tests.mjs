@@ -34,6 +34,9 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.throws(() => f.manager.CreateMaterial({pDefinition: null}), TypeError);
         const definition = f.keep(f.value(f.manager.CreateStandardMaterialDefinition({})));
         const material = f.keep(f.value(f.manager.CreateMaterial({pDefinition: definition})));
+        assert.equal(material.GetName(), null);
+        const named = f.keep(f.value(f.manager.CreateMaterial({pDefinition: definition, Name: "Blue enamel"})));
+        assert.equal(named.GetName(), "Blue enamel");
         assert.equal(typeof material.GetVersion(), "bigint");
         const borrowed = f.keep(material.GetDefinition());
         definition.dispose();

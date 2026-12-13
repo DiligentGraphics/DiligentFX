@@ -115,7 +115,7 @@ RADIENT_STATUS RadientMaterialAssetManager::CreateMaterial(
         const RadientMaterialDetail::MaterialAssetIdentity Identity{
             m_pChangeTracker,
             m_pChangeTracker->AllocateMaterialID()};
-        RefCntAutoPtr<IRadientMaterialAsset> pMaterial = pDefinitionImpl->CreateAsset(Identity);
+        RefCntAutoPtr<IRadientMaterialAsset> pMaterial = pDefinitionImpl->CreateAsset(Identity, MaterialCI.Name);
         if (pMaterial == nullptr)
             return RADIENT_STATUS_INVALID_OPERATION;
 

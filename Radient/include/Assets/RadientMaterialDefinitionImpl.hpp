@@ -165,6 +165,12 @@ public:
         return m_Data.GetDesc().Reference;
     }
 
+    virtual const Char* DILIGENT_CALL_TYPE GetName() const override final
+    {
+        const Char* Name = GetDesc().Name;
+        return Name != nullptr && Name[0] != 0 ? Name : nullptr;
+    }
+
     virtual RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE GetType() const override final
     {
         return RADIENT_ASSET_TYPE_MATERIAL_DEFINITION;
@@ -194,7 +200,8 @@ public:
                                                             RadientMaterialParameterHandle* pHandle) const override final;
 
     RefCntAutoPtr<IRadientMaterialAsset> CreateAsset(
-        const RadientMaterialDetail::MaterialAssetIdentity& Identity);
+        const RadientMaterialDetail::MaterialAssetIdentity& Identity,
+        const Char*                                         Name);
 
     Uint32 GetShaderDataSize() const noexcept
     {

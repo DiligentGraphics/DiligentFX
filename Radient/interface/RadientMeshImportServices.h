@@ -106,6 +106,9 @@ struct RadientMeshViewCreateInfo
 
     /// Number of entries in pGeometryData. Must be nonzero.
     Uint32 GeometryCount DEFAULT_INITIALIZER(0);
+
+    /// Optional mesh name. Copied during creation.
+    const Char* Name DEFAULT_INITIALIZER(nullptr);
 };
 typedef struct RadientMeshViewCreateInfo RadientMeshViewCreateInfo;
 

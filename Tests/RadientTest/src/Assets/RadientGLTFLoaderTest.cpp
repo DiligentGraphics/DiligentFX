@@ -1387,6 +1387,7 @@ TEST(RadientGLTFLoaderTest, ImporterUsesSuppliedRootAndPublicAssetServices)
     ASSERT_EQ(Scene.Meshes.size(), 1u);
     ASSERT_EQ(Scene.Nodes.size(), 1u);
     EXPECT_EQ(Scene.Nodes[0].Name, "Imported triangle");
+    EXPECT_EQ(Scene.Meshes[0]->GetName(), nullptr);
     EXPECT_EQ(Scene.Nodes[0].pMesh, Scene.Meshes[0]);
     EXPECT_EQ(RadientMeshAssetManager::GetLoadStatus(Scene.Meshes[0]), RADIENT_STATUS_PENDING);
     Context = {};
@@ -3457,7 +3458,10 @@ TEST(RadientGLTFLoaderTest, LoadSceneCreatesMeshAssetWithMaterial)
     EXPECT_EQ(Scene.Nodes[0].pMesh, Scene.Meshes[0]);
     ExpectFloat3Near(Scene.Nodes[0].Transform.Position, {1.f, 2.f, 3.f});
 
+    pDocument.reset();
     ProcessQueuedTasks(*pThreadPool);
+    EXPECT_STREQ(Scene.Meshes[0]->GetName(), "TriangleMesh");
+    EXPECT_STREQ(Materials[0]->GetName(), "MeshMaterial");
 
     EXPECT_EQ(RadientMeshAssetManager::GetLoadStatus(Scene.Meshes[0]), RADIENT_STATUS_OK);
     EXPECT_EQ(RadientMeshAssetManager::GetGPUResourceStatus(Scene.Meshes[0]), RADIENT_STATUS_NO_GPU_DATA);

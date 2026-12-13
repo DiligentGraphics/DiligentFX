@@ -161,6 +161,11 @@ public:
         return m_Ref;
     }
 
+    virtual const Char* DILIGENT_CALL_TYPE GetName() const override
+    {
+        return nullptr;
+    }
+
     virtual RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE GetType() const override final
     {
         return AssetType;

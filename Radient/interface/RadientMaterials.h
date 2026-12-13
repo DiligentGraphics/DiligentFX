@@ -398,6 +398,9 @@ struct RadientMaterialCreateInfo
 {
     /// Required Radient material definition. The created material retains it.
     IRadientMaterialDefinitionAsset* pDefinition DEFAULT_INITIALIZER(nullptr);
+
+    /// Optional material instance name. Copied during creation.
+    const Char* Name DEFAULT_INITIALIZER(nullptr);
 };
 typedef struct RadientMaterialCreateInfo RadientMaterialCreateInfo;
 

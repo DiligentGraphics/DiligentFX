@@ -385,9 +385,16 @@ class MeshAssetImpl final : public MeshAssetBase
 {
 public:
     using TBase = MeshAssetBase;
-    using TBase::TBase;
-    using TBase::Create;
-    using TBase::ResolveAsset;
+
+    MeshAssetImpl(IReferenceCounters* pRefCounters, const Char* Name) :
+        TBase{pRefCounters, MakeRadientAssetURI("mesh")},
+        m_Name{Name != nullptr ? Name : ""}
+    {}
+
+    virtual const Char* DILIGENT_CALL_TYPE GetName() const override final
+    {
+        return m_Name.empty() ? nullptr : m_Name.c_str();
+    }
 
     void SetMeshPayload(RefCntAutoPtr<MeshPayloadImpl>&&      pPayload,
                         const RadientMeshViewSource&          View,
@@ -465,6 +472,7 @@ public:
     }
 
 private:
+    const std::string                     m_Name;
     RadientMeshAssetDesc                  m_Desc;
     std::vector<RadientMeshPrimitiveDesc> m_Primitives;
     std::vector<std::string>              m_PrimitiveNames;
@@ -1306,9 +1314,10 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMesh(IThreadPool&                 
         }
     }
 
-    const RadientMeshViewCreateInfo ViewCI{
-        MeshCI.pPrimitives,
-        MeshCI.PrimitiveCount};
+    RadientMeshViewCreateInfo ViewCI;
+    ViewCI.pPrimitives    = MeshCI.pPrimitives;
+    ViewCI.PrimitiveCount = MeshCI.PrimitiveCount;
+    ViewCI.Name           = MeshCI.Name;
 
     const bool RequirePositionBounds = std::any_of(
         MeshCI.pPrimitives, MeshCI.pPrimitives + MeshCI.PrimitiveCount,
@@ -1527,8 +1536,7 @@ RADIENT_STATUS RadientMeshAssetManager::CreateMeshView(IThreadPool&             
         Geometry.pMorphTargetDataAsset = std::move(pMorphTargetData);
     }
 
-    RefCntAutoPtr<MeshAssetImpl> pMeshAsset =
-        MeshAssetImpl::Create(MakeRadientAssetURI("mesh"));
+    RefCntAutoPtr<MeshAssetImpl> pMeshAsset{MakeNewRCObj<MeshAssetImpl>()(ViewCI.Name)};
     VERIFY_EXPR(pMeshAsset != nullptr);
     if (!pMeshAsset)
         return RADIENT_STATUS_FAILED;

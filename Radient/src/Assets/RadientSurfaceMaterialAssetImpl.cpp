@@ -131,10 +131,10 @@ public:
     using TBase = RadientSurfaceMaterialAssetImplBase;
 
     RadientSurfaceMaterialAssetImpl(IReferenceCounters*              pRefCounters,
-                                    IRadientMaterialDefinitionAsset* pDefinition,
+                                    const RadientMaterialCreateInfo& MaterialCI,
                                     RadientHandle                    DefinitionHandle,
                                     const MaterialAssetIdentity&     Identity) :
-        TBase{pRefCounters, pDefinition, DefinitionHandle, Identity}
+        TBase{pRefCounters, MaterialCI, DefinitionHandle, Identity}
     {}
 
     virtual RADIENT_MATERIAL_SURFACE_MODE DILIGENT_CALL_TYPE GetSurfaceMode() const override final
@@ -192,12 +192,12 @@ RefCntAutoPtr<RadientSurfaceMaterialWriterImpl> RadientSurfaceMaterialAssetImpl:
 } // namespace
 
 RefCntAutoPtr<IRadientMaterialAsset> RadientMaterialDetail::MakeSurfaceMaterialAsset(
-    IRadientMaterialDefinitionAsset* pDefinition,
+    const RadientMaterialCreateInfo& MaterialCI,
     RadientHandle                    DefinitionHandle,
     const MaterialAssetIdentity&     Identity)
 {
     return RefCntAutoPtr<RadientSurfaceMaterialAssetImpl>{
-        MakeNewRCObj<RadientSurfaceMaterialAssetImpl>()(pDefinition, DefinitionHandle, Identity)};
+        MakeNewRCObj<RadientSurfaceMaterialAssetImpl>()(MaterialCI, DefinitionHandle, Identity)};
 }
 
 } // namespace Diligent

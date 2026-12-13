@@ -165,6 +165,9 @@
         }
       }
     },
+    "Diligent::IRadientAsset": {
+      "methods": {"GetName": {"result": {"nullable": true, "lifetime": "object"}}}
+    },
     "Diligent::IRadientAssetManager": {
       "exclude_methods": ["RegisterSceneAssetImporter", "Stop", "UpdateGPUResources"]
     },

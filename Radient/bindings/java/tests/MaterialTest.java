@@ -43,6 +43,12 @@ public final class MaterialTest {
                 throwsType(IllegalArgumentException.class, () -> f.manager.CreateMaterial(new RadientMaterialCreateInfo()));
                 var definition = f.definition();
                 var material = f.material(definition);
+                equal(null, material.GetName());
+                var info = new RadientMaterialCreateInfo();
+                info.pDefinition = definition;
+                info.Name = "Blue enamel";
+                var named = f.manager.CreateMaterial(info);
+                equal(info.Name, f.value(named.ppMaterial, named.returnValue).GetName());
                 long version = material.GetVersion(); // Native Uint64 is represented by Java long.
                 var borrowed = f.keep(material.GetDefinition());
                 check(borrowed != null);

@@ -47,6 +47,7 @@ public final class ImportTest {
                 for (var clip : desc.ppAnimationClips) f.keep(clip);
                 equal(1L, desc.AnimationClipCount);
                 equal(Fixtures.string("import.clipName"), desc.ppAnimationClips[0].GetDesc().Name);
+                equal(Fixtures.string("import.clipName"), desc.ppAnimationClips[0].GetName());
                 var importer = importer(f);
                 var createdRegistry = f.engine.CreateAnimationRegistry(f.scene);
                 var registry = f.value(createdRegistry.ppRegistry, createdRegistry.returnValue);
@@ -71,6 +72,7 @@ public final class ImportTest {
                 long meshEntity = entities.stream().filter(entity -> f.hasComponent(entity, RADIENT_COMPONENT_TYPE_MESH))
                     .findFirst().orElseThrow(() -> new AssertionError("Missing mesh entity"));
                 var mesh = f.ready(f.mesh(meshEntity));
+                equal(null, mesh.GetName());
                 var meshDesc = f.meshDesc(mesh);
                 equal(3L, meshDesc.pGeometries[0].VertexCount);
                 equal(3L, meshDesc.pPrimitives[0].ElementCount);
@@ -131,6 +133,8 @@ public final class ImportTest {
                     equal(3L, desc.pGeometries[0].VertexCount);
                     var material = desc.pPrimitives[0].pMaterial;
                     check(material != null);
+                    equal(Fixtures.string("import.objMeshName"), mesh.GetName());
+                    equal(Fixtures.string("import.objMaterialName"), material.GetName());
                     var definition = f.keep(material.GetDefinition());
                     check(definition != null);
                     var handle = f.parameter(definition, RadientStandardMaterialDiffuseFactorName);

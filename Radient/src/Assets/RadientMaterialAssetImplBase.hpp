@@ -73,12 +73,13 @@ public:
     using ChangeSet = MaterialChangeSet<SpecializedChangesType>;
 
     MaterialAssetImplBase(IReferenceCounters*              pRefCounters,
-                          IRadientMaterialDefinitionAsset* pDefinition,
+                          const RadientMaterialCreateInfo& MaterialCI,
                           RadientHandle                    DefinitionHandle,
                           const MaterialAssetIdentity&     Identity) :
         TBase{pRefCounters},
         m_URI{MakeRadientAssetURI("material")},
-        m_Storage{pDefinition, DefinitionHandle, Identity}
+        m_Name{MaterialCI.Name != nullptr ? MaterialCI.Name : ""},
+        m_Storage{MaterialCI.pDefinition, DefinitionHandle, Identity}
     {
         m_Reference.URI     = m_URI.c_str();
         m_Reference.Version = 1;
@@ -121,6 +122,11 @@ public:
     virtual RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE GetType() const override final
     {
         return RADIENT_ASSET_TYPE_MATERIAL;
+    }
+
+    virtual const Char* DILIGENT_CALL_TYPE GetName() const override final
+    {
+        return m_Name.empty() ? nullptr : m_Name.c_str();
     }
 
     virtual IRadientMaterialDefinitionAsset* DILIGENT_CALL_TYPE GetDefinition() const override final
@@ -196,6 +202,7 @@ protected:
 
 private:
     const std::string     m_URI;
+    const std::string     m_Name;
     RadientAssetReference m_Reference;
     MaterialStorage       m_Storage;
     SpecializedStateType  m_SpecializedState;

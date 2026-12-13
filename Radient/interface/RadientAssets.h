@@ -950,6 +950,11 @@ DILIGENT_BEGIN_INTERFACE(IRadientAsset, IObject)
 
     /// Returns the concrete asset type.
     VIRTUAL RADIENT_ASSET_TYPE METHOD(GetType)(THIS) CONST PURE;
+
+    /// Returns the optional display name, or nullptr if unnamed. The name
+    /// need not be unique and does not participate in asset identity.
+    /// The returned string remains valid for the lifetime of the asset.
+    VIRTUAL const Char* METHOD(GetName)(THIS) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 

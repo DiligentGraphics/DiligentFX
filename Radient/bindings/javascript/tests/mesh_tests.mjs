@@ -85,6 +85,7 @@ export function registerTests({test, assert, api, constants, testData}) {
         const channels = f.data.numbers("mesh.faceColors");
         const colors = Array.from({length: 6}, (_, i) => ({r: channels[i * 4], g: channels[i * 4 + 1], b: channels[i * 4 + 2], a: channels[i * 4 + 3]}));
         const cube = await f.ready(f.asset(api.CreateRadientCubeMesh(f.manager, {Name: "Cube", pFaceColors: colors})));
+        assert.equal(cube.GetName(), "Cube");
         assert.equal(cube.GetDesc().pGeometries[0].VertexCount, 24);
         assert.ok(cube.GetDesc().pGeometries[0].VertexLayout.pAttributes.some(a => a.Semantic === "COLOR_0"));
         const sphere = await f.ready(f.asset(api.CreateRadientSphereMesh(f.manager, {Radius: f.data.number("mesh.sphereRadius"), Subdivisions: f.data.number("mesh.sphereSubdivisions")})));

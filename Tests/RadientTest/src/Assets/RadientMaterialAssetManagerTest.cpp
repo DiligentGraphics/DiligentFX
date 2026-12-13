@@ -286,6 +286,24 @@ TEST(RadientMaterialAssetManagerTest, CreateMaterial)
     EXPECT_EQ(pSecondMaterial->GetDefinition(), pMaterial->GetDefinition());
 }
 
+TEST(RadientMaterialAssetManagerTest, MaterialOwnsItsNameIndependentlyOfDefinition)
+{
+    auto Manager = RadientMaterialAssetManager::Create();
+    ASSERT_NE(Manager, nullptr);
+    auto Unnamed = CreateTestMaterial(*Manager);
+    ASSERT_NE(Unnamed, nullptr);
+    EXPECT_EQ(Unnamed->GetName(), nullptr);
+
+    RefCntAutoPtr<IRadientMaterialAsset> Named;
+    char                                 Name[] = "Brushed steel";
+    ASSERT_EQ(Manager->CreateMaterial({Unnamed->GetDefinition(), Name}, &Named), RADIENT_STATUS_OK);
+    Name[0] = 'X';
+    ASSERT_NE(Named, nullptr);
+    EXPECT_STREQ(Named->GetName(), "Brushed steel");
+    EXPECT_EQ(Named->GetDefinition(), Unnamed->GetDefinition());
+    EXPECT_EQ(Unnamed->GetName(), nullptr);
+}
+
 TEST(RadientMaterialAssetManagerTest, MaterialsFromCachedDefinitionHaveDistinctIdentity)
 {
     RadientMaterialAssetManagerSharedPtr pMaterialManager = RadientMaterialAssetManager::Create();

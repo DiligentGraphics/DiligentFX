@@ -135,6 +135,7 @@ public final class MeshTest {
                 info.pFaceColors = colors;
                 var created = CreateRadientCubeMesh(f.manager, info);
                 var cube = f.ready(f.asset(created.ppMesh, created.returnValue));
+                equal(info.Name, cube.GetName());
                 var geometry = f.meshDesc(cube).pGeometries[0];
                 equal(24L, geometry.VertexCount);
                 check(Arrays.stream(geometry.VertexLayout.pAttributes).anyMatch(a -> "COLOR_0".equals(a.Semantic)));

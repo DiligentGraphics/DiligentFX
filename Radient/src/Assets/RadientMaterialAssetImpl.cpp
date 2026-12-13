@@ -675,11 +675,11 @@ RefCntAutoPtr<RadientMaterialWriterImpl> RadientMaterialAssetImpl::MakeWriter()
 } // namespace
 
 RefCntAutoPtr<IRadientMaterialAsset> RadientMaterialDetail::MakeGenericMaterialAsset(
-    IRadientMaterialDefinitionAsset* pDefinition,
+    const RadientMaterialCreateInfo& MaterialCI,
     RadientHandle                    DefinitionHandle,
     const MaterialAssetIdentity&     Identity)
 {
-    return RefCntAutoPtr<RadientMaterialAssetImpl>{MakeNewRCObj<RadientMaterialAssetImpl>()(pDefinition, DefinitionHandle, Identity)};
+    return RefCntAutoPtr<RadientMaterialAssetImpl>{MakeNewRCObj<RadientMaterialAssetImpl>()(MaterialCI, DefinitionHandle, Identity)};
 }
 
 RadientMaterialDetail::MaterialStorage* RadientMaterialDetail::TryGetMaterialStorage(

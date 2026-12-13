@@ -116,6 +116,10 @@ public:
     {
         return m_pMaterial->GetReference();
     }
+    const Char* DILIGENT_CALL_TYPE GetName() const override
+    {
+        return m_pMaterial->GetName();
+    }
     RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE GetType() const override
     {
         return m_pMaterial->GetType();

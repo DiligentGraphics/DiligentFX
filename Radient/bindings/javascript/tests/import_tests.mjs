@@ -15,6 +15,7 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(desc.AnimationClipCount, 1);
         desc.ppAnimationClips.forEach(f.keep);
         assert.equal(desc.ppAnimationClips[0].GetDesc().Name, f.data.string("import.clipName"));
+        assert.equal(desc.ppAnimationClips[0].GetName(), f.data.string("import.clipName"));
         const importer = f.keep(f.value(f.engine.CreateSceneImporter(f.writer)));
         const registry = f.keep(f.value(f.engine.CreateAnimationRegistry(f.scene)));
         const root = f.value(importer.InstantiateScene(asset, {
@@ -30,6 +31,7 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.ok(meshEntity !== undefined);
         const mesh = f.keep(f.value(f.scene.GetMesh(meshEntity)).pMesh);
         await f.ready(mesh);
+        assert.equal(mesh.GetName(), null);
         const meshDesc = mesh.GetDesc();
         meshDesc.pPrimitives.forEach(primitive => f.keep(primitive.pMaterial));
         assert.equal(meshDesc.pGeometries[0].VertexCount, 3);
@@ -76,6 +78,8 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(desc.pGeometries[0].VertexCount, 3);
         const material = desc.pPrimitives[0].pMaterial;
         assert.ok(material !== null);
+        assert.equal(mesh.GetName(), f.data.string("import.objMeshName"));
+        assert.equal(material.GetName(), f.data.string("import.objMaterialName"));
         const definition = f.keep(material.GetDefinition());
         const handle = f.value(definition.FindParameter(constants.RadientStandardMaterialDiffuseFactorName));
         const value = new Float32Array(f.value(material.GetParameter(handle, 16)).buffer);

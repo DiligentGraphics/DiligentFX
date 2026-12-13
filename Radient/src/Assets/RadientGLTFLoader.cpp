@@ -985,6 +985,7 @@ public:
         ViewCI.pGeometryIndices = GeometryIndices.data();
         ViewCI.pGeometryData    = MeshGeometryData.data();
         ViewCI.GeometryCount    = static_cast<Uint32>(MeshGeometryData.size());
+        ViewCI.Name             = pNewMesh->Name.c_str();
 
         RefCntAutoPtr<IRadientMeshAsset> pMeshAsset;
 
@@ -1091,6 +1092,7 @@ RadientImport::TextureAssetList LoadTextures(IRadientAssetManager&              
 }
 
 RADIENT_STATUS CreateImportedMaterial(IRadientAssetManager&                   AssetManager,
+                                      const Char*                             Name,
                                       const GLTF::Material&                   Material,
                                       absl::Span<IRadientTextureAsset* const> Textures,
                                       IRadientMaterialAsset**                 ppMaterial)
@@ -1113,7 +1115,7 @@ RADIENT_STATUS CreateImportedMaterial(IRadientAssetManager&                   As
         return Status;
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial;
-    Status = AssetManager.CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty());
+    Status = AssetManager.CreateMaterial({pDefinition, Name}, pMaterial.GetAddressOfEmpty());
     if (Status != RADIENT_STATUS_OK)
         return Status;
 
@@ -1156,6 +1158,7 @@ RadientImport::MaterialAssetList LoadMaterials(IRadientAssetManager&            
 
         const RADIENT_STATUS Status =
             CreateImportedMaterial(AssetManager,
+                                   pDocument->GetModel().materials[MaterialIndex].name.c_str(),
                                    Material,
                                    RawTextures,
                                    Materials[MaterialIndex].GetAddressOfEmpty());

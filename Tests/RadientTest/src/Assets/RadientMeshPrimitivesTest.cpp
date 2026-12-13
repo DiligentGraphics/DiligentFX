@@ -234,6 +234,7 @@ TEST(RadientMeshPrimitivesTest, CreateCubeMesh)
     EXPECT_EQ(Desc.pGeometries[0].IndexCount, 6u * 2u * 2u * 6u);
     ASSERT_EQ(Desc.PrimitiveCount, 1u);
     ASSERT_NE(Desc.pPrimitives, nullptr);
+    EXPECT_STREQ(pMesh->GetName(), CubeCI.Name);
     EXPECT_STREQ(Desc.pPrimitives[0].Name, CubeCI.Name);
     EXPECT_EQ(Desc.pPrimitives[0].GeometryIndex, 0u);
     EXPECT_EQ(Desc.pPrimitives[0].FirstElement, 0u);

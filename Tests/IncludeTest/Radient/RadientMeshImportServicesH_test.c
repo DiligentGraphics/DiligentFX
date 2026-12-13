@@ -54,6 +54,7 @@ void RadientMeshImportServices_C_UseInterfaces(IRadientMeshImportServices* pServ
     {
         (void)CALL_IFACE_METHOD(RadientAsset, GetType, pVertices);
         (void)CALL_IFACE_METHOD(RadientAsset, GetReference, pVertices);
+        (void)CALL_IFACE_METHOD(RadientAsset, GetName, pVertices);
         IObject_Release(pVertices);
     }
     if (pIndices != 0)

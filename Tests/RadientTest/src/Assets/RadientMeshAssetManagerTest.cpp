@@ -77,6 +77,7 @@ public:
             m_Material->QueryInterface(IID, Object);
     }
     const RadientAssetReference& DILIGENT_CALL_TYPE     GetReference() const override { return m_Reference; }
+    const Char* DILIGENT_CALL_TYPE                      GetName() const override { return nullptr; }
     RADIENT_ASSET_TYPE DILIGENT_CALL_TYPE               GetType() const override { return RADIENT_ASSET_TYPE_MATERIAL; }
     IRadientMaterialDefinitionAsset* DILIGENT_CALL_TYPE GetDefinition() const override { return m_Material->GetDefinition(); }
     Uint64 DILIGENT_CALL_TYPE                           GetVersion() const override { return m_Material->GetVersion(); }
@@ -477,7 +478,7 @@ TEST(RadientMeshAssetManagerTest, ReflectionReportsStoredIndexType)
     EXPECT_EQ(Desc.pGeometries[0].VertexCount, 3u);
 }
 
-TEST(RadientMeshAssetManagerTest, MeshViewCacheSharesPayloadAndPreservesPrimitiveNames)
+TEST(RadientMeshAssetManagerTest, MeshViewCacheSharesPayloadAndPreservesMeshAndPrimitiveNames)
 {
     auto                pThreadPool  = CreateThreadPool(ThreadPoolCreateInfo{0});
     auto                pMeshManager = RadientMeshAssetManager::Create({});
@@ -490,13 +491,15 @@ TEST(RadientMeshAssetManagerTest, MeshViewCacheSharesPayloadAndPreservesPrimitiv
     std::array<RefCntAutoPtr<IRadientMeshAsset>, Names.size()> Meshes;
     for (size_t MeshIndex = 0; MeshIndex < Meshes.size(); ++MeshIndex)
     {
-        std::string                     Name = Names[MeshIndex] != nullptr ? Names[MeshIndex] : "";
-        RadientMeshPrimitiveCreateInfo  Primitive{};
-        const RadientMeshViewCreateInfo View = MakeMeshView(Primitive);
-        Primitive.Name                       = Names[MeshIndex] != nullptr ? Name.c_str() : nullptr;
+        std::string                    Name = Names[MeshIndex] != nullptr ? Names[MeshIndex] : "";
+        RadientMeshPrimitiveCreateInfo Primitive{};
+        RadientMeshViewCreateInfo      View = MakeMeshView(Primitive);
+        Primitive.Name                      = Names[MeshIndex] != nullptr ? Name.c_str() : nullptr;
+        View.Name                           = Primitive.Name;
         EXPECT_TRUE(IsAcceptedOrMissingGPU(pMeshManager->CreateMeshView(*pThreadPool, &GeometryData, 1, View, &Meshes[MeshIndex])));
         ASSERT_NE(Meshes[MeshIndex], nullptr);
         Name.assign("overwritten source name");
+        EXPECT_STREQ(Meshes[MeshIndex]->GetName(), MeshIndex < 2 ? nullptr : Names[MeshIndex]);
     }
     DrainThreadPool(*pThreadPool);
 
@@ -509,6 +512,7 @@ TEST(RadientMeshAssetManagerTest, MeshViewCacheSharesPayloadAndPreservesPrimitiv
         ASSERT_NE(Desc.pGeometries, nullptr);
         ASSERT_EQ(Desc.PrimitiveCount, 1u);
         ASSERT_NE(Desc.pPrimitives, nullptr);
+        EXPECT_STREQ(Meshes[MeshIndex]->GetName(), MeshIndex < 2 ? nullptr : Names[MeshIndex]);
         EXPECT_STREQ(Desc.pPrimitives[0].Name, Names[MeshIndex]);
         EXPECT_EQ(RadientMeshAssetManager::GetMeshVertexData(Meshes[MeshIndex]), Geometry.pVertexData.RawPtr());
         EXPECT_EQ(RadientMeshAssetManager::GetMeshIndexData(Meshes[MeshIndex]), Geometry.pIndexData.RawPtr());
@@ -524,10 +528,11 @@ TEST(RadientMeshAssetManagerTest, MeshViewCacheSharesPayloadAndPreservesPrimitiv
     // A cache hit after the payload is ready also keeps its own copied name.
     RefCntAutoPtr<IRadientMeshAsset> pCachedMesh;
     {
-        std::string                     Name = "cached primitive";
-        RadientMeshPrimitiveCreateInfo  Primitive{};
-        const RadientMeshViewCreateInfo View = MakeMeshView(Primitive);
-        Primitive.Name                       = Name.c_str();
+        std::string                    Name = "cached primitive";
+        RadientMeshPrimitiveCreateInfo Primitive{};
+        RadientMeshViewCreateInfo      View = MakeMeshView(Primitive);
+        Primitive.Name                      = Name.c_str();
+        View.Name                           = "cached mesh";
         EXPECT_TRUE(IsAcceptedOrMissingGPU(pMeshManager->CreateMeshView(*pThreadPool, &GeometryData, 1, View, &pCachedMesh)));
     }
     ASSERT_NE(pCachedMesh, nullptr);
@@ -553,6 +558,7 @@ TEST(RadientMeshAssetManagerTest, MeshViewCacheSharesPayloadAndPreservesPrimitiv
     EXPECT_EQ(pCachedMesh->GetDesc().pGeometries, CachedDesc.pGeometries);
     EXPECT_EQ(pCachedMesh->GetDesc().pPrimitives, CachedDesc.pPrimitives);
     EXPECT_EQ(pCachedMesh->GetDesc().pPrimitives[0].Name, pCachedName);
+    EXPECT_STREQ(pCachedMesh->GetName(), "cached mesh");
     EXPECT_STREQ(pCachedName, "cached primitive");
     EXPECT_EQ(CachedDesc.pGeometries[0].VertexCount, 3u);
 }

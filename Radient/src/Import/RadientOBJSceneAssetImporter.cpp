@@ -306,7 +306,7 @@ public:
         RADIENT_STATUS Status = m_AssetManager.CreateStandardMaterialDefinition(DefinitionCI, pDefinition.GetAddressOfEmpty());
         if (RADIENT_FAILED(Status) || pDefinition == nullptr)
             return RADIENT_FAILED(Status) ? Status : RADIENT_STATUS_FAILED;
-        Status = m_AssetManager.CreateMaterial({pDefinition}, pMaterial.GetAddressOfEmpty());
+        Status = m_AssetManager.CreateMaterial({pDefinition, Material.Name.c_str()}, pMaterial.GetAddressOfEmpty());
         if (RADIENT_FAILED(Status) || pMaterial == nullptr)
             return RADIENT_FAILED(Status) ? Status : RADIENT_STATUS_FAILED;
 
@@ -536,6 +536,7 @@ public:
             ViewCI.PrimitiveCount = static_cast<Uint32>(Primitives.size());
             ViewCI.pGeometryData  = &Geometry;
             ViewCI.GeometryCount  = 1;
+            ViewCI.Name           = Mesh.Name.c_str();
             RefCntAutoPtr<IRadientMeshAsset> pMesh;
             Status = Context.pMeshImportServices->CreateMeshView(ViewCI, pMesh.GetAddressOfEmpty());
             if (RADIENT_FAILED(Status) || pMesh == nullptr)
