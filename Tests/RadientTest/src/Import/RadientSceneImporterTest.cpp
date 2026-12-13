@@ -62,7 +62,17 @@ namespace
 
 static constexpr float EPSILON = 1e-5f;
 
-std::string WriteGLTFNodeAnimationFile(const TempDirectory& TempDir)
+IRadientAnimationClipAsset* GetOnlyAnimationClip(const IRadientSceneAsset& Scene)
+{
+    EXPECT_EQ(Scene.GetDesc().AnimationClipCount, 1u);
+    IRadientAnimationClipAsset* pClip           = nullptr;
+    Uint32                      NumClipsWritten = 0;
+    EXPECT_EQ(Scene.GetAnimationClips(0, 1, &pClip, NumClipsWritten), RADIENT_STATUS_OK);
+    EXPECT_EQ(NumClipsWritten, 1u);
+    return pClip;
+}
+
+std::string WriteGLTFNodeAnimationFile(const TempDirectory& TempDir, bool AddSecondClip = false)
 {
     const std::array<Float32, 2> AnimationTimes{2.f, 4.f};
     const std::array<Float32, 6> AnimationTranslations{
@@ -80,11 +90,22 @@ std::string WriteGLTFNodeAnimationFile(const TempDirectory& TempDir)
     "scene": 0,
     "scenes": [{"nodes": [0]}],
     "nodes": [{"name": "Animated node"}],
-    "animations": [{
-        "name": "Node motion",
+    "animations": [)GLTF";
+    auto WriteClip = [&](const char* Name) {
+        GLTF << R"GLTF({
+        "name": ")GLTF"
+             << Name << R"GLTF(",
         "samplers": [{"input": 0, "output": 1, "interpolation": "LINEAR"}],
         "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]
-    }],
+    })GLTF";
+    };
+    WriteClip("Node motion");
+    if (AddSecondClip)
+    {
+        GLTF << ',';
+        WriteClip("Second clip");
+    }
+    GLTF << R"GLTF(],
     "buffers": [{"uri": "node-animation.bin", "byteLength": )GLTF"
          << Buffer.size() << R"GLTF(}],
     "bufferViews": [
@@ -556,6 +577,51 @@ TEST(RadientSceneImporterTest, ImportsNodeHierarchy)
     ExpectFloat3Near(Transform.Scale, {2.f, 3.f, 4.f});
 }
 
+TEST(RadientSceneImporterTest, GetAnimationClips)
+{
+    TempDirectory        TempDir{"RadientSceneImporterTest"};
+    const std::string    GLTFPath = WriteGLTFNodeAnimationFile(TempDir, true);
+    auto                 pPool    = CreateThreadPool(ThreadPoolCreateInfo{0});
+    ImportFixture        Fixture  = CreateImportFixture(pPool);
+    RadientSceneLoadInfo LoadInfo{};
+    LoadInfo.URI = GLTFPath.c_str();
+    RefCntAutoPtr<IRadientSceneAsset> pModel;
+    ASSERT_EQ(Fixture.pAssetManager->LoadScene(LoadInfo, &pModel), RADIENT_STATUS_PENDING);
+    IRadientAnimationClipAsset* Clips[2]{};
+    Uint32                      Written = 42;
+    EXPECT_EQ(pModel->GetDesc().AnimationClipCount, 0u);
+    EXPECT_EQ(pModel->GetAnimationClips(0, 2, Clips, Written), RADIENT_STATUS_PENDING);
+    EXPECT_EQ(Written, 0u);
+    ASSERT_EQ(ProcessSceneLoad(Fixture, pModel), RADIENT_STATUS_OK);
+    ASSERT_EQ(pModel->GetDesc().AnimationClipCount, 2u);
+
+    ASSERT_EQ(pModel->GetAnimationClips(0, 2, Clips, Written), RADIENT_STATUS_OK);
+    ASSERT_EQ(Written, 2u);
+    ASSERT_NE(Clips[0], nullptr);
+    ASSERT_NE(Clips[1], nullptr);
+    EXPECT_STREQ(Clips[0]->GetName(), "Node motion");
+    EXPECT_STREQ(Clips[1]->GetName(), "Second clip");
+
+    IRadientAnimationClipAsset* Page[2]{};
+    ASSERT_EQ(pModel->GetAnimationClips(0, 1, Page, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 1u);
+    EXPECT_EQ(Page[0], Clips[0]);
+    EXPECT_EQ(Page[1], nullptr);
+    ASSERT_EQ(pModel->GetAnimationClips(1, 2, Page, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 1u);
+    EXPECT_EQ(Page[0], Clips[1]);
+    EXPECT_EQ(Page[1], nullptr);
+    EXPECT_EQ(pModel->GetAnimationClips(~0u, 2, Page, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 0u);
+    EXPECT_EQ(Page[0], Clips[1]);
+    EXPECT_EQ(pModel->GetAnimationClips(0, 0, nullptr, Written), RADIENT_STATUS_OK);
+    EXPECT_EQ(Written, 0u);
+    Written = 42;
+    EXPECT_EQ(pModel->GetAnimationClips(0, 1, nullptr, Written), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Written, 0u);
+    pPool->StopThreads();
+}
+
 TEST(RadientSceneImporterTest, ExposesUnskinnedAnimationClip)
 {
     TempDirectory     TempDir{"RadientSceneImporterTest"};
@@ -571,12 +637,9 @@ TEST(RadientSceneImporterTest, ExposesUnskinnedAnimationClip)
     ASSERT_EQ(ImportResult.Status, RADIENT_STATUS_OK);
     ASSERT_NE(ImportResult.pModel, nullptr);
 
-    const RadientSceneAssetDesc& SceneDesc = ImportResult.pModel->GetDesc();
-    ASSERT_EQ(SceneDesc.AnimationClipCount, 1u);
-    ASSERT_NE(SceneDesc.ppAnimationClips, nullptr);
-    ASSERT_NE(SceneDesc.ppAnimationClips[0], nullptr);
-
-    const RadientAnimationClipDesc& ClipDesc = SceneDesc.ppAnimationClips[0]->GetDesc();
+    IRadientAnimationClipAsset* pClip = GetOnlyAnimationClip(*ImportResult.pModel);
+    ASSERT_NE(pClip, nullptr);
+    const RadientAnimationClipDesc& ClipDesc = pClip->GetDesc();
     EXPECT_STREQ(ClipDesc.Name, "Node motion");
     EXPECT_FLOAT_EQ(ClipDesc.Duration, 2.f);
     ASSERT_EQ(ClipDesc.TargetCount, 1u);
@@ -611,10 +674,7 @@ TEST(RadientSceneImporterTest, RegistersAndEvaluatesUnskinnedRootNodeAnimation)
     ASSERT_NE(ImportResult.RootEntity, InvalidRadientEntityID);
     ASSERT_EQ(Fixture.pWriter->CommitChanges(), RADIENT_STATUS_OK);
 
-    const RadientSceneAssetDesc& SceneDesc = ImportResult.pModel->GetDesc();
-    ASSERT_EQ(SceneDesc.AnimationClipCount, 1u);
-    ASSERT_NE(SceneDesc.ppAnimationClips, nullptr);
-    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{SceneDesc.ppAnimationClips[0]};
+    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{GetOnlyAnimationClip(*ImportResult.pModel)};
     ASSERT_NE(pClip, nullptr);
 
     const std::vector<RadientEntityID> Nodes = GetChildren(*Fixture.pScene, ImportResult.RootEntity);
@@ -754,10 +814,7 @@ TEST(RadientSceneImporterTest, RegistersAndEvaluatesMorphAnimationPerSceneInstan
     ASSERT_NE(FirstImport.RootEntity, InvalidRadientEntityID);
     ASSERT_EQ(Fixture.pWriter->CommitChanges(), RADIENT_STATUS_OK);
 
-    const RadientSceneAssetDesc& SceneDesc = FirstImport.pModel->GetDesc();
-    ASSERT_EQ(SceneDesc.AnimationClipCount, 1u);
-    ASSERT_NE(SceneDesc.ppAnimationClips, nullptr);
-    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{SceneDesc.ppAnimationClips[0]};
+    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{GetOnlyAnimationClip(*FirstImport.pModel)};
     ASSERT_NE(pClip, nullptr);
     const RadientAnimationClipDesc& ClipDesc = pClip->GetDesc();
     ASSERT_EQ(ClipDesc.SamplerCount, 1u);
@@ -1406,10 +1463,7 @@ TEST(RadientSceneImporterTest, AnimatesEveryInstanceOfRemappedSharedPunctualLigh
     ASSERT_NE(ImportResult.RootEntity, InvalidRadientEntityID);
     ASSERT_EQ(Fixture.pWriter->CommitChanges(), RADIENT_STATUS_OK);
 
-    const RadientSceneAssetDesc& SceneDesc = ImportResult.pModel->GetDesc();
-    ASSERT_EQ(SceneDesc.AnimationClipCount, 1u);
-    ASSERT_NE(SceneDesc.ppAnimationClips, nullptr);
-    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{SceneDesc.ppAnimationClips[0]};
+    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{GetOnlyAnimationClip(*ImportResult.pModel)};
     ASSERT_NE(pClip, nullptr);
 
     const RadientAnimationClipDesc& ClipDesc = pClip->GetDesc();
@@ -1549,9 +1603,7 @@ TEST(RadientSceneImporterTest, LoadsAndEvaluatesSharedMaterialAnimationPointers)
     ASSERT_EQ(FirstImport.Status, RADIENT_STATUS_OK);
     ASSERT_NE(FirstImport.pModel, nullptr);
     ASSERT_EQ(Fixture.pWriter->CommitChanges(), RADIENT_STATUS_OK);
-    const RadientSceneAssetDesc& SceneDesc = FirstImport.pModel->GetDesc();
-    ASSERT_EQ(SceneDesc.AnimationClipCount, 1u);
-    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{SceneDesc.ppAnimationClips[0]};
+    RefCntAutoPtr<IRadientAnimationClipAsset> pClip{GetOnlyAnimationClip(*FirstImport.pModel)};
     ASSERT_NE(pClip, nullptr);
     const RadientAnimationClipDesc& Clip = pClip->GetDesc();
     ASSERT_EQ(Clip.TargetCount, 3u);
@@ -1712,12 +1764,8 @@ TEST(RadientSceneImporterTest, RegistersSkinnedSceneInstancesForAnimation)
     ASSERT_EQ(ImportResult.Status, RADIENT_STATUS_OK);
     ASSERT_NE(ImportResult.pModel, nullptr);
 
-    const RadientSceneAssetDesc& SceneAssetDesc = ImportResult.pModel->GetDesc();
-    ASSERT_EQ(SceneAssetDesc.AnimationClipCount, 1u);
-    ASSERT_NE(SceneAssetDesc.ppAnimationClips, nullptr);
-    ASSERT_NE(SceneAssetDesc.ppAnimationClips[0], nullptr);
-    RefCntAutoPtr<IRadientAnimationClipAsset> pImportedAnimation{
-        SceneAssetDesc.ppAnimationClips[0]};
+    RefCntAutoPtr<IRadientAnimationClipAsset> pImportedAnimation{GetOnlyAnimationClip(*ImportResult.pModel)};
+    ASSERT_NE(pImportedAnimation, nullptr);
     const RadientAnimationClipDesc& AnimationDesc = pImportedAnimation->GetDesc();
     EXPECT_STREQ(AnimationDesc.Name, "Joint motion");
     EXPECT_FLOAT_EQ(AnimationDesc.Duration, 2.f);

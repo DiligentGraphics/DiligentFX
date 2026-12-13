@@ -168,8 +168,9 @@ void RadientAssets_CPP_UseSceneAnimationClips(IRadientSceneAsset* pScene)
     const RadientSceneAssetDesc& Desc = pScene->GetDesc();
     if (Desc.AnimationClipCount != 0)
     {
-        IRadientAnimationClipAsset* pClip = Desc.ppAnimationClips[0];
-        (void)pClip;
+        IRadientAnimationClipAsset* pClip           = nullptr;
+        Uint32                      NumClipsWritten = 0;
+        pScene->GetAnimationClips(0, 1, &pClip, NumClipsWritten);
     }
 }
 

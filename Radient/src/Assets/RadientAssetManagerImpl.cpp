@@ -40,6 +40,7 @@
 
 #include "Utilities/RadientAbseilInlinedVector.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -83,7 +84,6 @@ struct ImportedSceneStorage
             if (Animation.pClip != nullptr)
                 AnimationClips.push_back(Animation.pClip);
         }
-        AssetDesc.ppAnimationClips   = AnimationClips.empty() ? nullptr : AnimationClips.data();
         AssetDesc.AnimationClipCount = static_cast<Uint32>(AnimationClips.size());
 
         GPUResourceStatus.store(InitialGPUStatus, std::memory_order_relaxed);
@@ -376,6 +376,28 @@ public:
             return EmptyDesc;
 
         return pPayload->GetStorage().AssetDesc;
+    }
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetAnimationClips(Uint32                       StartClip,
+                                                                Uint32                       ClipCount,
+                                                                IRadientAnimationClipAsset** ppClips,
+                                                                Uint32&                      NumClipsWritten) const override final
+    {
+        NumClipsWritten = 0;
+        if (ppClips == nullptr && ClipCount != 0)
+            return RADIENT_STATUS_INVALID_ARGUMENT;
+
+        const RADIENT_STATUS Status = GetLoadStatus();
+        if (Status != RADIENT_STATUS_OK)
+            return Status;
+
+        const auto& Clips = GetStorage().AnimationClips;
+        if (ClipCount == 0 || StartClip >= Clips.size())
+            return RADIENT_STATUS_OK;
+
+        NumClipsWritten = std::min(ClipCount, static_cast<Uint32>(Clips.size() - StartClip));
+        std::copy_n(Clips.data() + StartClip, NumClipsWritten, ppClips);
+        return RADIENT_STATUS_OK;
     }
 };
 

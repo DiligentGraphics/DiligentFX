@@ -171,8 +171,9 @@ void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
         const RadientSceneAssetDesc* pSceneDesc = IRadientSceneAsset_GetDesc(pScene);
         if (pSceneDesc->AnimationClipCount != 0)
         {
-            IRadientAnimationClipAsset* pClip = pSceneDesc->ppAnimationClips[0];
-            (void)pClip;
+            IRadientAnimationClipAsset* pClip           = 0;
+            Uint32                      NumClipsWritten = 0;
+            Status                                      = IRadientSceneAsset_GetAnimationClips(pScene, 0, 1, &pClip, &NumClipsWritten);
         }
         (void)pSceneDesc;
     }

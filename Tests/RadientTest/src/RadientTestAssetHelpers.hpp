@@ -141,6 +141,12 @@ public:
         static const RadientSceneAssetDesc Desc{};
         return Desc;
     }
+
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetAnimationClips(Uint32, Uint32 ClipCount, IRadientAnimationClipAsset** ppClips, Uint32& NumClipsWritten) const override final
+    {
+        NumClipsWritten = 0;
+        return ppClips != nullptr || ClipCount == 0 ? RADIENT_STATUS_OK : RADIENT_STATUS_INVALID_ARGUMENT;
+    }
 };
 
 // Keep the wrapper's identity while forwarding private interfaces to the real material.

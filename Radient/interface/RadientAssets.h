@@ -898,16 +898,7 @@ typedef struct RadientSceneLoadInfo RadientSceneLoadInfo;
 /// Immutable description of an imported scene asset.
 struct RadientSceneAssetDesc
 {
-    /// Array of AnimationClipCount animation clips imported with the scene.
-    /// The array and its pointers remain valid while the scene asset is
-    /// retained. Clips preserve source-animation order, so the array index is
-    /// the stable identity within the scene even when names are empty or
-    /// duplicated. Individual clip name, duration, targets, and channels are
-    /// available through IRadientAnimationClipAsset::GetDesc(). May be null
-    /// when AnimationClipCount is zero.
-    IRadientAnimationClipAsset* const* ppAnimationClips DEFAULT_INITIALIZER(nullptr);
-
-    /// Number of elements in ppAnimationClips.
+    /// Number of imported animation clips accessible through IRadientSceneAsset::GetAnimationClips().
     Uint32 AnimationClipCount DEFAULT_INITIALIZER(0);
 };
 typedef struct RadientSceneAssetDesc RadientSceneAssetDesc;
@@ -1050,6 +1041,20 @@ DILIGENT_BEGIN_INTERFACE(IRadientSceneAsset, IRadientAsset)
     /// until scene loading completes successfully. The returned reference and
     /// all data it references remain valid while the scene asset is retained.
     VIRTUAL const RadientSceneAssetDesc REF METHOD(GetDesc)(THIS) CONST PURE;
+
+    /// Copies up to ClipCount borrowed clip pointers starting at StartClip in
+    /// source animation order. The index identifies a clip within this asset
+    /// even when names are empty or duplicated. Retain the scene asset or
+    /// AddRef() individual clips to keep them alive.
+    ///
+    /// NumClipsWritten is zero on error, for zero capacity, or when StartClip
+    /// is past the last clip. ppClips may be null only when ClipCount is zero.
+    /// Returns the scene load status if loading is pending or has failed.
+    VIRTUAL RADIENT_STATUS METHOD(GetAnimationClips)(THIS_
+                                                      Uint32                       StartClip,
+                                                      Uint32                       ClipCount,
+                                                      IRadientAnimationClipAsset** ppClips,
+                                                      Uint32 REF                   NumClipsWritten) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -1057,7 +1062,8 @@ DILIGENT_END_INTERFACE
 
 #if DILIGENT_C_INTERFACE
 
-#    define IRadientSceneAsset_GetDesc(This) CALL_IFACE_METHOD(RadientSceneAsset, GetDesc, This)
+#    define IRadientSceneAsset_GetDesc(This)                    CALL_IFACE_METHOD(RadientSceneAsset, GetDesc,           This)
+#    define IRadientSceneAsset_GetAnimationClips(This, ...)     CALL_IFACE_METHOD(RadientSceneAsset, GetAnimationClips, This, __VA_ARGS__)
 
 #endif
 

@@ -370,9 +370,13 @@
         "URI": {"nullable": false}
       }
     },
-    "Diligent::RadientSceneAssetDesc": {
-      "fields": {
-        "ppAnimationClips": {"length": "AnimationClipCount"}
+    "Diligent::IRadientSceneAsset": {
+      "methods": {
+        "GetAnimationClips": {
+          "parameters": {
+            "ppClips": {"direction": "out", "ownership": "borrowed", "lifetime": "call", "nullable": true, "length": "ClipCount", "written": "NumClipsWritten"}
+          }
+        }
       }
     },
     "Diligent::RadientAnimationChannelDesc": {

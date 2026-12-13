@@ -13,9 +13,14 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(asset.GetType(), constants.RADIENT_ASSET_TYPE.RADIENT_ASSET_TYPE_SCENE);
         const desc = asset.GetDesc();
         assert.equal(desc.AnimationClipCount, 1);
-        desc.ppAnimationClips.forEach(f.keep);
-        assert.equal(desc.ppAnimationClips[0].GetDesc().Name, f.data.string("import.clipName"));
-        assert.equal(desc.ppAnimationClips[0].GetName(), f.data.string("import.clipName"));
+        const page = f.value(asset.GetAnimationClips(0, 3));
+        page.ppClips.forEach(f.keep);
+        assert.equal(page.NumClipsWritten, 1);
+        assert.equal(page.ppClips.length, 1);
+        assert.deepEqual(f.value(asset.GetAnimationClips(1, 1)), {ppClips: [], NumClipsWritten: 0});
+        assert.deepEqual(f.value(asset.GetAnimationClips(0, 0)), {ppClips: [], NumClipsWritten: 0});
+        assert.equal(page.ppClips[0].GetDesc().Name, f.data.string("import.clipName"));
+        assert.equal(page.ppClips[0].GetName(), f.data.string("import.clipName"));
         const importer = f.keep(f.value(f.engine.CreateSceneImporter(f.writer)));
         const registry = f.keep(f.value(f.engine.CreateAnimationRegistry(f.scene)));
         const root = f.value(importer.InstantiateScene(asset, {
@@ -54,7 +59,7 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(f.scene.ComputeWorldBounds(constants.InvalidRadientEntityID).status,
             constants.RADIENT_STATUS.RADIENT_STATUS_NOT_FOUND);
         asset.dispose();
-        assert.equal(desc.ppAnimationClips[0].GetDesc().Duration, f.data.number("import.duration"));
+        assert.equal(page.ppClips[0].GetDesc().Duration, f.data.number("import.duration"));
     });
 
     test("OBJ ImportScene marshals both outputs and resolves a relative material library", async t => {

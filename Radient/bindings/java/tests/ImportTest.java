@@ -44,10 +44,18 @@ public final class ImportTest {
                 var asset = f.ready(f.asset(loaded.ppScene, loaded.returnValue));
                 equal(RADIENT_ASSET_TYPE.RADIENT_ASSET_TYPE_SCENE, asset.GetType());
                 var desc = asset.GetDesc();
-                for (var clip : desc.ppAnimationClips) f.keep(clip);
                 equal(1L, desc.AnimationClipCount);
-                equal(Fixtures.string("import.clipName"), desc.ppAnimationClips[0].GetDesc().Name);
-                equal(Fixtures.string("import.clipName"), desc.ppAnimationClips[0].GetName());
+                var page = asset.GetAnimationClips(0, 3);
+                ok(page.returnValue);
+                for (var clip : page.ppClips) f.keep(clip);
+                equal(1L, page.NumClipsWritten);
+                equal(1, page.ppClips.length);
+                var empty = asset.GetAnimationClips(1, 1);
+                ok(empty.returnValue);
+                equal(0L, empty.NumClipsWritten);
+                equal(0, empty.ppClips.length);
+                equal(Fixtures.string("import.clipName"), page.ppClips[0].GetDesc().Name);
+                equal(Fixtures.string("import.clipName"), page.ppClips[0].GetName());
                 var importer = importer(f);
                 var createdRegistry = f.engine.CreateAnimationRegistry(f.scene);
                 var registry = f.value(createdRegistry.ppRegistry, createdRegistry.returnValue);
@@ -101,7 +109,7 @@ public final class ImportTest {
                 equal(0f, bounds.Bounds.Max.z);
                 equal(RADIENT_STATUS_NOT_FOUND, f.scene.ComputeWorldBounds(InvalidRadientEntityID).returnValue);
                 asset.close();
-                equal(Fixtures.number("import.duration"), desc.ppAnimationClips[0].GetDesc().Duration);
+                equal(Fixtures.number("import.duration"), page.ppClips[0].GetDesc().Duration);
             }
         });
 
@@ -130,8 +138,6 @@ public final class ImportTest {
                     ok(importer.ProcessPendingImports());
                     ok(importer.ProcessPendingImports());
                     var sceneDesc = asset.GetDesc();
-                    if (sceneDesc.ppAnimationClips != null)
-                        for (var clip : sceneDesc.ppAnimationClips) f.keep(clip);
                     equal(0L, sceneDesc.AnimationClipCount);
                     long entity = f.sceneEntities(root).stream().filter(e -> f.hasComponent(e, RADIENT_COMPONENT_TYPE_MESH))
                         .findFirst().orElseThrow(() -> new AssertionError("Missing OBJ mesh"));
