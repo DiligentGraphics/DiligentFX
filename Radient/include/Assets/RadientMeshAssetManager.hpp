@@ -118,7 +118,8 @@ public:
     static RadientDrawableMeshResolveResult GetDrawableMesh(IRadientMeshAsset* pMesh,
                                                             bool               RequireGPUResourcesReady);
 
-    // Returns the borrowed mesh description or its CPU load status.
+    // Borrows the per-view descriptor once CPU geometry is ready, regardless
+    // of material or GPU readiness. The caller must keep the mesh alive.
     static RADIENT_STATUS GetMeshDesc(IRadientMeshAsset* pMesh, const RadientMeshAssetDesc*& pDesc);
 
     // Reports CPU-side mesh readiness: mesh source/view processing and material

@@ -449,6 +449,23 @@ public:
         TBase::SetPayload(std::move(pPayload));
     }
 
+    RADIENT_STATUS GetMeshDesc(const RadientMeshAssetDesc*& pDesc)
+    {
+        const RADIENT_STATUS PayloadStatus = GetPayloadStatus();
+        if (PayloadStatus != RADIENT_STATUS_OK)
+            return PayloadStatus;
+
+        MeshStorage&         Storage    = GetStorage();
+        const RADIENT_STATUS ViewStatus = Storage.LoadStatus.load(std::memory_order_acquire);
+        if (ViewStatus != RADIENT_STATUS_OK)
+            return ViewStatus;
+
+        const RADIENT_STATUS Status = GetMeshGeometryLoadStatus(Storage);
+        if (Status == RADIENT_STATUS_OK)
+            pDesc = &m_Desc;
+        return Status;
+    }
+
     virtual const RadientMeshAssetDesc& DILIGENT_CALL_TYPE GetDesc() const override final
     {
         static const RadientMeshAssetDesc EmptyDesc{};
@@ -1728,23 +1745,17 @@ RADIENT_STATUS RadientMeshAssetManager::GetMeshDesc(IRadientMeshAsset* pMesh, co
     if (pMesh == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
-    const RadientMeshAssetDesc& Desc = pMesh->GetDesc();
-    if (Desc.PrimitiveCount != 0)
-    {
-        pDesc = &Desc;
-        return RADIENT_STATUS_OK;
-    }
-
-    // An empty descriptor may indicate pending or failed loading. The worker
-    // can publish the descriptor between the two queries.
     RefCntAutoPtr<MeshAssetImpl> pImpl{pMesh, IID_MeshAssetImpl};
-    if (!pImpl)
+    if (pImpl)
+        return pImpl->GetMeshDesc(pDesc);
+
+    // External mesh implementations can only provide the public descriptor.
+    const RadientMeshAssetDesc& Desc = pMesh->GetDesc();
+    if (Desc.PrimitiveCount == 0)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
-    const RADIENT_STATUS Status = GetLoadStatus(pImpl.RawPtr());
-    if (Status == RADIENT_STATUS_OK)
-        pDesc = &pImpl->GetDesc();
-    return Status;
+    pDesc = &Desc;
+    return RADIENT_STATUS_OK;
 }
 
 RADIENT_STATUS RadientMeshAssetManager::GetLoadStatus(IRadientAsset* pMeshAsset)

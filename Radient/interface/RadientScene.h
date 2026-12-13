@@ -699,10 +699,10 @@ DILIGENT_BEGIN_INTERFACE(IRadientScene, IObject)
     /// mesh before morphing and skinning. An out-of-range index contributes nothing.
     ///
     /// Updates dirty world transforms as needed and requires exclusive scene access.
-    /// Does not wait for GPU resources. Returns RADIENT_STATUS_NOT_FOUND if Root
-    /// is missing or no geometry contributes, RADIENT_STATUS_PENDING if mesh data
-    /// is still loading, or a failure status on error. Bounds is reset to zero
-    /// unless the result is RADIENT_STATUS_OK.
+    /// Ignores material, texture, and GPU resource status. Returns
+    /// RADIENT_STATUS_NOT_FOUND if Root is missing or no geometry contributes,
+    /// RADIENT_STATUS_PENDING if mesh geometry is still loading, or a failure
+    /// status on error. Bounds is reset to zero unless the result is RADIENT_STATUS_OK.
     VIRTUAL RADIENT_STATUS METHOD(ComputeWorldBounds)(THIS_
                                                       RadientEntityID   Root,
                                                       RadientBounds REF Bounds) PURE;
