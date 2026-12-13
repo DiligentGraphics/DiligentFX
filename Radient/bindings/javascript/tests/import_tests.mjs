@@ -19,6 +19,16 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.equal(meshes.ppMeshes.length, 1);
         assert.deepEqual(f.value(asset.GetMeshes(1, 1)), {ppMeshes: [], NumMeshesWritten: 0});
         assert.deepEqual(f.value(asset.GetMeshes(0, 0)), {ppMeshes: [], NumMeshesWritten: 0});
+        // The GLB has no authored material. Its primitive uses the shared default.
+        assert.equal(desc.MaterialCount, 1);
+        const materials = f.value(asset.GetMaterials(0, 3));
+        materials.ppMaterials.forEach(f.keep);
+        assert.equal(materials.NumMaterialsWritten, 1);
+        assert.equal(materials.ppMaterials.length, 1);
+        assert.equal(materials.ppMaterials[0].GetName(), f.data.string("import.defaultMaterialName"));
+        assert.equal(materials.ppMaterials[0].IsReadOnly(), true);
+        assert.deepEqual(f.value(asset.GetMaterials(1, 1)), {ppMaterials: [], NumMaterialsWritten: 0});
+        assert.deepEqual(f.value(asset.GetMaterials(0, 0)), {ppMaterials: [], NumMaterialsWritten: 0});
         assert.equal(desc.AnimationClipCount, 1);
         const page = f.value(asset.GetAnimationClips(0, 3));
         page.ppClips.forEach(f.keep);
@@ -71,6 +81,30 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         asset.dispose();
         assert.equal(page.ppClips[0].GetDesc().Duration, f.data.number("import.duration"));
         assert.deepEqual(meshes.ppMeshes[0].GetReference(), mesh.GetReference());
+        assert.deepEqual(materials.ppMaterials[0].GetReference(), meshDesc.pPrimitives[0].pMaterial.GetReference());
+    });
+
+    test("glTF catalogs unused and shared materials, then the default once", async t => {
+        const f = createAssetFixture(t, api, assert, constants, testData);
+        const path = "/mixed-materials.gltf";
+        const attributes = {POSITION: 0};
+        wasm.FS.writeFile(path, JSON.stringify({
+            asset: {version: "2.0"}, scenes: [{nodes: [0]}], nodes: [{mesh: 0}], scene: 0,
+            buffers: [{byteLength: 36, uri: "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+            bufferViews: [{buffer: 0, byteLength: 36}],
+            accessors: [{bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0]}],
+            materials: [{name: "Unused"}, {name: "Shared"}],
+            meshes: [{primitives: [{attributes}, {attributes, material: 1}, {attributes}, {attributes, material: 1}]}],
+        }));
+        t.after(() => wasm.FS.unlink(path));
+        const asset = await f.ready(f.asset(f.manager.LoadScene({URI: path})));
+        assert.equal(asset.GetDesc().MaterialCount, 3);
+        const page = f.value(asset.GetMaterials(1, 3));
+        page.ppMaterials.forEach(f.keep);
+        asset.dispose();
+        assert.equal(page.NumMaterialsWritten, 2);
+        assert.deepEqual(page.ppMaterials.map(material => material.GetName()), ["Shared", f.data.string("import.defaultMaterialName")]);
+        assert.deepEqual(page.ppMaterials.map(material => material.IsReadOnly()), [false, true]);
     });
 
     test("OBJ ImportScene marshals both outputs and resolves a relative material library", async t => {
@@ -97,6 +131,11 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         meshes.ppMeshes.forEach(f.keep);
         assert.equal(meshes.NumMeshesWritten, 1);
         assert.equal(meshes.ppMeshes[0].GetName(), f.data.string("import.objMeshName"));
+        assert.equal(asset.GetDesc().MaterialCount, 1);
+        const materials = f.value(asset.GetMaterials(0, 1));
+        materials.ppMaterials.forEach(f.keep);
+        assert.equal(materials.NumMaterialsWritten, 1);
+        assert.equal(materials.ppMaterials[0].GetName(), f.data.string("import.objMaterialName"));
         const entity = sceneEntities(f, root).find(entity => f.value(f.scene.HasComponent(entity, constants.RADIENT_COMPONENT_TYPE_MESH)));
         assert.ok(entity !== undefined);
         const mesh = await f.ready(f.keep(f.value(f.scene.GetMesh(entity)).pMesh));

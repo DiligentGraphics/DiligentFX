@@ -381,6 +381,11 @@
           "parameters": {
             "ppMeshes": {"direction": "out", "ownership": "borrowed", "lifetime": "call", "nullable": true, "length": "MeshCount", "written": "NumMeshesWritten"}
           }
+        },
+        "GetMaterials": {
+          "parameters": {
+            "ppMaterials": {"direction": "out", "ownership": "borrowed", "lifetime": "call", "nullable": true, "length": "MaterialCount", "written": "NumMaterialsWritten"}
+          }
         }
       }
     },

@@ -903,6 +903,9 @@ struct RadientSceneAssetDesc
 
     /// Number of imported meshes accessible through IRadientSceneAsset::GetMeshes().
     Uint32 MeshCount DEFAULT_INITIALIZER(0);
+
+    /// Number of imported materials accessible through IRadientSceneAsset::GetMaterials().
+    Uint32 MaterialCount DEFAULT_INITIALIZER(0);
 };
 typedef struct RadientSceneAssetDesc RadientSceneAssetDesc;
 
@@ -1072,6 +1075,25 @@ DILIGENT_BEGIN_INTERFACE(IRadientSceneAsset, IRadientAsset)
                                               Uint32               MeshCount,
                                               IRadientMeshAsset**  ppMeshes,
                                               Uint32 REF           NumMeshesWritten) CONST PURE;
+
+    /// Copies up to MaterialCount borrowed material pointers starting at StartMaterial
+    /// in importer order, skipping empty slots. These dense indices are local to
+    /// this catalog and may differ from material animation target indices.
+    /// Retain the scene asset or AddRef() individual materials to keep them alive.
+    ///
+    /// The built-in glTF and OBJ importers include unused authored materials.
+    /// If any primitive uses the asset manager's shared read-only default
+    /// material, they append it once after the authored materials.
+    /// Use IRadientMaterialAsset::IsReadOnly() to check whether edits are allowed.
+    ///
+    /// NumMaterialsWritten is zero on error, for zero capacity, or when StartMaterial
+    /// is past the last material. ppMaterials may be null only when MaterialCount
+    /// is zero. Returns the scene load status if loading is pending or has failed.
+    VIRTUAL RADIENT_STATUS METHOD(GetMaterials)(THIS_
+                                                 Uint32                   StartMaterial,
+                                                 Uint32                   MaterialCount,
+                                                 IRadientMaterialAsset**  ppMaterials,
+                                                 Uint32 REF               NumMaterialsWritten) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -1082,6 +1104,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientSceneAsset_GetDesc(This)                    CALL_IFACE_METHOD(RadientSceneAsset, GetDesc,           This)
 #    define IRadientSceneAsset_GetAnimationClips(This, ...)     CALL_IFACE_METHOD(RadientSceneAsset, GetAnimationClips, This, __VA_ARGS__)
 #    define IRadientSceneAsset_GetMeshes(This, ...)             CALL_IFACE_METHOD(RadientSceneAsset, GetMeshes,         This, __VA_ARGS__)
+#    define IRadientSceneAsset_GetMaterials(This, ...)          CALL_IFACE_METHOD(RadientSceneAsset, GetMaterials,      This, __VA_ARGS__)
 
 #endif
 

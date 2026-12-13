@@ -78,6 +78,8 @@ provides:
 - `pMeshImportServices`: creates reusable geometry data and mesh views; see
   [mesh import services](MeshData.md).
 - `pDefaultMaterial` is the manager's shared read-only material for primitives without an authored material.
+  If any primitive uses it, append it once to `Document.Materials` after the
+  authored materials so `GetMaterials()` includes the same instance as the primitive.
 
 The context pointers are borrowed and valid throughout the call. The registered
 importer must not retain the asset manager or mesh-import service: the manager

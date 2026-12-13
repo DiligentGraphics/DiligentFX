@@ -178,6 +178,12 @@ void RadientAssets_CPP_UseSceneResources(IRadientSceneAsset* pScene)
         Uint32             NumMeshesWritten = 0;
         pScene->GetMeshes(0, 1, &pMesh, NumMeshesWritten);
     }
+    if (Desc.MaterialCount != 0)
+    {
+        IRadientMaterialAsset* pMaterial           = nullptr;
+        Uint32                 NumMaterialsWritten = 0;
+        pScene->GetMaterials(0, 1, &pMaterial, NumMaterialsWritten);
+    }
 }
 
 void RadientAssets_CPP_UseSceneAssetImporterRegistration(IRadientAssetManager*       pAssetManager,

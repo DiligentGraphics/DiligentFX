@@ -83,6 +83,17 @@ struct ImportedSceneStorage
         Meshes.erase(std::remove(Meshes.begin(), Meshes.end(), nullptr), Meshes.end());
         AssetDesc.MeshCount = static_cast<Uint32>(Meshes.size());
 
+        // Animation targets index Scene.Materials. Keep those slots intact
+        // and borrow the non-null entries for paging and dependency queries.
+        Materials.clear();
+        Materials.reserve(Scene.Materials.size());
+        for (IRadientMaterialAsset* pMaterial : Scene.Materials)
+        {
+            if (pMaterial != nullptr)
+                Materials.push_back(pMaterial);
+        }
+        AssetDesc.MaterialCount = static_cast<Uint32>(Materials.size());
+
         AnimationClips.clear();
         AnimationClips.reserve(Scene.Animations.size());
         for (const RadientImport::ImportedAnimation& Animation : Scene.Animations)
@@ -148,11 +159,8 @@ struct ImportedSceneStorage
         // Materials own their render texture dependencies and substitute
         // defaults for failed sources. Raw document texture slots therefore do
         // not independently determine whether the imported scene succeeded.
-        for (IRadientMaterialAsset* pMaterial : Scene.Materials)
-        {
-            if (pMaterial != nullptr)
-                Status = CombineDependencyStatus(Status, RadientMaterialAssetManager::GetLoadStatus(pMaterial));
-        }
+        for (IRadientMaterialAsset* pMaterial : Materials)
+            Status = CombineDependencyStatus(Status, RadientMaterialAssetManager::GetLoadStatus(pMaterial));
 
         for (IRadientMeshAsset* pMesh : Scene.Meshes)
             Status = CombineDependencyStatus(Status, RadientMeshAssetManager::GetLoadStatus(pMesh));
@@ -167,11 +175,8 @@ struct ImportedSceneStorage
         // Materials own their render texture dependencies and substitute
         // defaults for failed sources. Raw document texture slots therefore do
         // not independently determine whether the imported scene succeeded.
-        for (IRadientMaterialAsset* pMaterial : Scene.Materials)
-        {
-            if (pMaterial != nullptr)
-                Status = CombineDependencyStatus(Status, RadientMaterialAssetManager::GetGPUResourceStatus(pMaterial));
-        }
+        for (IRadientMaterialAsset* pMaterial : Materials)
+            Status = CombineDependencyStatus(Status, RadientMaterialAssetManager::GetGPUResourceStatus(pMaterial));
 
         for (IRadientMeshAsset* pMesh : Scene.Meshes)
             Status = CombineDependencyStatus(Status, RadientMeshAssetManager::GetGPUResourceStatus(pMesh));
@@ -180,6 +185,7 @@ struct ImportedSceneStorage
     }
 
     RadientImport::ImportedDocument          Scene;
+    std::vector<IRadientMaterialAsset*>      Materials;
     std::vector<IRadientAnimationClipAsset*> AnimationClips;
     RadientSceneAssetDesc                    AssetDesc;
     std::atomic_bool                         SceneDataReady{false};
@@ -396,6 +402,15 @@ public:
                              [](const ImportedSceneStorage& Storage) -> const auto& { return Storage.Scene.Meshes; });
     }
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetMaterials(Uint32                  StartMaterial,
+                                                           Uint32                  MaterialCount,
+                                                           IRadientMaterialAsset** ppMaterials,
+                                                           Uint32&                 NumMaterialsWritten) const override final
+    {
+        return GetAssetRange(StartMaterial, MaterialCount, ppMaterials, NumMaterialsWritten,
+                             [](const ImportedSceneStorage& Storage) -> const auto& { return Storage.Materials; });
+    }
+
 private:
     template <typename AssetType, typename GetListType>
     RADIENT_STATUS GetAssetRange(Uint32 Start, Uint32 Count, AssetType** ppAssets, Uint32& NumWritten, GetListType GetList) const
@@ -564,7 +579,8 @@ RadientAssetManagerImpl::RadientAssetManagerImpl(IReferenceCounters* pRefCounter
             DefinitionCI, pDefinition.GetAddressOfEmpty());
 
         if (DefaultMaterialStatus == RADIENT_STATUS_OK)
-            DefaultMaterialStatus = m_pMaterialManager->CreateMaterial({pDefinition}, m_pDefaultMaterial.GetAddressOfEmpty(), /*ReadOnly=*/true);
+            DefaultMaterialStatus = m_pMaterialManager->CreateMaterial(
+                {pDefinition, "Default Material"}, m_pDefaultMaterial.GetAddressOfEmpty(), /*ReadOnly=*/true);
     }
     if (RADIENT_FAILED(DefaultMaterialStatus) || m_pDefaultMaterial == nullptr)
         LOG_ERROR_AND_THROW("Failed to create the default Radient material");

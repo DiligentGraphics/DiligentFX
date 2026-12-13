@@ -255,6 +255,17 @@ TEST_F(RadientOBJSceneAssetImporterTest, BuiltInImporterLoadsAutomaticallyAndByI
         ASSERT_EQ(Desc.GeometryCount, 1u);
         EXPECT_EQ(Desc.pGeometries[0].VertexCount, 3u);
         EXPECT_EQ(Desc.pGeometries[0].IndexCount, 3u);
+        ASSERT_EQ(Desc.PrimitiveCount, 1u);
+
+        IRadientMaterialAsset* pCatalogMaterial = nullptr;
+        Uint32                 Written          = 0;
+        ASSERT_EQ(pScene->GetDesc().MaterialCount, 1u);
+        ASSERT_EQ(pScene->GetMaterials(0, 1, &pCatalogMaterial, Written), RADIENT_STATUS_OK);
+        ASSERT_EQ(Written, 1u);
+        ASSERT_NE(pCatalogMaterial, nullptr);
+        EXPECT_EQ(pCatalogMaterial, Desc.pPrimitives[0].pMaterial);
+        EXPECT_TRUE(pCatalogMaterial->IsReadOnly());
+        EXPECT_STREQ(pCatalogMaterial->GetName(), "Default Material");
     }
 }
 

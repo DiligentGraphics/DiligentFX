@@ -2062,6 +2062,8 @@ TEST(RadientGLTFLoaderTest, LoadSceneAssignsDefaultMaterialToUnassignedPrimitive
                         Scene,
                         pDefaultMaterial),
               RADIENT_STATUS_OK);
+    ASSERT_EQ(Scene.Materials.size(), 1u);
+    EXPECT_EQ(Scene.Materials[0], pDefaultMaterial);
     ASSERT_EQ(Scene.Meshes.size(), 1u);
     ASSERT_NE(Scene.Meshes[0], nullptr);
 

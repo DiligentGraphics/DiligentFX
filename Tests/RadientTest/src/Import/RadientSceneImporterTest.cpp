@@ -1274,6 +1274,15 @@ TEST(RadientSceneImporterTest, ImportsMeshNodeMetadataWithoutDevice)
     // Both nodes reference the same converted Radient mesh asset.
     EXPECT_EQ(RenderableMeshes[0], RenderableMeshes[1]);
 
+    IRadientMaterialAsset* pCatalogMaterial = nullptr;
+    Uint32                 Written          = 0;
+    ASSERT_EQ(ImportResult.pModel->GetDesc().MaterialCount, 1u);
+    ASSERT_EQ(ImportResult.pModel->GetMaterials(0, 1, &pCatalogMaterial, Written), RADIENT_STATUS_OK);
+    ASSERT_EQ(Written, 1u);
+    ASSERT_NE(pCatalogMaterial, nullptr);
+    EXPECT_TRUE(pCatalogMaterial->IsReadOnly());
+    EXPECT_STREQ(pCatalogMaterial->GetName(), "Default Material");
+
     for (IRadientMeshAsset* pMesh : RenderableMeshes)
     {
         // The asset manager should expose mesh metadata even without a GPU
@@ -1291,7 +1300,7 @@ TEST(RadientSceneImporterTest, ImportsMeshNodeMetadataWithoutDevice)
 
         ASSERT_EQ(Result.pMesh->Primitives.size(), 1u);
         const RadientDrawableMeshPrimitive& ResolvedPrimitive = Result.pMesh->Primitives[0];
-        EXPECT_NE(ResolvedPrimitive.pMaterialAsset, nullptr);
+        EXPECT_EQ(ResolvedPrimitive.pMaterialAsset, pCatalogMaterial);
         EXPECT_EQ(ResolvedPrimitive.GeometryIndex, 0u);
         EXPECT_EQ(ResolvedPrimitive.IsIndexed, true);
         EXPECT_EQ(ResolvedPrimitive.FirstElement, 0u);
@@ -1634,6 +1643,16 @@ TEST(RadientSceneImporterTest, LoadsAndEvaluatesSharedMaterialAnimationPointers)
     ASSERT_EQ(Materials.size(), 2u);
     ASSERT_NE(Materials[0], nullptr);
     EXPECT_EQ(Materials[0], Materials[1]);
+
+    IRadientMaterialAsset* Catalog[2]{};
+    Uint32                 Written = 0;
+    ASSERT_EQ(FirstImport.pModel->GetDesc().MaterialCount, 2u);
+    ASSERT_EQ(FirstImport.pModel->GetMaterials(0, 2, Catalog, Written), RADIENT_STATUS_OK);
+    ASSERT_EQ(Written, 2u);
+    ASSERT_NE(Catalog[0], nullptr);
+    EXPECT_STREQ(Catalog[0]->GetName(), "Unused material");
+    EXPECT_EQ(Catalog[1], Materials[0]);
+
     RefCntAutoPtr<IRadientMaterialAsset>        pMaterial{Materials[0]};
     RefCntAutoPtr<IRadientSurfaceMaterialAsset> pSurface{pMaterial, IID_RadientSurfaceMaterialAsset};
     ASSERT_NE(pSurface, nullptr);

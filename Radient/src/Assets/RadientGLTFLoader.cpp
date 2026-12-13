@@ -813,6 +813,11 @@ public:
         return m_Status;
     }
 
+    bool UsesDefaultMaterial() const
+    {
+        return m_UsesDefaultMaterial;
+    }
+
     GLTF::Mesh* GetLoadedMesh(int LoadedMeshId)
     {
         return LoadedMeshId >= 0 && static_cast<size_t>(LoadedMeshId) < m_Model.Meshes.size() ?
@@ -944,8 +949,11 @@ public:
             Primitive.ElementCount = pIndexData != nullptr ? IndexCount : pVertexData->VertexCount - pVertexData->VertexCount % 3;
             if (PlannedPrimitive.MaterialId >= 0 && static_cast<size_t>(PlannedPrimitive.MaterialId) < m_Materials.size())
                 Primitive.pMaterial = m_Materials[static_cast<size_t>(PlannedPrimitive.MaterialId)];
-            else if (PlannedPrimitive.MaterialId < 0)
+            else if (PlannedPrimitive.MaterialId < 0 && m_pDefaultMaterial != nullptr)
+            {
                 Primitive.pMaterial = m_pDefaultMaterial;
+                m_UsesDefaultMaterial = true;
+            }
 
             GeometryIndices.push_back(LocalGeometryIndex);
         }
@@ -1011,6 +1019,7 @@ private:
     const MaterialAssetList&       m_Materials;
     IRadientMaterialAsset*         m_pDefaultMaterial = nullptr;
     MeshAssetList&                 m_Meshes;
+    bool                           m_UsesDefaultMaterial = false;
     RADIENT_STATUS                 m_Status = RADIENT_STATUS_OK;
 };
 
@@ -1223,7 +1232,11 @@ RADIENT_STATUS LoadScene(IRadientMeshImportServices&             MeshImportServi
         }
     }
 
-    return RadientGLTFConverter::ExtractSceneGraph(MetadataModel, Scene, pAssetManager, pDocument.get());
+    Status = RadientGLTFConverter::ExtractSceneGraph(MetadataModel, Scene, pAssetManager, pDocument.get());
+    // Append the shared fallback once, after resolving authored material indices.
+    if (Status == RADIENT_STATUS_OK && MeshLoader.UsesDefaultMaterial())
+        Scene.Materials.emplace_back(pDefaultMaterial);
+    return Status;
 }
 
 } // namespace RadientGLTFLoader

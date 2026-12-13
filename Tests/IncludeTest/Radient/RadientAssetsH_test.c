@@ -181,6 +181,12 @@ void RadientAssets_C_TestMacros(IRadientAssetManager* pAssetManager)
             Uint32             NumMeshesWritten = 0;
             Status                              = IRadientSceneAsset_GetMeshes(pScene, 0, 1, &pSceneMesh, &NumMeshesWritten);
         }
+        if (pSceneDesc->MaterialCount != 0)
+        {
+            IRadientMaterialAsset* pSceneMaterial      = 0;
+            Uint32                 NumMaterialsWritten = 0;
+            Status                                     = IRadientSceneAsset_GetMaterials(pScene, 0, 1, &pSceneMaterial, &NumMaterialsWritten);
+        }
         (void)pSceneDesc;
     }
 

@@ -54,6 +54,18 @@ public final class ImportTest {
                 ok(emptyMeshes.returnValue);
                 equal(0L, emptyMeshes.NumMeshesWritten);
                 equal(0, emptyMeshes.ppMeshes.length);
+                equal(1L, desc.MaterialCount);
+                var materials = asset.GetMaterials(0, 3);
+                ok(materials.returnValue);
+                for (var entry : materials.ppMaterials) f.keep(entry);
+                equal(1L, materials.NumMaterialsWritten);
+                equal(1, materials.ppMaterials.length);
+                equal(Fixtures.string("import.defaultMaterialName"), materials.ppMaterials[0].GetName());
+                check(materials.ppMaterials[0].IsReadOnly());
+                var emptyMaterials = asset.GetMaterials(1, 1);
+                ok(emptyMaterials.returnValue);
+                equal(0L, emptyMaterials.NumMaterialsWritten);
+                equal(0, emptyMaterials.ppMaterials.length);
                 equal(1L, desc.AnimationClipCount);
                 var page = asset.GetAnimationClips(0, 3);
                 ok(page.returnValue);
@@ -126,6 +138,7 @@ public final class ImportTest {
                 asset.close();
                 equal(Fixtures.number("import.duration"), page.ppClips[0].GetDesc().Duration);
                 equal(mesh.GetReference().URI, meshes.ppMeshes[0].GetReference().URI);
+                equal(meshDesc.pPrimitives[0].pMaterial.GetReference().URI, materials.ppMaterials[0].GetReference().URI);
             }
         });
 
@@ -161,6 +174,12 @@ public final class ImportTest {
                     for (var entry : meshes.ppMeshes) f.keep(entry);
                     equal(1L, meshes.NumMeshesWritten);
                     equal(Fixtures.string("import.objMeshName"), meshes.ppMeshes[0].GetName());
+                    equal(1L, sceneDesc.MaterialCount);
+                    var materials = asset.GetMaterials(0, 1);
+                    ok(materials.returnValue);
+                    for (var entry : materials.ppMaterials) f.keep(entry);
+                    equal(1L, materials.NumMaterialsWritten);
+                    equal(Fixtures.string("import.objMaterialName"), materials.ppMaterials[0].GetName());
                     long entity = f.sceneEntities(root).stream().filter(e -> f.hasComponent(e, RADIENT_COMPONENT_TYPE_MESH))
                         .findFirst().orElseThrow(() -> new AssertionError("Missing OBJ mesh"));
                     var mesh = f.ready(f.mesh(entity));
