@@ -189,7 +189,6 @@ void RadientQuadTestScene::Initialize(const QuadSetups& Setups, Bool EnableAsync
     Layout.AddBuffer(sizeof(Vertex));
     Layout.AddAttribute("POSITION", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 3);
 
-    std::array<RadientEntityID, 4>     Entities{};
     RefCntAutoPtr<IRadientSceneWriter> pSceneWriter;
     ASSERT_EQ(pEngine->CreateSceneWriter(pScene, &pSceneWriter), RADIENT_STATUS_OK);
     for (Uint32 Index = 0; Index < Materials.size(); ++Index)
@@ -275,18 +274,23 @@ void RadientQuadTestScene::Initialize(const QuadSetups& Setups, Bool EnableAsync
         }
         IRadientDataBlob* VertexBuffers[] = {pVertices, pVertexColors};
 
-        RadientMeshPrimitiveCreateInfo Primitive;
-        Primitive.FirstElement = Setup.FirstElement;
-        Primitive.ElementCount = 6;
-        Primitive.pMaterial    = Materials[Index];
+        RadientMeshPrimitiveCreateInfo Primitives[2];
+        Primitives[0].FirstElement = Setup.FirstElement;
+        Primitives[0].ElementCount = Setup.SplitPrimitives ? 3 : 6;
+        Primitives[0].pMaterial    = Materials[Index];
+        if (Setup.SplitPrimitives)
+        {
+            Primitives[1] = Primitives[0];
+            Primitives[1].FirstElement += 3;
+        }
         RadientMeshCreateInfo MeshCI;
         MeshCI.VertexData = {MeshLayout, VertexBuffers, static_cast<Uint32>(MeshVertices.size())};
         if (IsIndexed)
             MeshCI.IndexData = {pIndices, IndexCount, Setup.IndexType};
         if (Setup.UseMorphTarget)
             MeshCI.MorphTargetData = {&MorphTarget, 1};
-        MeshCI.pPrimitives    = &Primitive;
-        MeshCI.PrimitiveCount = 1;
+        MeshCI.pPrimitives    = Primitives;
+        MeshCI.PrimitiveCount = Setup.SplitPrimitives ? 2 : 1;
 
         RefCntAutoPtr<IRadientMeshAsset>& pMesh      = Meshes[Index];
         const RADIENT_STATUS              MeshStatus = pAssets->CreateMesh(MeshCI, &pMesh);
@@ -409,7 +413,7 @@ RADIENT_STATUS RadientQuadTestScene::RenderFrame()
     return RenderStatus == RADIENT_STATUS_OK ? EndStatus : RenderStatus;
 }
 
-void RadientQuadTestScene::ReadColors(SampledColors& Colors, Uint32 PixelOffsetX)
+void RadientQuadTestScene::ReadColors(SampledColors& Colors, Int32 PixelOffsetX)
 {
     CopyTextureAttribs Copy;
     Copy.pSrcTexture              = pOutput;
@@ -423,7 +427,7 @@ void RadientQuadTestScene::ReadColors(SampledColors& Colors, Uint32 PixelOffsetX
     ASSERT_NE(Mapped.pData, nullptr);
     for (Uint32 Index = 0; Index < Colors.size(); ++Index)
     {
-        const Uint32 X      = (2 * Index + 1) * OutputWidth / 8 + PixelOffsetX;
+        const Int32  X      = static_cast<Int32>((2 * Index + 1) * OutputWidth / 8) + PixelOffsetX;
         const Uint8* pPixel = static_cast<const Uint8*>(Mapped.pData) + (OutputHeight / 2) * Mapped.Stride + X * 4;
         std::memcpy(Colors[Index].data(), pPixel, Colors[Index].size());
     }

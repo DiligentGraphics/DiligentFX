@@ -645,6 +645,22 @@ TEST(RadientSceneTest, GetMeshRenderer)
     Renderer.VisibilityMask = 0;
     ASSERT_EQ(pScene->GetMeshRenderer(Entity, Renderer), RADIENT_STATUS_OK);
     EXPECT_EQ(Renderer, Expected);
+    EXPECT_EQ(Renderer.PrimitiveIndex, RADIENT_ALL_PRIMITIVES);
+
+    // Changing only the primitive advances the drawable revision once, even before a mesh is assigned.
+    RadientSceneRevisions ExpectedRevisions = Revisions;
+    for (Uint32 PrimitiveIndex : {0u, 3u, RADIENT_ALL_PRIMITIVES})
+    {
+        const RadientMeshRendererComponent Selected{Expected.VisibilityMask, PrimitiveIndex};
+        ASSERT_EQ(pWriter->SetMeshRenderer(Entity, Selected), RADIENT_STATUS_OK);
+        ++ExpectedRevisions.Drawables;
+        ASSERT_EQ(pScene->GetMeshRenderer(Entity, Renderer), RADIENT_STATUS_OK);
+        EXPECT_EQ(Renderer, Selected);
+        EXPECT_EQ(pScene->GetSceneRevisions(), ExpectedRevisions);
+        EXPECT_EQ(pWriter->SetMeshRenderer(Entity, Selected), RADIENT_STATUS_NO_CHANGE);
+        EXPECT_EQ(pScene->GetSceneRevisions(), ExpectedRevisions);
+    }
+
     ASSERT_EQ(pWriter->SetMeshRenderer(Entity, {0}), RADIENT_STATUS_OK);
     ASSERT_EQ(pScene->GetMeshRenderer(Entity, Renderer), RADIENT_STATUS_OK);
     EXPECT_EQ(Renderer.VisibilityMask, 0u);

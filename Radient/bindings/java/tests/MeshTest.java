@@ -103,6 +103,21 @@ public final class MeshTest {
             }
         });
 
+        run("mesh renderers default to all primitives and can select primitive zero", () -> {
+            try (AssetFixture f = new AssetFixture()) {
+                long entity = f.entity();
+                RadientMeshRendererComponent renderer = new RadientMeshRendererComponent();
+                equal(RADIENT_ALL_PRIMITIVES, renderer.PrimitiveIndex);
+                for (long index : new long[]{RADIENT_ALL_PRIMITIVES, 0, 3, RADIENT_ALL_PRIMITIVES}) {
+                    renderer.PrimitiveIndex = index;
+                    ok(f.writer.SetMeshRenderer(entity, renderer));
+                    var snapshot = f.scene.GetMeshRenderer(entity);
+                    ok(snapshot.returnValue);
+                    equal(index, snapshot.Renderer.PrimitiveIndex);
+                }
+            }
+        });
+
         run("procedural mesh helpers marshal optional six-face colors and reject excessive subdivisions", () -> {
             try (AssetFixture f = new AssetFixture()) {
                 int[] channels = Fixtures.ints("mesh.faceColors");

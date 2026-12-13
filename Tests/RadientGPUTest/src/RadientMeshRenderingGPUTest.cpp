@@ -45,6 +45,43 @@ using namespace Diligent::Testing::RadientGPUTest;
 namespace
 {
 
+// Two instances of the same quad select opposite triangles. Check both halves
+// of each quad before and after swapping the selections and restoring the full mesh.
+TEST(RadientMeshRenderingGPUTest, SelectsPrimitivesOnSharedMesh)
+{
+    GPUTestingEnvironment::ScopedReset AutoReset;
+    QuadSetups                         Setups;
+    Setups[0].SplitPrimitives = true;
+    RadientQuadTestScene Scene;
+    ASSERT_NO_FATAL_FAILURE(Scene.Initialize(Setups));
+
+    RefCntAutoPtr<IRadientSceneWriter> pWriter;
+    ASSERT_EQ(Scene.pEngine->CreateSceneWriter(Scene.pScene, &pWriter), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMesh(Scene.Entities[1], {Scene.Meshes[0]}), RADIENT_STATUS_OK);
+
+    const std::array<Uint8, 4> Background{0, 0, 0, 255};
+    const auto                 Check = [&](Uint32 First, Uint32 Second) {
+        SCOPED_TRACE(::testing::Message{} << "Selected primitives " << First << ", " << Second);
+        ASSERT_EQ(pWriter->SetMeshRenderer(Scene.Entities[0], {~0ull, First}), RADIENT_STATUS_OK);
+        ASSERT_EQ(pWriter->SetMeshRenderer(Scene.Entities[1], {~0ull, Second}), RADIENT_STATUS_OK);
+        ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+        ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+        for (Uint32 Triangle : {0u, 1u})
+        {
+            SCOPED_TRACE(Triangle);
+            SampledColors Colors;
+            ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Colors, Triangle == 0 ? 16 : -16));
+            ASSERT_GT(Colors[2][0], 20);
+            ExpectSameColor(Colors[0], First == RADIENT_ALL_PRIMITIVES || First == Triangle ? Colors[2] : Background);
+            ExpectSameColor(Colors[1], Second == RADIENT_ALL_PRIMITIVES || Second == Triangle ? Colors[2] : Background);
+        }
+    };
+    Check(0, 1);
+    Check(1, 0);
+    Check(2, 2); // Both indices are out of range.
+    Check(RADIENT_ALL_PRIMITIVES, RADIENT_ALL_PRIMITIVES);
+}
+
 // Positions, UVs, and vertex colors occupy renderer slots 0, 2, and 4.
 // The pool stores these as consecutive elements 0, 1, and 2. Compare two such meshes
 // against quads with the same colors supplied entirely through their materials.

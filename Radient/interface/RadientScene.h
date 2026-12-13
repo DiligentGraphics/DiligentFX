@@ -302,16 +302,25 @@ struct RadientMorphComponent
 typedef struct RadientMorphComponent RadientMorphComponent;
 
 
+/// Render every primitive of the mesh.
+static DILIGENT_CONSTEXPR Uint32 RADIENT_ALL_PRIMITIVES = ~0u;
+
 /// Mesh renderer component.
 struct RadientMeshRendererComponent
 {
     /// Per-renderer visibility mask.
     Uint64 VisibilityMask DEFAULT_INITIALIZER(~0ull);
 
+    /// Zero-based index in the mesh asset, or RADIENT_ALL_PRIMITIVES to render
+    /// the entire mesh. An out-of-range index renders nothing. Material bindings
+    /// always use the original mesh primitive indices.
+    Uint32 PrimitiveIndex DEFAULT_INITIALIZER(RADIENT_ALL_PRIMITIVES);
+
 #if DILIGENT_CPP_INTERFACE
     constexpr bool operator==(const RadientMeshRendererComponent& Rhs) const
     {
-        return VisibilityMask == Rhs.VisibilityMask;
+        return VisibilityMask == Rhs.VisibilityMask &&
+            PrimitiveIndex == Rhs.PrimitiveIndex;
     }
 
     constexpr bool operator!=(const RadientMeshRendererComponent& Rhs) const

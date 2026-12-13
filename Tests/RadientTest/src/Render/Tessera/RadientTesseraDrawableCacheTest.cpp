@@ -722,29 +722,32 @@ std::vector<const RadientDrawableSlot*> GetDrawableSlotsForEntity(
     return Slots;
 }
 
-// Each expected material ID corresponds to a primitive in mesh order. Use the
-// geometry range to find that primitive in its expected alpha draw list.
+// Match consecutive mesh primitives by their original indices and draw ranges
+// in the expected materials' alpha draw lists.
 void ExpectPrimitiveMaterials(const RadientTesseraDrawableCache&        Cache,
                               const GLTF::Model&                        Model,
                               const TestDrawableMeshProvider::MeshData& Mesh,
                               RadientEntityID                           Entity,
-                              std::initializer_list<Uint32>             MaterialIds)
+                              std::initializer_list<Uint32>             MaterialIds,
+                              Uint32                                    FirstPrimitive = 0)
 {
     ASSERT_EQ(GetDrawableSlotsForEntity(Cache, Entity).size(), MaterialIds.size());
-    size_t PrimitiveIndex = 0;
+    Uint32 PrimitiveIndex = FirstPrimitive;
     for (Uint32 MaterialId : MaterialIds)
     {
         SCOPED_TRACE(PrimitiveIndex);
-        const GLTF::Primitive&               Primitive = Model.Meshes[0].Primitives[PrimitiveIndex++];
+        const GLTF::Primitive&               Primitive = Model.Meshes[0].Primitives[PrimitiveIndex];
         const GLTF::Material::ALPHA_MODE     AlphaMode = static_cast<GLTF::Material::ALPHA_MODE>(Model.Materials[MaterialId].Attribs.AlphaMode);
         const RadientDrawList::ItemListType& Items =
             Cache.GetDrawList(static_cast<PBR_Renderer::ALPHA_MODE>(AlphaMode)).GetItems();
         const auto It = std::find_if(Items.begin(), Items.end(), [&](const RadientDrawItem& Item) {
             const RadientDrawableSlot* pSlot = Cache.GetDrawableSlot(Item.DrawableID);
-            return pSlot != nullptr && DrawableSlotMatchesPrimitive(*pSlot, Model, Primitive, Entity, AlphaMode);
+            return pSlot != nullptr && pSlot->PrimitiveIndex == PrimitiveIndex &&
+                DrawableSlotMatchesPrimitive(*pSlot, Model, Primitive, Entity, AlphaMode);
         });
         ASSERT_NE(It, Items.end());
         EXPECT_EQ(Cache.GetDrawableSlot(It->DrawableID)->MaterialData.Get(), Mesh.MaterialData[MaterialId].Get());
+        ++PrimitiveIndex;
     }
 }
 
@@ -2043,6 +2046,102 @@ TEST(RadientTesseraDrawableCacheTest, RendererChangeUpdatesExistingDrawableSlots
         ASSERT_NE(pSlot->pRenderer, nullptr);
         EXPECT_EQ(pSlot->pRenderer->VisibilityMask, Renderer.VisibilityMask);
     }
+}
+
+// Each renderer selects its own draw range on a shared mesh. Switching the
+// preview must preserve mesh-relative material bindings and the other renderer.
+TEST(RadientTesseraDrawableCacheTest, PrimitiveSelectionChangesPerRenderer)
+{
+    TestDrawableMeshProvider           MeshProvider;
+    RadientTesseraDrawableCache        DrawableCache{MeshProvider.GetJointBuffer(), &MeshProvider};
+    RefCntAutoPtr<RadientSceneImpl>    pScene  = RadientSceneImpl::Create();
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
+    RefCntAutoPtr<IRadientMeshAsset>   pMesh   = MakeTestMeshAsset("mesh://drawable-cache-primitive-selection", 1);
+    GLTF::Model                        Model;
+    InitTestModel(Model);
+    MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
+    const TestDrawableMeshProvider::MeshData& Mesh    = MeshProvider.Meshes.at(pMesh);
+    const RadientEntityID                     Preview = AddReadyRenderableEntity(MeshProvider, DrawableCache, *pScene, *pWriter, pMesh);
+    const RadientEntityID                     Other   = AddRenderableEntity(*pWriter, pMesh);
+
+    RadientMeshRendererComponent Renderer;
+    Renderer.PrimitiveIndex = 2;
+    ASSERT_EQ(pWriter->SetMeshRenderer(Other, Renderer), RADIENT_STATUS_OK);
+    const RadientMaterialBinding Binding{3, Mesh.Materials[2]};
+    ASSERT_EQ(pWriter->SetMaterialBindings(Preview, {&Binding, 1}), RADIENT_STATUS_OK);
+
+    const auto Sync = [&]() {
+        ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+        ASSERT_EQ(MeshProvider.SyncScene(DrawableCache, *pScene), RADIENT_STATUS_OK);
+        EXPECT_FALSE(DrawableCache.HasPendingRenderables());
+        ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Other, {1}, 2);
+        pScene->ClearPendingRenderChanges();
+    };
+
+    Renderer.PrimitiveIndex = 3;
+    ASSERT_EQ(pWriter->SetMeshRenderer(Preview, Renderer), RADIENT_STATUS_OK);
+    Sync();
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {2}, 3);
+
+    // Removing the override moves the selected primitive from blend to mask.
+    ASSERT_EQ(pWriter->RemoveComponent(Preview, RADIENT_COMPONENT_TYPE_MATERIAL_BINDINGS), RADIENT_STATUS_OK);
+    Sync();
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {1}, 3);
+
+    Renderer.PrimitiveIndex = 0;
+    ASSERT_EQ(pWriter->SetMeshRenderer(Preview, Renderer), RADIENT_STATUS_OK);
+    Sync();
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0});
+
+    Renderer.PrimitiveIndex = static_cast<Uint32>(Mesh.Mesh.Primitives.size());
+    ASSERT_EQ(pWriter->SetMeshRenderer(Preview, Renderer), RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_TRUE(GetDrawableSlotsForEntity(DrawableCache, Preview).empty());
+
+    Renderer.PrimitiveIndex = RADIENT_ALL_PRIMITIVES;
+    ASSERT_EQ(pWriter->SetMeshRenderer(Preview, Renderer), RADIENT_STATUS_OK);
+    Sync();
+    ExpectPrimitiveMaterials(DrawableCache, Model, Mesh, Preview, {0, 0, 1, 1, 2, 2});
+}
+
+// When selection changes on a pending mesh, only the latest primitive should
+// queue material work and become drawable once that material is ready.
+TEST(RadientTesseraDrawableCacheTest, PendingMeshResolvesOnlySelectedPrimitiveMaterial)
+{
+    TestDrawableMeshProvider                     MeshProvider;
+    RadientTesseraDrawableCache                  DrawableCache{MeshProvider.GetJointBuffer(), &MeshProvider};
+    RefCntAutoPtr<RadientSceneImpl>              pScene         = RadientSceneImpl::Create();
+    RefCntAutoPtr<IRadientSceneWriter>           pWriter        = RadientSceneWriterImpl::Create(pScene);
+    RefCntAutoPtr<IRadientMeshAsset>             pMesh          = MakeTestMeshAsset("mesh://drawable-cache-pending-primitive", 1);
+    RefCntAutoPtr<IThreadPool>                   pThreadPool    = CreateThreadPool(ThreadPoolCreateInfo{0});
+    std::unique_ptr<RadientTesseraMaterialCache> pMaterialCache = MakeDrawableMaterialCache();
+    const RadientTesseraMaterialResolveContext   MaterialContext{*pThreadPool, pMaterialCache.get()};
+    GLTF::Model                                  Model;
+    InitTestModel(Model);
+    MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_PENDING);
+    const RadientEntityID Entity = AddRenderableEntity(*pWriter, pMesh);
+    ASSERT_EQ(DrawableCache.SyncScene(*pScene, MaterialContext), RADIENT_STATUS_OK);
+    ASSERT_TRUE(DrawableCache.HasPendingRenderables());
+    pScene->ClearPendingRenderChanges();
+
+    RadientMeshRendererComponent Renderer;
+    Renderer.PrimitiveIndex = 5;
+    ASSERT_EQ(pWriter->SetMeshRenderer(Entity, Renderer), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    MeshProvider.SetMeshStatus(pMesh, RADIENT_STATUS_OK);
+    ASSERT_EQ(DrawableCache.SyncScene(*pScene, MaterialContext), RADIENT_STATUS_OK);
+    EXPECT_TRUE(DrawableCache.GetDrawLists().IsEmpty());
+    ASSERT_EQ(pThreadPool->GetQueueSize(), 1u);
+    pScene->ClearPendingRenderChanges();
+
+    ASSERT_TRUE(pThreadPool->ProcessTask(0, false));
+    ASSERT_EQ(PrepareDrawableMaterialCache(*pMaterialCache), RADIENT_STATUS_OK);
+    ASSERT_EQ(DrawableCache.SyncScene(*pScene, MaterialContext), RADIENT_STATUS_OK);
+    EXPECT_FALSE(DrawableCache.HasPendingRenderables());
+    const std::vector<const RadientDrawableSlot*> Slots = GetDrawableSlotsForEntity(DrawableCache, Entity);
+    ASSERT_EQ(Slots.size(), 1u);
+    EXPECT_EQ(Slots[0]->PrimitiveIndex, 5u);
+    EXPECT_TRUE(DrawableSlotMatchesPrimitive(*Slots[0], Model, Model.Meshes[0].Primitives[5], Entity, GLTF::Material::ALPHA_MODE_BLEND));
 }
 
 TEST(RadientTesseraDrawableCacheTest, RemovingMiddleRenderableRepairsDrawListIndices)

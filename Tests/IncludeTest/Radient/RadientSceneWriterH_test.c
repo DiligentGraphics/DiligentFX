@@ -37,7 +37,7 @@ void RadientSceneWriter_C_TestMacros(IRadientSceneWriter* pWriter)
     RadientMeshComponent             Mesh             = {0};
     RadientSkinComponent             Skin             = {0};
     RadientMorphComponent            Morph            = {0};
-    RadientMeshRendererComponent     MeshRenderer     = {0};
+    RadientMeshRendererComponent     MeshRenderer     = {~0ull, RADIENT_ALL_PRIMITIVES};
     RadientMaterialBindingsComponent MaterialBindings = {0};
     RadientLightComponent            Light            = {0};
     RadientCustomComponentData       CustomComponent  = {0};

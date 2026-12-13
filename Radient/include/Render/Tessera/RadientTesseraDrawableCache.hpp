@@ -329,7 +329,10 @@ private:
         std::unique_ptr<RenderableMorphState> pMorphState;
 
         // True while this entity is waiting for its mesh asset to become drawable.
-        bool   PendingResolution        = false;
+        bool PendingResolution = false;
+
+        // The scene updates *pRenderer in place. Keep the index used to expand this record.
+        Uint32 PrimitiveIndex           = RADIENT_ALL_PRIMITIVES;
         Uint64 MaterialBindingsRevision = 0;
 
         // Drawable IDs produced from this renderable's mesh primitives.
@@ -409,7 +412,7 @@ private:
     RadientDrawableID AllocateDrawableID();
 
     void FreeDrawableID(RadientDrawableID DrawableID);
-    void UpdateExistingPrimitiveMaterials(RenderableRecord& Record, std::vector<RadientTesseraMaterialDataMap::ValueHandle>& MaterialData);
+    void UpdateExistingPrimitiveMaterials(RenderableRecord& Record, size_t FirstPrimitive, std::vector<RadientTesseraMaterialDataMap::ValueHandle>& MaterialData);
     void RefreshDrawableSceneReferences(RadientDrawableID DrawableID, const RenderableRecord& Record);
     void UpdateDrawableAlphaMode(RadientDrawableID DrawableID, PBR_Renderer::ALPHA_MODE AlphaMode);
     void RemoveDrawableFromDrawList(RadientDrawableID DrawableID);

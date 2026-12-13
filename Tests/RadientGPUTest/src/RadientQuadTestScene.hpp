@@ -64,6 +64,7 @@ struct QuadSetup
     Uint32                                 FirstElement      = 0;
     Uint32                                 VertexPrefixCount = 0;
     bool                                   UseMorphTarget    = false;
+    bool                                   SplitPrimitives   = false;
 };
 
 using QuadSetups = std::array<QuadSetup, 4>;
@@ -78,7 +79,7 @@ public:
     void           Initialize(const QuadSetups& Setups = {}, Bool EnableAsyncPipelineCompilation = False);
     void           RenderUntilReady(IRadientMaterialAsset* pEditedMaterial = nullptr);
     RADIENT_STATUS RenderFrame();
-    void           ReadColors(SampledColors& Colors, Uint32 PixelOffsetX = 0);
+    void           ReadColors(SampledColors& Colors, Int32 PixelOffsetX = 0);
 
     Uint32                                              IndexBufferSize     = 4096;
     Uint64                                              MaxIndexBufferSize  = RadientResourceManagerCreateInfo{}.MaxIndexBufferSize;
@@ -95,6 +96,7 @@ public:
     RefCntAutoPtr<IRadientTextureAsset>                 pTexture;
     std::array<RefCntAutoPtr<IRadientMaterialAsset>, 4> Materials;
     std::array<RefCntAutoPtr<IRadientMeshAsset>, 4>     Meshes;
+    std::array<RadientEntityID, 4>                      Entities{};
     RefCntAutoPtr<ITexture>                             pOutput;
     RefCntAutoPtr<ITexture>                             pReadback;
     RefCntAutoPtr<IRadientRenderTarget>                 pTarget;

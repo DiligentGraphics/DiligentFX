@@ -69,6 +69,17 @@ export function registerTests({test, assert, api, constants, testData}) {
         assert.equal(retained.GetDesc().PrimitiveCount, 1);
     });
 
+    test("mesh renderers default to all primitives and can select primitive zero", t => {
+        const f = createAssetFixture(t, api, assert, constants, testData);
+        const entity = f.value(f.writer.CreateEntity({}));
+        assert.equal(f.writer.SetMeshRenderer(entity, {}), OK);
+        assert.equal(f.value(f.scene.GetMeshRenderer(entity)).PrimitiveIndex, constants.RADIENT_ALL_PRIMITIVES);
+        for (const index of [0, 3, constants.RADIENT_ALL_PRIMITIVES]) {
+            assert.equal(f.writer.SetMeshRenderer(entity, {PrimitiveIndex: index}), OK);
+            assert.equal(f.value(f.scene.GetMeshRenderer(entity)).PrimitiveIndex, index);
+        }
+    });
+
     test("procedural mesh helpers marshal optional six-face colors and reject excessive subdivisions", async t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const channels = f.data.numbers("mesh.faceColors");
