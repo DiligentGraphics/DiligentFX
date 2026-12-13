@@ -40,12 +40,14 @@ namespace RadientMaterialDetail
 RefCntAutoPtr<IRadientMaterialAsset> MakeGenericMaterialAsset(
     const RadientMaterialCreateInfo& MaterialCI,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetIdentity&     Identity);
+    const MaterialAssetIdentity&     Identity,
+    bool                             ReadOnly);
 
 RefCntAutoPtr<IRadientMaterialAsset> MakeSurfaceMaterialAsset(
     const RadientMaterialCreateInfo& MaterialCI,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetIdentity&     Identity);
+    const MaterialAssetIdentity&     Identity,
+    bool                             ReadOnly);
 
 } // namespace RadientMaterialDetail
 

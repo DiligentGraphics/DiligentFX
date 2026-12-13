@@ -64,7 +64,7 @@ struct RadientSceneAssetImportContext
     /// to create views; the importer does not wait for child assets to finish.
     IRadientMeshImportServices* pMeshImportServices = nullptr;
 
-    /// Manager's default material for primitives without an authored material.
+    /// Manager's shared read-only material for primitives without an authored material.
     /// Mesh views retain the material when it is assigned to a primitive.
     IRadientMaterialAsset* pDefaultMaterial = nullptr;
 };

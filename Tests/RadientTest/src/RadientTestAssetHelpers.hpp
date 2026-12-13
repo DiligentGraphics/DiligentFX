@@ -190,6 +190,7 @@ public:
         return m_Material->GetTexture(Handle, Index, Texture);
     }
     RADIENT_STATUS DILIGENT_CALL_TYPE CreateWriter(IRadientMaterialWriter** Writer) override { return m_Material->CreateWriter(Writer); }
+    Bool DILIGENT_CALL_TYPE           IsReadOnly() const override { return m_Material->IsReadOnly(); }
 
 private:
     RefCntAutoPtr<IRadientMaterialAsset> m_Material;
@@ -226,6 +227,11 @@ public:
             return RADIENT_STATUS_INVALID_ARGUMENT;
         *ppTexture = nullptr;
         return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
+    virtual Bool DILIGENT_CALL_TYPE IsReadOnly() const override final
+    {
+        return True;
     }
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE CreateWriter(IRadientMaterialWriter** ppWriter) override final

@@ -94,8 +94,9 @@ void RadientMaterials_C_TestMaterialMacros(IRadientMaterialAsset*         pMater
     RadientMaterialParameterHandle   Handle      = {0};
     IRadientMaterialDefinitionAsset* pDefinition = IRadientMaterialAsset_GetDefinition(pMaterial);
     Uint64                           Version     = IRadientMaterialAsset_GetVersion(pMaterial);
-    float                            Value       = 0;
-    RADIENT_STATUS                   Status      = RADIENT_STATUS_OK;
+    (void)IRadientMaterialAsset_IsReadOnly(pMaterial);
+    float          Value  = 0;
+    RADIENT_STATUS Status = RADIENT_STATUS_OK;
 
     Status = IRadientMaterialAsset_GetParameter(pMaterial, &Handle, &Value, (Uint32)sizeof(Value));
     Status = IRadientMaterialAsset_GetTexture(pMaterial, &Handle, 0, &pTexture);

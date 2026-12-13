@@ -495,7 +495,11 @@ DILIGENT_END_INTERFACE
 
 // clang-format off
 
-/// Definition-backed material asset with editable parameters and surface state.
+/// Definition-backed material asset with parameters and optional surface state.
+///
+/// The asset manager's shared default material is read-only. Materials created
+/// through IRadientAssetManager::CreateMaterial() are editable, including those
+/// created from the default material's definition.
 ///
 /// Writers may initialize all properties before the asset's load status, GPU
 /// resource status, or render view is first queried. After that, non-texture
@@ -514,7 +518,7 @@ DILIGENT_END_INTERFACE
 /// With asynchronous pipeline compilation, affected geometry is skipped until
 /// its pipelines are ready.
 ///
-/// Radient-created material assets expose IRadientAnimationDestination through
+/// Editable Radient materials expose IRadientAnimationDestination through
 /// QueryInterface(). RadientMaterialAnimationSchemaID addresses non-texture
 /// parameters by their reflected names, including custom parameters and array
 /// ranges. RadientSurfaceMaterialAnimationSchemaID exposes surface alpha cutoff.
@@ -548,9 +552,13 @@ DILIGENT_BEGIN_INTERFACE(IRadientMaterialAsset, IRadientAsset)
                                               IRadientTextureAsset**                   ppTexture) CONST PURE;
 
     /// Creates a reusable writer with no pending changes. On success, ppWriter
-    /// receives a strong reference to the writer.
+    /// receives a strong reference to the writer. A read-only material returns
+    /// RADIENT_STATUS_INVALID_OPERATION and sets *ppWriter to null.
     VIRTUAL RADIENT_STATUS METHOD(CreateWriter)(THIS_
                                                 IRadientMaterialWriter** ppWriter) PURE;
+
+    /// Returns True if the material cannot be edited or targeted by animation.
+    VIRTUAL Bool METHOD(IsReadOnly)(THIS) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -563,6 +571,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientMaterialAsset_GetParameter(This, ...) CALL_IFACE_METHOD(RadientMaterialAsset, GetParameter,  This, __VA_ARGS__)
 #    define IRadientMaterialAsset_GetTexture(This, ...)   CALL_IFACE_METHOD(RadientMaterialAsset, GetTexture,    This, __VA_ARGS__)
 #    define IRadientMaterialAsset_CreateWriter(This, ...) CALL_IFACE_METHOD(RadientMaterialAsset, CreateWriter,  This, __VA_ARGS__)
+#    define IRadientMaterialAsset_IsReadOnly(This)        CALL_IFACE_METHOD(RadientMaterialAsset, IsReadOnly,    This)
 
 #endif
 

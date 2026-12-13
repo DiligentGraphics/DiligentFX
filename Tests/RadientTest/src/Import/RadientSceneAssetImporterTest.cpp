@@ -24,7 +24,9 @@
  *  of the possibility of such damages.
  */
 
+#include "RadientAnimation.h"
 #include "RadientSceneAssetImporter.hpp"
+#include "RadientStandardMaterialParameters.h"
 #include "RadientTypesX.hpp"
 #include "Assets/RadientAssetManagerImpl.hpp"
 #include "RadientAssetTestHelpers.hpp"
@@ -246,6 +248,53 @@ protected:
     RefCntAutoPtr<TestRadientAssetResolver> pResolver;
     RefCntAutoPtr<IRadientAssetManager>     pManager;
 };
+
+TEST_F(RadientSceneAssetImporterTest, SharedDefaultMaterialIsReadOnly)
+{
+    RefCntAutoPtr<IRadientMaterialAsset> pDefault;
+    auto                                 pImporter = Register("default-material");
+    pImporter->OnImport                            = [&pDefault](const RadientSceneAssetImportContext& Context, RadientImport::ImportedDocument&) {
+        pDefault = Context.pDefaultMaterial;
+        return RADIENT_STATUS_OK;
+    };
+    auto pScene = Load();
+    ASSERT_EQ(Testing::WaitForAssetLoad(pScene, *pThreadPool), RADIENT_STATUS_OK);
+    ASSERT_NE(pDefault, nullptr);
+    EXPECT_TRUE(pDefault->IsReadOnly());
+    const Uint64 Version = pDefault->GetVersion();
+
+    RefCntAutoPtr<IRadientMaterialWriter> pWriter;
+    EXPECT_EQ(pDefault->CreateWriter(nullptr), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pDefault->CreateWriter(&pWriter), RADIENT_STATUS_INVALID_OPERATION);
+    ASSERT_EQ(pWriter, nullptr);
+    RefCntAutoPtr<IRadientAnimationDestination> pDestination{pDefault, IID_RadientAnimationDestination};
+    EXPECT_EQ(pDestination, nullptr);
+
+    IRadientMaterialDefinitionAsset* pDefinition = pDefault->GetDefinition();
+    ASSERT_NE(pDefinition, nullptr);
+    RadientMaterialParameterHandle Handle{};
+    ASSERT_EQ(pDefinition->FindParameter(RadientStandardMaterialRoughnessFactorName, &Handle), RADIENT_STATUS_OK);
+    Float32 Original = 0;
+    ASSERT_EQ(pDefault->GetParameter(Handle, &Original, sizeof(Original)), RADIENT_STATUS_OK);
+
+    // Read-only access belongs to the instance, even when the definition is shared.
+    RefCntAutoPtr<IRadientMaterialAsset> pEditable;
+    ASSERT_EQ(pManager->CreateMaterial({pDefinition}, &pEditable), RADIENT_STATUS_OK);
+    ASSERT_NE(pEditable, nullptr);
+    EXPECT_FALSE(pEditable->IsReadOnly());
+    RefCntAutoPtr<IRadientAnimationDestination> pEditableDestination{pEditable, IID_RadientAnimationDestination};
+    EXPECT_NE(pEditableDestination, nullptr);
+    ASSERT_EQ(pEditable->CreateWriter(&pWriter), RADIENT_STATUS_OK);
+    const Float32 Updated = Original == 0.f ? 1.f : 0.f;
+    ASSERT_EQ(pWriter->SetParameter(Handle, Updated), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->Commit(), RADIENT_STATUS_OK);
+    Float32 Value = 0;
+    ASSERT_EQ(pEditable->GetParameter(Handle, &Value, sizeof(Value)), RADIENT_STATUS_OK);
+    EXPECT_EQ(Value, Updated);
+    ASSERT_EQ(pDefault->GetParameter(Handle, &Value, sizeof(Value)), RADIENT_STATUS_OK);
+    EXPECT_EQ(Value, Original);
+    EXPECT_EQ(pDefault->GetVersion(), Version);
+}
 
 TEST_F(RadientSceneAssetImporterTest, ImportsThroughPublicServicesAndWaitsForPendingMeshDependencies)
 {

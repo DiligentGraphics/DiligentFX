@@ -105,11 +105,12 @@ void RadientMaterials_CPP_TestInterfaces(IRadientAssetManager*            pAsset
     const RadientFloat4                  VectorValue{};
     const Float32                        ArrayValue[2]{};
 
-    Status                                          = pDefinition->GetParameterHandle(0, &Handle);
-    Status                                          = pDefinition->FindParameter("Parameter", &Handle);
-    Status                                          = pAssetManager->CreateMaterial({pDefinition}, &pMaterial);
-    pDefinition                                     = pMaterial->GetDefinition();
-    const Uint64 Version                            = pMaterial->GetVersion();
+    Status               = pDefinition->GetParameterHandle(0, &Handle);
+    Status               = pDefinition->FindParameter("Parameter", &Handle);
+    Status               = pAssetManager->CreateMaterial({pDefinition}, &pMaterial);
+    pDefinition          = pMaterial->GetDefinition();
+    const Uint64 Version = pMaterial->GetVersion();
+    (void)pMaterial->IsReadOnly();
     Status                                          = pMaterial->GetParameter(Handle, &Value, static_cast<Uint32>(sizeof(Value)));
     Status                                          = pMaterial->GetTexture(Handle, 0, &pTexture);
     Status                                          = pMaterial->CreateWriter(&pWriter);

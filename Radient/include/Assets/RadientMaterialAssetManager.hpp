@@ -163,7 +163,8 @@ public:
                                                     IRadientMaterialDefinitionAsset**                  ppDefinition);
 
     RADIENT_STATUS CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
-                                  IRadientMaterialAsset**          ppMaterial);
+                                  IRadientMaterialAsset**          ppMaterial,
+                                  bool                             ReadOnly = false);
 
     /// Monotonically increases after every effective material state publication.
     /// Material creation by itself does not advance the revision.

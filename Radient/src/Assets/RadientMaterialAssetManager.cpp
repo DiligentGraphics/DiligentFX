@@ -94,7 +94,8 @@ RADIENT_STATUS RadientMaterialAssetManager::CreateDefinition(
 
 RADIENT_STATUS RadientMaterialAssetManager::CreateMaterial(
     const RadientMaterialCreateInfo& MaterialCI,
-    IRadientMaterialAsset**          ppMaterial)
+    IRadientMaterialAsset**          ppMaterial,
+    bool                             ReadOnly)
 {
     if (MaterialCI.pDefinition == nullptr || ppMaterial == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
@@ -115,7 +116,7 @@ RADIENT_STATUS RadientMaterialAssetManager::CreateMaterial(
         const RadientMaterialDetail::MaterialAssetIdentity Identity{
             m_pChangeTracker,
             m_pChangeTracker->AllocateMaterialID()};
-        RefCntAutoPtr<IRadientMaterialAsset> pMaterial = pDefinitionImpl->CreateAsset(Identity, MaterialCI.Name);
+        RefCntAutoPtr<IRadientMaterialAsset> pMaterial = pDefinitionImpl->CreateAsset(Identity, MaterialCI.Name, ReadOnly);
         if (pMaterial == nullptr)
             return RADIENT_STATUS_INVALID_OPERATION;
 

@@ -201,7 +201,8 @@ public:
 
     RefCntAutoPtr<IRadientMaterialAsset> CreateAsset(
         const RadientMaterialDetail::MaterialAssetIdentity& Identity,
-        const Char*                                         Name);
+        const Char*                                         Name,
+        bool                                                ReadOnly);
 
     Uint32 GetShaderDataSize() const noexcept
     {

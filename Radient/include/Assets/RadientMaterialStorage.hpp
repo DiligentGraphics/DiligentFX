@@ -103,9 +103,12 @@ class MaterialStorage final
 public:
     MaterialStorage(IRadientMaterialDefinitionAsset* pDefinition,
                     RadientHandle                    DefinitionHandle,
-                    const MaterialAssetIdentity&     Identity);
+                    const MaterialAssetIdentity&     Identity,
+                    bool                             ReadOnly);
 
     ~MaterialStorage();
+
+    bool IsReadOnly() const noexcept { return m_ReadOnly; }
 
     // clang-format off
     MaterialStorage           (const MaterialStorage&) = delete;
@@ -210,6 +213,7 @@ private:
     RefCntAutoPtr<IRadientMaterialDefinitionAsset> m_pDefinition;
     const RadientHandle                            m_DefinitionHandle;
     const MaterialAssetIdentity                    m_Identity;
+    const bool                                     m_ReadOnly;
     PackedMaterialData                             m_Data;
     MaterialChangeVersions                         m_ChangeVersions;
     Uint64                                         m_SurfaceShaderDataVersion = 1;

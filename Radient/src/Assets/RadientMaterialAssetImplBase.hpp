@@ -75,11 +75,12 @@ public:
     MaterialAssetImplBase(IReferenceCounters*              pRefCounters,
                           const RadientMaterialCreateInfo& MaterialCI,
                           RadientHandle                    DefinitionHandle,
-                          const MaterialAssetIdentity&     Identity) :
+                          const MaterialAssetIdentity&     Identity,
+                          bool                             ReadOnly) :
         TBase{pRefCounters},
         m_URI{MakeRadientAssetURI("material")},
         m_Name{MaterialCI.Name != nullptr ? MaterialCI.Name : ""},
-        m_Storage{MaterialCI.pDefinition, DefinitionHandle, Identity}
+        m_Storage{MaterialCI.pDefinition, DefinitionHandle, Identity, ReadOnly}
     {
         m_Reference.URI     = m_URI.c_str();
         m_Reference.Version = 1;
@@ -95,7 +96,7 @@ public:
         {
             *ppInterface = static_cast<IMaterialStorageProvider*>(this);
         }
-        else if (IID == IID_RadientAnimationDestination)
+        else if (IID == IID_RadientAnimationDestination && !m_Storage.IsReadOnly())
         {
             *ppInterface = static_cast<IRadientAnimationDestination*>(this);
         }
@@ -158,6 +159,8 @@ public:
         if (ppWriter == nullptr)
             return RADIENT_STATUS_INVALID_ARGUMENT;
         *ppWriter = nullptr;
+        if (m_Storage.IsReadOnly())
+            return RADIENT_STATUS_INVALID_OPERATION;
 
         try
         {
@@ -171,6 +174,11 @@ public:
             LOG_ERROR_MESSAGE("Failed to create Radient material writer: ", Error.what());
             return RADIENT_STATUS_FAILED;
         }
+    }
+
+    virtual Bool DILIGENT_CALL_TYPE IsReadOnly() const override final
+    {
+        return m_Storage.IsReadOnly() ? True : False;
     }
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE CreateBinding(

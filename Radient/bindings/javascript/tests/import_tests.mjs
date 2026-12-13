@@ -48,6 +48,9 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         meshDesc.pPrimitives.forEach(primitive => f.keep(primitive.pMaterial));
         assert.equal(meshDesc.pGeometries[0].VertexCount, 3);
         assert.equal(meshDesc.pPrimitives[0].ElementCount, 3);
+        const defaultMaterial = meshDesc.pPrimitives[0].pMaterial;
+        assert.equal(defaultMaterial.IsReadOnly(), true);
+        assert.equal(defaultMaterial.CreateWriter().status, constants.RADIENT_STATUS.RADIENT_STATUS_INVALID_OPERATION);
         const state = registry.GetState();
         assert.equal(state.EntryCount, 1);
         for (const entry of state.pEntries) {
@@ -104,6 +107,7 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.ok(material !== null);
         assert.equal(mesh.GetName(), f.data.string("import.objMeshName"));
         assert.equal(material.GetName(), f.data.string("import.objMaterialName"));
+        assert.equal(material.IsReadOnly(), false);
         const definition = f.keep(material.GetDefinition());
         const handle = f.value(definition.FindParameter(constants.RadientStandardMaterialDiffuseFactorName));
         const value = new Float32Array(f.value(material.GetParameter(handle, 16)).buffer);

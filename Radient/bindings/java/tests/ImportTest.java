@@ -94,6 +94,11 @@ public final class ImportTest {
                 var meshDesc = f.meshDesc(mesh);
                 equal(3L, meshDesc.pGeometries[0].VertexCount);
                 equal(3L, meshDesc.pPrimitives[0].ElementCount);
+                var defaultMaterial = meshDesc.pPrimitives[0].pMaterial;
+                check(defaultMaterial.IsReadOnly());
+                var denied = defaultMaterial.CreateWriter();
+                equal(RADIENT_STATUS_INVALID_OPERATION, denied.returnValue);
+                check(denied.ppWriter == null);
                 var state = registry.GetState();
                 // Snapshots own references: retain every entry before asserting its contents.
                 for (var entry : state.pEntries) {
@@ -165,6 +170,7 @@ public final class ImportTest {
                     check(material != null);
                     equal(Fixtures.string("import.objMeshName"), mesh.GetName());
                     equal(Fixtures.string("import.objMaterialName"), material.GetName());
+                    check(!material.IsReadOnly());
                     var definition = f.keep(material.GetDefinition());
                     check(definition != null);
                     var handle = f.parameter(definition, RadientStandardMaterialDiffuseFactorName);

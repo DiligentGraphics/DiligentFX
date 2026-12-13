@@ -564,7 +564,7 @@ RadientAssetManagerImpl::RadientAssetManagerImpl(IReferenceCounters* pRefCounter
             DefinitionCI, pDefinition.GetAddressOfEmpty());
 
         if (DefaultMaterialStatus == RADIENT_STATUS_OK)
-            DefaultMaterialStatus = m_pMaterialManager->CreateMaterial({pDefinition}, m_pDefaultMaterial.GetAddressOfEmpty());
+            DefaultMaterialStatus = m_pMaterialManager->CreateMaterial({pDefinition}, m_pDefaultMaterial.GetAddressOfEmpty(), /*ReadOnly=*/true);
     }
     if (RADIENT_FAILED(DefaultMaterialStatus) || m_pDefaultMaterial == nullptr)
         LOG_ERROR_AND_THROW("Failed to create the default Radient material");

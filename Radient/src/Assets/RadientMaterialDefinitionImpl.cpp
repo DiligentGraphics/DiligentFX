@@ -788,16 +788,17 @@ RADIENT_STATUS DILIGENT_CALL_TYPE RadientMaterialDefinitionImpl::FindParameter(
 
 RefCntAutoPtr<IRadientMaterialAsset> RadientMaterialDefinitionImpl::CreateAsset(
     const RadientMaterialDetail::MaterialAssetIdentity& Identity,
-    const Char*                                         Name)
+    const Char*                                         Name,
+    bool                                                ReadOnly)
 {
     switch (m_Data.GetDesc().Type)
     {
         case RADIENT_MATERIAL_DEFINITION_TYPE_SURFACE:
-            return RadientMaterialDetail::MakeSurfaceMaterialAsset({this, Name}, m_DefinitionHandle, Identity);
+            return RadientMaterialDetail::MakeSurfaceMaterialAsset({this, Name}, m_DefinitionHandle, Identity, ReadOnly);
 
         case RADIENT_MATERIAL_DEFINITION_TYPE_POST_PROCESS:
         case RADIENT_MATERIAL_DEFINITION_TYPE_COMPUTE:
-            return RadientMaterialDetail::MakeGenericMaterialAsset({this, Name}, m_DefinitionHandle, Identity);
+            return RadientMaterialDetail::MakeGenericMaterialAsset({this, Name}, m_DefinitionHandle, Identity, ReadOnly);
 
         default:
             UNEXPECTED("Unexpected material definition type");

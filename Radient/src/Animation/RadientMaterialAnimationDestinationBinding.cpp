@@ -309,6 +309,9 @@ RADIENT_STATUS CreateRadientMaterialAnimationBinding(
     for (Uint32 Index = 0; Index < PropertyCount; ++Index)
         pResolvedProperties[Index] = {};
 
+    if (Storage.IsReadOnly())
+        return RADIENT_STATUS_INVALID_OPERATION;
+
     try
     {
         RefCntAutoPtr<MaterialAnimationBinding> pBinding{MakeNewRCObj<MaterialAnimationBinding>()(pMaterial, Storage, pAlphaCutoff)};

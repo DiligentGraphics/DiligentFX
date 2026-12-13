@@ -144,6 +144,10 @@ public:
     {
         return m_pMaterial->GetTexture(Handle, ArrayIndex, ppTexture);
     }
+    Bool DILIGENT_CALL_TYPE IsReadOnly() const override
+    {
+        return m_pMaterial->IsReadOnly();
+    }
     RADIENT_STATUS DILIGENT_CALL_TYPE CreateWriter(IRadientMaterialWriter** ppWriter) override
     {
         return m_pMaterial->CreateWriter(ppWriter);
