@@ -26,6 +26,7 @@
 
 #include "Assets/RadientMaterialAssetManager.hpp"
 
+#include "Assets/RadientMaterialAssetFactory.hpp"
 #include "Assets/RadientMaterialDefinitionImpl.hpp"
 #include "Assets/RadientMaterialStorage.hpp"
 #include "DebugUtilities.hpp"
@@ -96,12 +97,12 @@ RADIENT_STATUS RadientMaterialAssetManager::CreateMaterial(
     const RadientMaterialCreateInfo& MaterialCI,
     IRadientMaterialAsset**          ppMaterial,
     IRadientAssetDependency*         pDependency,
+    IRadientMaterialWriter**         ppInitialWriter,
     bool                             ReadOnly)
 {
+    RadientMaterialDetail::ResetMaterialOutputs(ppMaterial, ppInitialWriter);
     if (MaterialCI.pDefinition == nullptr || ppMaterial == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
-    DEV_CHECK_ERR(*ppMaterial == nullptr, "Output material pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
-    *ppMaterial = nullptr;
 
     RefCntAutoPtr<RadientMaterialDefinitionImpl> pDefinitionImpl{
         MaterialCI.pDefinition, IID_MaterialDefinitionImpl};
@@ -119,7 +120,7 @@ RADIENT_STATUS RadientMaterialAssetManager::CreateMaterial(
             MaterialCI.Name,
             ReadOnly,
             pDependency};
-        RefCntAutoPtr<IRadientMaterialAsset> pMaterial = pDefinitionImpl->CreateAsset(CI);
+        RefCntAutoPtr<IRadientMaterialAsset> pMaterial = pDefinitionImpl->CreateAsset(CI, ppInitialWriter);
         if (pMaterial == nullptr)
             return RADIENT_STATUS_INVALID_OPERATION;
 

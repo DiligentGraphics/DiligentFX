@@ -73,6 +73,21 @@ public:
     using TBase     = RefCountedObject<MaterialAssetCombinedInterface<InterfaceType>>;
     using ChangeSet = MaterialChangeSet<SpecializedChangesType>;
 
+    static RefCntAutoPtr<IRadientMaterialAsset> Create(
+        IRadientMaterialDefinitionAsset* pDefinition,
+        RadientHandle                    DefinitionHandle,
+        const MaterialAssetCreateInfo&   CI,
+        IRadientMaterialWriter**         ppInitialWriter)
+    {
+        RefCntAutoPtr<DerivedType> pMaterial{MakeNewRCObj<DerivedType>()(pDefinition, DefinitionHandle, CI)};
+        if (ppInitialWriter != nullptr)
+        {
+            // Only the factory can issue a writer without consulting client edit access.
+            *ppInitialWriter = pMaterial->MakeWriter().Detach();
+        }
+        return pMaterial;
+    }
+
     MaterialAssetImplBase(IReferenceCounters*              pRefCounters,
                           IRadientMaterialDefinitionAsset* pDefinition,
                           RadientHandle                    DefinitionHandle,

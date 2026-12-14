@@ -30,6 +30,7 @@
 #include "Assets/RadientMaterialChangeTracker.hpp"
 #include "RadientMaterials.h"
 
+#include "DebugUtilities.hpp"
 #include "RefCntAutoPtr.hpp"
 
 namespace Diligent
@@ -46,15 +47,31 @@ struct MaterialAssetCreateInfo
     IRadientAssetDependency* pDependency = nullptr;
 };
 
+inline void ResetMaterialOutputs(IRadientMaterialAsset** ppMaterial, IRadientMaterialWriter** ppInitialWriter)
+{
+    if (ppMaterial != nullptr)
+    {
+        DEV_CHECK_ERR(*ppMaterial == nullptr, "Output material pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
+        *ppMaterial = nullptr;
+    }
+    if (ppInitialWriter != nullptr)
+    {
+        DEV_CHECK_ERR(*ppInitialWriter == nullptr, "Output material writer pointer must be null.");
+        *ppInitialWriter = nullptr;
+    }
+}
+
 RefCntAutoPtr<IRadientMaterialAsset> MakeGenericMaterialAsset(
     IRadientMaterialDefinitionAsset* pDefinition,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetCreateInfo&   CI);
+    const MaterialAssetCreateInfo&   CI,
+    IRadientMaterialWriter**         ppInitialWriter);
 
 RefCntAutoPtr<IRadientMaterialAsset> MakeSurfaceMaterialAsset(
     IRadientMaterialDefinitionAsset* pDefinition,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetCreateInfo&   CI);
+    const MaterialAssetCreateInfo&   CI,
+    IRadientMaterialWriter**         ppInitialWriter);
 
 } // namespace RadientMaterialDetail
 

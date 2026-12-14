@@ -200,7 +200,8 @@ public:
                                                             RadientMaterialParameterHandle* pHandle) const override final;
 
     RefCntAutoPtr<IRadientMaterialAsset> CreateAsset(
-        const RadientMaterialDetail::MaterialAssetCreateInfo& CI);
+        const RadientMaterialDetail::MaterialAssetCreateInfo& CI,
+        IRadientMaterialWriter**                              ppInitialWriter);
 
     Uint32 GetShaderDataSize() const noexcept
     {

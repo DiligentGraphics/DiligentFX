@@ -163,11 +163,16 @@ public:
     RADIENT_STATUS CreateStandardMaterialDefinition(const RadientStandardMaterialDefinitionCreateInfo& DefinitionCI,
                                                     IRadientMaterialDefinitionAsset**                  ppDefinition);
 
-    // The optional dependency delays material readiness. Only ReadOnly controls edit access.
+    // ReadOnly controls client access. The producer may request an initial writer
+    // even for a read-only material. Assign textures before the first status or
+    // view query. Serialize writes with client access and finish all commits
+    // before signaling the dependency. The writer retains the material, so the
+    // dependency must not own the writer.
     RADIENT_STATUS CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                   IRadientMaterialAsset**          ppMaterial,
-                                  IRadientAssetDependency*         pDependency = nullptr,
-                                  bool                             ReadOnly    = false);
+                                  IRadientAssetDependency*         pDependency     = nullptr,
+                                  IRadientMaterialWriter**         ppInitialWriter = nullptr,
+                                  bool                             ReadOnly        = false);
 
     /// Monotonically increases after every effective material state publication.
     /// Material creation by itself does not advance the revision.

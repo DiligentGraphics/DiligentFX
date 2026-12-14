@@ -110,9 +110,12 @@ public:
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                                              IRadientMaterialAsset**          ppMaterial) override final;
 
+    // Internal producers may initialize a material that is read-only to clients.
     RADIENT_STATUS CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                   IRadientMaterialAsset**          ppMaterial,
-                                  IRadientAssetDependency*         pDependency);
+                                  IRadientAssetDependency*         pDependency,
+                                  IRadientMaterialWriter**         ppInitialWriter = nullptr,
+                                  bool                             ReadOnly        = false);
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE LoadTexture(const RadientTextureLoadInfo& LoadInfo,
                                                           IRadientTextureAsset**        ppTexture) override final;

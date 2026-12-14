@@ -189,10 +189,10 @@ RefCntAutoPtr<RadientSurfaceMaterialWriterImpl> RadientSurfaceMaterialAssetImpl:
 RefCntAutoPtr<IRadientMaterialAsset> RadientMaterialDetail::MakeSurfaceMaterialAsset(
     IRadientMaterialDefinitionAsset* pDefinition,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetCreateInfo&   CI)
+    const MaterialAssetCreateInfo&   CI,
+    IRadientMaterialWriter**         ppInitialWriter)
 {
-    return RefCntAutoPtr<RadientSurfaceMaterialAssetImpl>{
-        MakeNewRCObj<RadientSurfaceMaterialAssetImpl>()(pDefinition, DefinitionHandle, CI)};
+    return RadientSurfaceMaterialAssetImpl::Create(pDefinition, DefinitionHandle, CI, ppInitialWriter);
 }
 
 } // namespace Diligent

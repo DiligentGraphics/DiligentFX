@@ -31,6 +31,7 @@
 #include "Assets/RadientAssetStatus.hpp"
 #include "Assets/RadientAssetValidation.hpp"
 #include "Assets/RadientCacheKeyBuilder.hpp"
+#include "Assets/RadientMaterialAssetFactory.hpp"
 #include "Import/RadientGLTFSceneAssetImporter.hpp"
 #include "Import/RadientOBJSceneAssetImporter.hpp"
 #include "Errors.hpp"
@@ -593,7 +594,7 @@ RadientAssetManagerImpl::RadientAssetManagerImpl(IReferenceCounters* pRefCounter
         if (DefaultMaterialStatus == RADIENT_STATUS_OK)
         {
             DefaultMaterialStatus = m_pMaterialManager->CreateMaterial(
-                {pDefinition, "Default Material"}, m_pDefaultMaterial.GetAddressOfEmpty(), nullptr, /*ReadOnly=*/true);
+                {pDefinition, "Default Material"}, m_pDefaultMaterial.GetAddressOfEmpty(), nullptr, nullptr, /*ReadOnly=*/true);
         }
     }
     if (RADIENT_FAILED(DefaultMaterialStatus) || m_pDefaultMaterial == nullptr)
@@ -766,17 +767,17 @@ RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(const RadientMaterialCrea
 RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(
     const RadientMaterialCreateInfo& MaterialCI,
     IRadientMaterialAsset**          ppMaterial,
-    IRadientAssetDependency*         pDependency)
+    IRadientAssetDependency*         pDependency,
+    IRadientMaterialWriter**         ppInitialWriter,
+    bool                             ReadOnly)
 {
-    if (ppMaterial == nullptr)
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-    DEV_CHECK_ERR(*ppMaterial == nullptr, "Output material pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
-    *ppMaterial = nullptr;
-
     if (m_Stopped.load(std::memory_order_acquire))
-        return RADIENT_STATUS_INVALID_OPERATION;
+    {
+        RadientMaterialDetail::ResetMaterialOutputs(ppMaterial, ppInitialWriter);
+        return ppMaterial != nullptr ? RADIENT_STATUS_INVALID_OPERATION : RADIENT_STATUS_INVALID_ARGUMENT;
+    }
 
-    return m_pMaterialManager->CreateMaterial(MaterialCI, ppMaterial, pDependency);
+    return m_pMaterialManager->CreateMaterial(MaterialCI, ppMaterial, pDependency, ppInitialWriter, ReadOnly);
 }
 
 RADIENT_STATUS RadientAssetManagerImpl::LoadTexture(const RadientTextureLoadInfo& LoadInfo,
