@@ -207,7 +207,7 @@ private:
     void PublishChange(MATERIAL_CHANGE_FLAGS Flags,
                        MATERIAL_CHANGE_FLAGS SurfaceFlags = MATERIAL_CHANGE_FLAG_NONE) noexcept;
 
-    struct TextureState;
+    struct DependencyState;
 
     RefCntAutoPtr<IRadientMaterialDefinitionAsset> m_pDefinition;
     const RadientHandle                            m_DefinitionHandle;
@@ -218,7 +218,7 @@ private:
     Uint64                                         m_SurfaceShaderDataVersion = 1;
     mutable std::mutex                             m_DataMutex;
     mutable std::atomic<bool>                      m_InitializationFinished{false};
-    std::unique_ptr<TextureState>                  m_pTextureState;
+    std::unique_ptr<DependencyState>               m_pDependencyState;
 };
 
 MaterialStorage*       TryGetMaterialStorage(IRadientAsset* pAsset) noexcept;

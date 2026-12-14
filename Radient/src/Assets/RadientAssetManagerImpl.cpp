@@ -591,8 +591,10 @@ RadientAssetManagerImpl::RadientAssetManagerImpl(IReferenceCounters* pRefCounter
             DefinitionCI, pDefinition.GetAddressOfEmpty());
 
         if (DefaultMaterialStatus == RADIENT_STATUS_OK)
+        {
             DefaultMaterialStatus = m_pMaterialManager->CreateMaterial(
-                {pDefinition, "Default Material"}, m_pDefaultMaterial.GetAddressOfEmpty(), /*ReadOnly=*/true);
+                {pDefinition, "Default Material"}, m_pDefaultMaterial.GetAddressOfEmpty(), nullptr, /*ReadOnly=*/true);
+        }
     }
     if (RADIENT_FAILED(DefaultMaterialStatus) || m_pDefaultMaterial == nullptr)
         LOG_ERROR_AND_THROW("Failed to create the default Radient material");
@@ -758,6 +760,14 @@ RADIENT_STATUS RadientAssetManagerImpl::CreateStandardMaterialDefinition(const R
 RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                                        IRadientMaterialAsset**          ppMaterial)
 {
+    return CreateMaterial(MaterialCI, ppMaterial, nullptr);
+}
+
+RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(
+    const RadientMaterialCreateInfo& MaterialCI,
+    IRadientMaterialAsset**          ppMaterial,
+    IRadientAssetDependency*         pDependency)
+{
     if (ppMaterial == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
     DEV_CHECK_ERR(*ppMaterial == nullptr, "Output material pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
@@ -766,7 +776,7 @@ RADIENT_STATUS RadientAssetManagerImpl::CreateMaterial(const RadientMaterialCrea
     if (m_Stopped.load(std::memory_order_acquire))
         return RADIENT_STATUS_INVALID_OPERATION;
 
-    return m_pMaterialManager->CreateMaterial(MaterialCI, ppMaterial);
+    return m_pMaterialManager->CreateMaterial(MaterialCI, ppMaterial, pDependency);
 }
 
 RADIENT_STATUS RadientAssetManagerImpl::LoadTexture(const RadientTextureLoadInfo& LoadInfo,

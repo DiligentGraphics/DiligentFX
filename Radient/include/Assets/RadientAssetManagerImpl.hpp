@@ -110,6 +110,10 @@ public:
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                                              IRadientMaterialAsset**          ppMaterial) override final;
 
+    RADIENT_STATUS CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
+                                  IRadientMaterialAsset**          ppMaterial,
+                                  IRadientAssetDependency*         pDependency);
+
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE LoadTexture(const RadientTextureLoadInfo& LoadInfo,
                                                           IRadientTextureAsset**        ppTexture) override final;
 

@@ -28,6 +28,7 @@
 
 #include "RadientAssets.h"
 #include "RadientMaterials.h"
+#include "Assets/RadientAssetStatus.hpp"
 #include "Assets/RadientMaterialChangeTracker.hpp"
 #include "DebugUtilities.hpp"
 #include "RefCntAutoPtr.hpp"
@@ -162,28 +163,29 @@ public:
     RADIENT_STATUS CreateStandardMaterialDefinition(const RadientStandardMaterialDefinitionCreateInfo& DefinitionCI,
                                                     IRadientMaterialDefinitionAsset**                  ppDefinition);
 
+    // The optional dependency delays material readiness. Only ReadOnly controls edit access.
     RADIENT_STATUS CreateMaterial(const RadientMaterialCreateInfo& MaterialCI,
                                   IRadientMaterialAsset**          ppMaterial,
-                                  bool                             ReadOnly = false);
+                                  IRadientAssetDependency*         pDependency = nullptr,
+                                  bool                             ReadOnly    = false);
 
     /// Monotonically increases after every effective material state publication.
     /// Material creation by itself does not advance the revision.
     Uint64 GetMaterialChangeRevision() const noexcept;
 
     // Reports material source/dependency status. A failed requested texture is
-    // replaced by its semantic default when one is available. OK means every
-    // render texture source has loaded. Once the status becomes terminal,
-    // it is cached and no longer rechecks texture dependencies.
+    // replaced by its semantic default when one is available. OK requires the
+    // external dependency and every render texture source to have loaded.
+    // Terminal results are cached.
     static RADIENT_STATUS GetLoadStatus(IRadientAsset* pMaterial);
 
-    // Reports material GPU resource status. A requested texture that failed to
-    // load is replaced by its semantic default when one is available. OK means
-    // every selected texture GPU resource is available. NO_GPU_DATA means all
-    // sources loaded without a GPU backend.
+    // Propagates pending or failed load status before checking GPU resources.
+    // OK means every selected texture is GPU-ready. NO_GPU_DATA means the
+    // selected textures loaded without a GPU backend.
     static RADIENT_STATUS GetGPUResourceStatus(IRadientAsset* pMaterial);
 
-    // Returns an immutable view of the material asset and its selected textures,
-    // including semantic defaults selected for failed requested textures.
+    // Returns an empty view until loading succeeds. The resulting immutable
+    // view includes semantic defaults selected for failed requested textures.
     // This method applies the selected textures to the material's parameters and
     // must be called from the render thread. It is not thread-safe and must not
     // race with another GetMaterialView() call for a material asset that retains

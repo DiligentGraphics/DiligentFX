@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include "Assets/RadientAssetStatus.hpp"
 #include "Assets/RadientMaterialChangeTracker.hpp"
 #include "RadientMaterials.h"
 
@@ -39,9 +40,10 @@ namespace RadientMaterialDetail
 
 struct MaterialAssetCreateInfo
 {
-    MaterialAssetIdentity Identity;
-    const Char*           Name     = nullptr;
-    bool                  ReadOnly = false;
+    MaterialAssetIdentity    Identity;
+    const Char*              Name        = nullptr;
+    bool                     ReadOnly    = false;
+    IRadientAssetDependency* pDependency = nullptr;
 };
 
 RefCntAutoPtr<IRadientMaterialAsset> MakeGenericMaterialAsset(

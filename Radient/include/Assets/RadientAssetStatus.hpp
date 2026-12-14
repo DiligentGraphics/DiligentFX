@@ -27,9 +27,26 @@
 #pragma once
 
 #include "RadientTypes.h"
+#include "Object.h"
 
 namespace Diligent
 {
+
+// {31317557-2477-41B6-86C7-0718321DB5B8}
+static constexpr INTERFACE_ID IID_RadientAssetDependency =
+    {0x31317557, 0x2477, 0x41b6, {0x86, 0xc7, 0x07, 0x18, 0x32, 0x1d, 0xb5, 0xb8}};
+
+/// An external prerequisite for loading an asset. The asset may release its
+/// reference on any thread, even while the dependency is pending if another
+/// prerequisite fails. Destruction must never block. The dependency must not
+/// retain or query the asset.
+struct IRadientAssetDependency : IObject
+{
+    /// May be queried concurrently on any thread. Never block or advance GPU
+    /// work. Return PENDING until the producer has published its writes, then
+    /// a stable OK or failure. Callers may cache a terminal result.
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE GetStatus() const noexcept = 0;
+};
 
 // Combines the current aggregate status with one dependency status.
 // A failure is terminal and takes priority over all non-failure statuses.

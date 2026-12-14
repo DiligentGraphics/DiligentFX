@@ -41,6 +41,7 @@
 #include <atomic>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <vector>
 
 namespace Diligent
@@ -261,20 +262,23 @@ IRadientTextureAsset* GetRenderTexture(IRadientTextureAsset* pRequestedTexture,
 
 } // namespace
 
-struct MaterialStorage::TextureState
+struct MaterialStorage::DependencyState
 {
     // Texture assignments are frozen by the first status or view query, so
     // shader-only edits do not invalidate terminal statuses or the finalized view.
     using TextureEntryArray = std::vector<RadientMaterialTextureEntry>;
     using TextureIndexArray = std::vector<Uint32>;
 
-    explicit TextureState(const RadientMaterialDefinitionDesc& Desc)
+    DependencyState(const RadientMaterialDefinitionDesc& Desc, IRadientAssetDependency* pDependency) :
+        pExternalDependency{pDependency}
     {
         size_t TextureCount = 0;
         for (Uint32 Index = 0; Index < Desc.ParameterCount; ++Index)
         {
             if (Desc.pParameters[Index].Type == RADIENT_MATERIAL_PARAMETER_TYPE_TEXTURE)
+            {
                 TextureCount += Desc.pParameters[Index].ArraySize;
+            }
         }
 
         // Allocate only texture slots. The same entries describe the pending
@@ -285,15 +289,20 @@ struct MaterialStorage::TextureState
         {
             const RadientMaterialParameterDesc& ParameterDesc = Desc.pParameters[ParameterIndex];
             if (ParameterDesc.Type != RADIENT_MATERIAL_PARAMETER_TYPE_TEXTURE)
+            {
                 continue;
+            }
 
             TextureIndexByParameter[ParameterIndex] = static_cast<Uint32>(TextureEntries.size());
             for (Uint32 ArrayIndex = 0; ArrayIndex < ParameterDesc.ArraySize; ++ArrayIndex)
+            {
                 TextureEntries.push_back({ParameterIndex, ArrayIndex, {}});
+            }
         }
 
+        TexturesReady = TextureEntries.empty();
         const RADIENT_STATUS InitialStatus =
-            TextureEntries.empty() ? RADIENT_STATUS_OK : RADIENT_STATUS_PENDING;
+            TexturesReady && !pExternalDependency ? RADIENT_STATUS_OK : RADIENT_STATUS_PENDING;
         LoadStatus.store(InitialStatus, std::memory_order_relaxed);
         GPUResourceStatus.store(InitialStatus, std::memory_order_relaxed);
     }
@@ -304,7 +313,7 @@ struct MaterialStorage::TextureState
         if (Status != RADIENT_STATUS_PENDING)
             return Status;
 
-        // Only one query scans the requested textures. Other queries return
+        // Only one query scans the dependencies. Other queries return
         // immediately, without waiting for the scan or taking the data mutex.
         if (LoadStatusScanInProgress.test_and_set(std::memory_order_acquire))
             return LoadStatus.load(std::memory_order_acquire);
@@ -315,36 +324,69 @@ struct MaterialStorage::TextureState
         Status = LoadStatus.load(std::memory_order_acquire);
         if (Status == RADIENT_STATUS_PENDING)
         {
-            // The material owns the requested textures and its definition owns the fallbacks.
-            const RadientMaterialDefinitionDesc& Desc = Storage.m_pDefinition->GetDesc();
-            Status = RADIENT_STATUS_OK;
+            Status = ScanDependencies(Storage);
+
+            // Publishing OK makes the selected textures visible to GPU queries
+            // and allows the render thread to replace the original assignments.
+            if (Status != RADIENT_STATUS_PENDING)
+            {
+                LoadStatus.store(Status, std::memory_order_release);
+            }
+        }
+
+        LoadStatusScanInProgress.clear(std::memory_order_release);
+        return Status;
+    }
+
+    // LoadStatusScanInProgress protects pExternalDependency and TexturesReady
+    // across polls, even when different threads perform successive scans.
+    RADIENT_STATUS ScanDependencies(const MaterialStorage& Storage) const noexcept
+    {
+        const RADIENT_STATUS DependencyStatus =
+            pExternalDependency ? pExternalDependency->GetStatus() : RADIENT_STATUS_OK;
+        VERIFY_EXPR(DependencyStatus == RADIENT_STATUS_PENDING ||
+                    DependencyStatus == RADIENT_STATUS_OK || RADIENT_FAILED(DependencyStatus));
+
+        // Frozen texture assignments cannot become pending again.
+        if (TexturesReady && DependencyStatus == RADIENT_STATUS_PENDING)
+            return RADIENT_STATUS_PENDING;
+
+        const RadientMaterialDefinitionDesc& Desc   = Storage.m_pDefinition->GetDesc();
+        RADIENT_STATUS                       Status = DependencyStatus;
+        if (!TexturesReady)
+        {
+            // A texture failure can end a pending load or take precedence over
+            // a less specific failure from the external dependency.
+            RADIENT_STATUS TextureStatus = RADIENT_STATUS_OK;
             for (const RadientMaterialTextureEntry& Texture : TextureEntries)
             {
-                Status = CombineDependencyStatus(
-                    Status,
+                TextureStatus = CombineDependencyStatus(
+                    TextureStatus,
                     GetRenderTextureLoadStatus(
                         Storage.m_Data.GetTexture(Texture.ParameterIndex, Texture.ArrayIndex),
                         Desc.pParameters[Texture.ParameterIndex].pDefaultTexture));
             }
-
-            if (Status == RADIENT_STATUS_OK)
-            {
-                for (RadientMaterialTextureEntry& Texture : TextureEntries)
-                {
-                    Texture.pTexture = GetRenderTexture(
-                        Storage.m_Data.GetTexture(Texture.ParameterIndex, Texture.ArrayIndex),
-                        Desc.pParameters[Texture.ParameterIndex].pDefaultTexture);
-                }
-            }
-
-            // Publish the complete selection before allowing finalization to
-            // replace m_Data textures. No scanner reads those slots afterward;
-            // GPU status queries use only the immutable selected entries.
-            if (Status != RADIENT_STATUS_PENDING)
-                LoadStatus.store(Status, std::memory_order_release);
+            TexturesReady = TextureStatus == RADIENT_STATUS_OK;
+            Status        = CombineDependencyStatus(DependencyStatus, TextureStatus);
         }
 
-        LoadStatusScanInProgress.clear(std::memory_order_release);
+        // A completed dependency need not wait for textures. A texture failure
+        // also ends polling, even if the external dependency is still pending.
+        if (pExternalDependency && (DependencyStatus != RADIENT_STATUS_PENDING || Status != RADIENT_STATUS_PENDING))
+        {
+            pExternalDependency.Release();
+        }
+
+        if (Status == RADIENT_STATUS_OK)
+        {
+            for (RadientMaterialTextureEntry& Texture : TextureEntries)
+            {
+                Texture.pTexture = GetRenderTexture(
+                    Storage.m_Data.GetTexture(Texture.ParameterIndex, Texture.ArrayIndex),
+                    Desc.pParameters[Texture.ParameterIndex].pDefaultTexture);
+            }
+        }
+
         return Status;
     }
 
@@ -363,7 +405,9 @@ struct MaterialStorage::TextureState
         {
             IRadientTextureAsset* const pTexture = Texture.pTexture;
             if (pTexture == nullptr)
+            {
                 continue;
+            }
 
             GPUStatus = CombineDependencyStatus(
                 GPUStatus,
@@ -371,18 +415,17 @@ struct MaterialStorage::TextureState
         }
 
         if (GPUStatus != RADIENT_STATUS_PENDING)
+        {
             GPUResourceStatus.store(GPUStatus, std::memory_order_release);
+        }
         return GPUStatus;
     }
 
-    RADIENT_STATUS ApplyTextureSelection(MaterialStorage& Storage)
+    void ApplyTextureSelection(MaterialStorage& Storage)
     {
+        VERIFY_EXPR(LoadStatus.load(std::memory_order_acquire) == RADIENT_STATUS_OK);
         if (TextureSelectionApplied)
-            return RADIENT_STATUS_OK;
-
-        const RADIENT_STATUS Status = GetLoadStatus(Storage);
-        if (Status != RADIENT_STATUS_OK)
-            return Status;
+            return;
 
         bool StateChanged = false;
         for (const RadientMaterialTextureEntry& Texture : TextureEntries)
@@ -404,15 +447,16 @@ struct MaterialStorage::TextureState
             Storage.PublishChange(MATERIAL_CHANGE_FLAG_SHADER_DATA |
                                   MATERIAL_CHANGE_FLAG_TEXTURE_BINDINGS);
         }
-        return RADIENT_STATUS_OK;
     }
 
-    bool                                TextureSelectionApplied = false;
-    mutable std::atomic<RADIENT_STATUS> LoadStatus{RADIENT_STATUS_OK};
-    mutable std::atomic<RADIENT_STATUS> GPUResourceStatus{RADIENT_STATUS_OK};
-    mutable std::atomic_flag            LoadStatusScanInProgress = ATOMIC_FLAG_INIT;
-    TextureIndexArray                   TextureIndexByParameter;
-    mutable TextureEntryArray           TextureEntries;
+    mutable RefCntAutoPtr<IRadientAssetDependency> pExternalDependency;
+    mutable std::atomic<RADIENT_STATUS>            LoadStatus{RADIENT_STATUS_OK};
+    mutable std::atomic<RADIENT_STATUS>            GPUResourceStatus{RADIENT_STATUS_OK};
+    mutable std::atomic_flag                       LoadStatusScanInProgress = ATOMIC_FLAG_INIT;
+    mutable bool                                   TexturesReady            = false;
+    bool                                           TextureSelectionApplied  = false;
+    TextureIndexArray                              TextureIndexByParameter;
+    mutable TextureEntryArray                      TextureEntries;
 };
 
 MaterialStorage::MaterialStorage(IRadientMaterialDefinitionAsset* pDefinition,
@@ -423,7 +467,7 @@ MaterialStorage::MaterialStorage(IRadientMaterialDefinitionAsset* pDefinition,
     m_Identity{CI.Identity},
     m_ReadOnly{CI.ReadOnly},
     m_Data{pDefinition->GetDesc()},
-    m_pTextureState{std::make_unique<TextureState>(pDefinition->GetDesc())}
+    m_pDependencyState{std::make_unique<DependencyState>(pDefinition->GetDesc(), CI.pDependency)}
 {
     VERIFY_EXPR(m_Identity.pChangeTracker != nullptr);
     VERIFY_EXPR(m_Identity.ID != InvalidMaterialID);
@@ -492,29 +536,31 @@ RADIENT_STATUS MaterialStorage::GetTexture(const RadientMaterialParameterHandle&
 RADIENT_STATUS MaterialStorage::GetLoadStatus() const noexcept
 {
     FinishInitialization();
-    return m_pTextureState->GetLoadStatus(*this);
+    return m_pDependencyState->GetLoadStatus(*this);
 }
 
 RADIENT_STATUS MaterialStorage::GetGPUResourceStatus() const noexcept
 {
     FinishInitialization();
-    return m_pTextureState->GetGPUResourceStatus(*this);
+    return m_pDependencyState->GetGPUResourceStatus(*this);
 }
 
 RadientMaterialAssetView MaterialStorage::GetMaterialView(IRadientMaterialAsset* pMaterial)
 {
-    FinishInitialization();
+    // Never call an external dependency with the material data locked.
+    if (pMaterial == nullptr || GetLoadStatus() != RADIENT_STATUS_OK)
+        return {};
+
     // Finalizing fallbacks can replace texture values read by shader packing.
     std::lock_guard<std::mutex> Lock{m_DataMutex};
-    if (pMaterial == nullptr || m_pTextureState->ApplyTextureSelection(*this) != RADIENT_STATUS_OK)
-        return {};
+    m_pDependencyState->ApplyTextureSelection(*this);
 
     return {
         pMaterial,
-        m_pTextureState->TextureEntries.data(),
-        static_cast<Uint32>(m_pTextureState->TextureEntries.size()),
-        m_pTextureState->TextureIndexByParameter.data(),
-        static_cast<Uint32>(m_pTextureState->TextureIndexByParameter.size()),
+        m_pDependencyState->TextureEntries.data(),
+        static_cast<Uint32>(m_pDependencyState->TextureEntries.size()),
+        m_pDependencyState->TextureIndexByParameter.data(),
+        static_cast<Uint32>(m_pDependencyState->TextureIndexByParameter.size()),
     };
 }
 
