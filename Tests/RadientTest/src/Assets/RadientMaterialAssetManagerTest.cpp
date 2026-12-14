@@ -838,6 +838,31 @@ TEST_F(RadientMaterialTextureSelectionTest, RetriesPendingSelectionAndPublishesT
     EXPECT_EQ(pTexture->GetReferenceCounters()->GetNumStrongRefs(), ReferenceCount + 1);
 }
 
+TEST_F(RadientMaterialTextureSelectionTest, PendingRequestLeavesReadyFallbackOwnedByDefinition)
+{
+    const RefCntAutoPtr<IRadientTextureAsset> pFallback = LoadTexture();
+    ASSERT_NE(pFallback, nullptr);
+    ASSERT_TRUE(m_pThreadPool->ProcessTask(0, false));
+    ASSERT_EQ(RadientTextureAssetManager::GetLoadStatus(pFallback), RADIENT_STATUS_OK);
+    const Int32 ReferenceCount = pFallback->GetReferenceCounters()->GetNumStrongRefs();
+
+    const RefCntAutoPtr<IRadientTextureAsset> pRequested = LoadTexture();
+    ASSERT_NE(pRequested, nullptr);
+    const RefCntAutoPtr<IRadientMaterialAsset> pMaterial = CreateMaterial(pRequested, pFallback);
+    ASSERT_NE(pMaterial, nullptr);
+
+    // Only the definition retains the default while the requested texture loads.
+    EXPECT_EQ(RadientMaterialAssetManager::GetLoadStatus(pMaterial), RADIENT_STATUS_PENDING);
+    EXPECT_FALSE(RadientMaterialAssetManager::GetMaterialView(pMaterial));
+    EXPECT_EQ(pFallback->GetReferenceCounters()->GetNumStrongRefs(), ReferenceCount + 1);
+
+    ASSERT_TRUE(m_pThreadPool->ProcessTask(0, false));
+    const RadientMaterialAssetView View = RadientMaterialAssetManager::GetMaterialView(pMaterial);
+    ASSERT_TRUE(View);
+    EXPECT_EQ(View.GetTextureAsset(0), pRequested);
+    EXPECT_EQ(pFallback->GetReferenceCounters()->GetNumStrongRefs(), ReferenceCount + 1);
+}
+
 TEST_F(RadientMaterialTextureSelectionTest, RetainsFallbackBeforeFinalizationAndReleasesFailedRequest)
 {
     const RefCntAutoPtr<IRadientTextureAsset> pFallback = LoadTexture();

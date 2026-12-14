@@ -41,7 +41,6 @@
 #include <atomic>
 #include <cstring>
 #include <exception>
-#include <utility>
 #include <vector>
 
 namespace Diligent
@@ -233,45 +232,32 @@ PackedMaterialData::PackedMaterialData(const RadientMaterialDefinitionDesc& Desc
 namespace
 {
 
-struct MaterialTextureSource
+RADIENT_STATUS GetRenderTextureLoadStatus(IRadientTextureAsset* pRequestedTexture,
+                                          IRadientTextureAsset* pFallbackTexture) noexcept
 {
-    Uint32                              ParameterIndex = ~Uint32{0};
-    Uint32                              ArrayIndex     = 0;
-    RefCntAutoPtr<IRadientTextureAsset> pFallbackTexture;
-
-    IRadientTextureAsset* GetRequestedTexture(const PackedMaterialData& Data) const noexcept
+    if (pRequestedTexture != nullptr)
     {
-        return Data.GetTexture(ParameterIndex, ArrayIndex);
+        const RADIENT_STATUS RequestedStatus = RadientTextureAssetManager::GetLoadStatus(pRequestedTexture);
+        if (RADIENT_SUCCEEDED(RequestedStatus) || pFallbackTexture == nullptr)
+            return RequestedStatus;
     }
 
-    IRadientTextureAsset* GetRenderTexture(const PackedMaterialData& Data) const noexcept
-    {
-        IRadientTextureAsset* const pRequestedTexture = GetRequestedTexture(Data);
-        if (pRequestedTexture != nullptr &&
-            RADIENT_SUCCEEDED(RadientTextureAssetManager::GetLoadStatus(pRequestedTexture)))
-        {
-            return pRequestedTexture;
-        }
+    return pFallbackTexture != nullptr ?
+        RadientTextureAssetManager::GetLoadStatus(pFallbackTexture) :
+        RADIENT_STATUS_OK;
+}
 
-        return pFallbackTexture != nullptr ? pFallbackTexture.RawPtr() : pRequestedTexture;
+IRadientTextureAsset* GetRenderTexture(IRadientTextureAsset* pRequestedTexture,
+                                       IRadientTextureAsset* pFallbackTexture) noexcept
+{
+    if (pRequestedTexture != nullptr &&
+        RADIENT_SUCCEEDED(RadientTextureAssetManager::GetLoadStatus(pRequestedTexture)))
+    {
+        return pRequestedTexture;
     }
 
-    RADIENT_STATUS GetRenderTextureLoadStatus(const PackedMaterialData& Data) const noexcept
-    {
-        IRadientTextureAsset* const pRequestedTexture = GetRequestedTexture(Data);
-        if (pRequestedTexture != nullptr)
-        {
-            const RADIENT_STATUS RequestedStatus =
-                RadientTextureAssetManager::GetLoadStatus(pRequestedTexture);
-            if (RADIENT_SUCCEEDED(RequestedStatus) || pFallbackTexture == nullptr)
-                return RequestedStatus;
-        }
-
-        return pFallbackTexture != nullptr ?
-            RadientTextureAssetManager::GetLoadStatus(pFallbackTexture) :
-            RADIENT_STATUS_OK;
-    }
-};
+    return pFallbackTexture != nullptr ? pFallbackTexture : pRequestedTexture;
+}
 
 } // namespace
 
@@ -279,46 +265,37 @@ struct MaterialStorage::TextureState
 {
     // Texture assignments are frozen by the first status or view query, so
     // shader-only edits do not invalidate terminal statuses or the finalized view.
-    using TextureSourceArray = std::vector<MaterialTextureSource>;
-    using TextureEntryArray  = std::vector<RadientMaterialTextureEntry>;
-    using TextureIndexArray  = std::vector<Uint32>;
+    using TextureEntryArray = std::vector<RadientMaterialTextureEntry>;
+    using TextureIndexArray = std::vector<Uint32>;
 
     explicit TextureState(MaterialStorage& Storage) :
         Storage{Storage}
     {
         const RadientMaterialDefinitionDesc& Desc = Storage.m_pDefinition->GetDesc();
-        TextureSources.reserve(Desc.ParameterCount);
-        TextureIndexByParameter.resize(Desc.ParameterCount, RadientMaterialAssetView::InvalidTextureIndex);
+        size_t TextureCount = 0;
+        for (Uint32 Index = 0; Index < Desc.ParameterCount; ++Index)
+        {
+            if (Desc.pParameters[Index].Type == RADIENT_MATERIAL_PARAMETER_TYPE_TEXTURE)
+                TextureCount += Desc.pParameters[Index].ArraySize;
+        }
 
+        // Allocate only texture slots. The same entries describe the pending
+        // dependencies and become the immutable view when LoadStatus publishes OK.
+        TextureEntries.reserve(TextureCount);
+        TextureIndexByParameter.resize(Desc.ParameterCount, RadientMaterialAssetView::InvalidTextureIndex);
         for (Uint32 ParameterIndex = 0; ParameterIndex < Desc.ParameterCount; ++ParameterIndex)
         {
             const RadientMaterialParameterDesc& ParameterDesc = Desc.pParameters[ParameterIndex];
             if (ParameterDesc.Type != RADIENT_MATERIAL_PARAMETER_TYPE_TEXTURE)
                 continue;
 
-            TextureIndexByParameter[ParameterIndex] = static_cast<Uint32>(TextureSources.size());
+            TextureIndexByParameter[ParameterIndex] = static_cast<Uint32>(TextureEntries.size());
             for (Uint32 ArrayIndex = 0; ArrayIndex < ParameterDesc.ArraySize; ++ArrayIndex)
-            {
-                MaterialTextureSource Source;
-                Source.ParameterIndex   = ParameterIndex;
-                Source.ArrayIndex       = ArrayIndex;
-                Source.pFallbackTexture = ParameterDesc.pDefaultTexture;
-                TextureSources.push_back(std::move(Source));
-            }
-        }
-
-        // Allocate the selected entries up front so pending status queries only
-        // read dependencies and fill existing storage. Entries become immutable
-        // when LoadStatus publishes OK.
-        TextureEntries.resize(TextureSources.size());
-        for (size_t Index = 0; Index < TextureSources.size(); ++Index)
-        {
-            TextureEntries[Index].ParameterIndex = TextureSources[Index].ParameterIndex;
-            TextureEntries[Index].ArrayIndex     = TextureSources[Index].ArrayIndex;
+                TextureEntries.push_back({ParameterIndex, ArrayIndex, {}});
         }
 
         const RADIENT_STATUS InitialStatus =
-            TextureSources.empty() ? RADIENT_STATUS_OK : RADIENT_STATUS_PENDING;
+            TextureEntries.empty() ? RADIENT_STATUS_OK : RADIENT_STATUS_PENDING;
         LoadStatus.store(InitialStatus, std::memory_order_relaxed);
         GPUResourceStatus.store(InitialStatus, std::memory_order_relaxed);
     }
@@ -340,18 +317,26 @@ struct MaterialStorage::TextureState
         Status = LoadStatus.load(std::memory_order_acquire);
         if (Status == RADIENT_STATUS_PENDING)
         {
+            // The material owns the requested textures and its definition owns the fallbacks.
+            const RadientMaterialDefinitionDesc& Desc = Storage.m_pDefinition->GetDesc();
             Status = RADIENT_STATUS_OK;
-            for (const MaterialTextureSource& Source : TextureSources)
+            for (const RadientMaterialTextureEntry& Texture : TextureEntries)
             {
                 Status = CombineDependencyStatus(
                     Status,
-                    Source.GetRenderTextureLoadStatus(Storage.m_Data));
+                    GetRenderTextureLoadStatus(
+                        Storage.m_Data.GetTexture(Texture.ParameterIndex, Texture.ArrayIndex),
+                        Desc.pParameters[Texture.ParameterIndex].pDefaultTexture));
             }
 
             if (Status == RADIENT_STATUS_OK)
             {
-                for (size_t Index = 0; Index < TextureSources.size(); ++Index)
-                    TextureEntries[Index].pTexture = TextureSources[Index].GetRenderTexture(Storage.m_Data);
+                for (RadientMaterialTextureEntry& Texture : TextureEntries)
+                {
+                    Texture.pTexture = GetRenderTexture(
+                        Storage.m_Data.GetTexture(Texture.ParameterIndex, Texture.ArrayIndex),
+                        Desc.pParameters[Texture.ParameterIndex].pDefaultTexture);
+                }
             }
 
             // Publish the complete selection before allowing finalization to
@@ -429,7 +414,6 @@ struct MaterialStorage::TextureState
     mutable std::atomic<RADIENT_STATUS> LoadStatus{RADIENT_STATUS_OK};
     mutable std::atomic<RADIENT_STATUS> GPUResourceStatus{RADIENT_STATUS_OK};
     mutable std::atomic_flag            LoadStatusScanInProgress = ATOMIC_FLAG_INIT;
-    TextureSourceArray                  TextureSources;
     TextureIndexArray                   TextureIndexByParameter;
     mutable TextureEntryArray           TextureEntries;
 };
