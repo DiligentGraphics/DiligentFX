@@ -26,7 +26,7 @@
 
 #pragma once
 
-#include "Assets/RadientMaterialChangeTracker.hpp"
+#include "Assets/RadientMaterialAssetFactory.hpp"
 #include "RadientMaterials.h"
 
 #include "RefCntAutoPtr.hpp"
@@ -103,8 +103,7 @@ class MaterialStorage final
 public:
     MaterialStorage(IRadientMaterialDefinitionAsset* pDefinition,
                     RadientHandle                    DefinitionHandle,
-                    const MaterialAssetIdentity&     Identity,
-                    bool                             ReadOnly);
+                    const MaterialAssetCreateInfo&   CI);
 
     ~MaterialStorage();
 

@@ -28,6 +28,7 @@
 
 #include "Animation/RadientMaterialAnimationDestinationBinding.hpp"
 #include "Assets/RadientAssetURI.hpp"
+#include "Assets/RadientMaterialAssetFactory.hpp"
 #include "Assets/RadientMaterialStorage.hpp"
 
 #include "RadientMaterialChanges.hpp"
@@ -73,14 +74,13 @@ public:
     using ChangeSet = MaterialChangeSet<SpecializedChangesType>;
 
     MaterialAssetImplBase(IReferenceCounters*              pRefCounters,
-                          const RadientMaterialCreateInfo& MaterialCI,
+                          IRadientMaterialDefinitionAsset* pDefinition,
                           RadientHandle                    DefinitionHandle,
-                          const MaterialAssetIdentity&     Identity,
-                          bool                             ReadOnly) :
+                          const MaterialAssetCreateInfo&   CI) :
         TBase{pRefCounters},
         m_URI{MakeRadientAssetURI("material")},
-        m_Name{MaterialCI.Name != nullptr ? MaterialCI.Name : ""},
-        m_Storage{MaterialCI.pDefinition, DefinitionHandle, Identity, ReadOnly}
+        m_Name{CI.Name != nullptr ? CI.Name : ""},
+        m_Storage{pDefinition, DefinitionHandle, CI}
     {
         m_Reference.URI     = m_URI.c_str();
         m_Reference.Version = 1;

@@ -37,17 +37,22 @@ namespace Diligent
 namespace RadientMaterialDetail
 {
 
+struct MaterialAssetCreateInfo
+{
+    MaterialAssetIdentity Identity;
+    const Char*           Name     = nullptr;
+    bool                  ReadOnly = false;
+};
+
 RefCntAutoPtr<IRadientMaterialAsset> MakeGenericMaterialAsset(
-    const RadientMaterialCreateInfo& MaterialCI,
+    IRadientMaterialDefinitionAsset* pDefinition,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetIdentity&     Identity,
-    bool                             ReadOnly);
+    const MaterialAssetCreateInfo&   CI);
 
 RefCntAutoPtr<IRadientMaterialAsset> MakeSurfaceMaterialAsset(
-    const RadientMaterialCreateInfo& MaterialCI,
+    IRadientMaterialDefinitionAsset* pDefinition,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetIdentity&     Identity,
-    bool                             ReadOnly);
+    const MaterialAssetCreateInfo&   CI);
 
 } // namespace RadientMaterialDetail
 

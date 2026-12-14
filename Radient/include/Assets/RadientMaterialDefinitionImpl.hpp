@@ -26,7 +26,7 @@
 
 #pragma once
 
-#include "Assets/RadientMaterialChangeTracker.hpp"
+#include "Assets/RadientMaterialAssetFactory.hpp"
 #include "RadientMaterials.h"
 
 #include "HashUtils.hpp"
@@ -200,9 +200,7 @@ public:
                                                             RadientMaterialParameterHandle* pHandle) const override final;
 
     RefCntAutoPtr<IRadientMaterialAsset> CreateAsset(
-        const RadientMaterialDetail::MaterialAssetIdentity& Identity,
-        const Char*                                         Name,
-        bool                                                ReadOnly);
+        const RadientMaterialDetail::MaterialAssetCreateInfo& CI);
 
     Uint32 GetShaderDataSize() const noexcept
     {

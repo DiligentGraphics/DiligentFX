@@ -436,12 +436,11 @@ struct MaterialStorage::TextureState
 
 MaterialStorage::MaterialStorage(IRadientMaterialDefinitionAsset* pDefinition,
                                  RadientHandle                    DefinitionHandle,
-                                 const MaterialAssetIdentity&     Identity,
-                                 bool                             ReadOnly) :
+                                 const MaterialAssetCreateInfo&   CI) :
     m_pDefinition{pDefinition},
     m_DefinitionHandle{DefinitionHandle},
-    m_Identity{Identity},
-    m_ReadOnly{ReadOnly},
+    m_Identity{CI.Identity},
+    m_ReadOnly{CI.ReadOnly},
     m_Data{pDefinition->GetDesc()},
     m_pTextureState{std::make_unique<TextureState>(*this)}
 {
@@ -677,12 +676,11 @@ RefCntAutoPtr<RadientMaterialWriterImpl> RadientMaterialAssetImpl::MakeWriter()
 } // namespace
 
 RefCntAutoPtr<IRadientMaterialAsset> RadientMaterialDetail::MakeGenericMaterialAsset(
-    const RadientMaterialCreateInfo& MaterialCI,
+    IRadientMaterialDefinitionAsset* pDefinition,
     RadientHandle                    DefinitionHandle,
-    const MaterialAssetIdentity&     Identity,
-    bool                             ReadOnly)
+    const MaterialAssetCreateInfo&   CI)
 {
-    return RefCntAutoPtr<RadientMaterialAssetImpl>{MakeNewRCObj<RadientMaterialAssetImpl>()(MaterialCI, DefinitionHandle, Identity, ReadOnly)};
+    return RefCntAutoPtr<RadientMaterialAssetImpl>{MakeNewRCObj<RadientMaterialAssetImpl>()(pDefinition, DefinitionHandle, CI)};
 }
 
 RadientMaterialDetail::MaterialStorage* RadientMaterialDetail::TryGetMaterialStorage(
