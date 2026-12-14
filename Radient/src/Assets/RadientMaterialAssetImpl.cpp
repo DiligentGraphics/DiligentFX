@@ -268,10 +268,8 @@ struct MaterialStorage::TextureState
     using TextureEntryArray = std::vector<RadientMaterialTextureEntry>;
     using TextureIndexArray = std::vector<Uint32>;
 
-    explicit TextureState(MaterialStorage& Storage) :
-        Storage{Storage}
+    explicit TextureState(const RadientMaterialDefinitionDesc& Desc)
     {
-        const RadientMaterialDefinitionDesc& Desc = Storage.m_pDefinition->GetDesc();
         size_t TextureCount = 0;
         for (Uint32 Index = 0; Index < Desc.ParameterCount; ++Index)
         {
@@ -300,7 +298,7 @@ struct MaterialStorage::TextureState
         GPUResourceStatus.store(InitialStatus, std::memory_order_relaxed);
     }
 
-    RADIENT_STATUS GetLoadStatus() const noexcept
+    RADIENT_STATUS GetLoadStatus(const MaterialStorage& Storage) const noexcept
     {
         RADIENT_STATUS Status = LoadStatus.load(std::memory_order_acquire);
         if (Status != RADIENT_STATUS_PENDING)
@@ -350,9 +348,9 @@ struct MaterialStorage::TextureState
         return Status;
     }
 
-    RADIENT_STATUS GetGPUResourceStatus() const noexcept
+    RADIENT_STATUS GetGPUResourceStatus(const MaterialStorage& Storage) const noexcept
     {
-        const RADIENT_STATUS Status = GetLoadStatus();
+        const RADIENT_STATUS Status = GetLoadStatus(Storage);
         if (Status != RADIENT_STATUS_OK)
             return Status;
 
@@ -377,12 +375,12 @@ struct MaterialStorage::TextureState
         return GPUStatus;
     }
 
-    RADIENT_STATUS ApplyTextureSelection()
+    RADIENT_STATUS ApplyTextureSelection(MaterialStorage& Storage)
     {
         if (TextureSelectionApplied)
             return RADIENT_STATUS_OK;
 
-        const RADIENT_STATUS Status = GetLoadStatus();
+        const RADIENT_STATUS Status = GetLoadStatus(Storage);
         if (Status != RADIENT_STATUS_OK)
             return Status;
 
@@ -409,7 +407,6 @@ struct MaterialStorage::TextureState
         return RADIENT_STATUS_OK;
     }
 
-    MaterialStorage&                    Storage;
     bool                                TextureSelectionApplied = false;
     mutable std::atomic<RADIENT_STATUS> LoadStatus{RADIENT_STATUS_OK};
     mutable std::atomic<RADIENT_STATUS> GPUResourceStatus{RADIENT_STATUS_OK};
@@ -426,7 +423,7 @@ MaterialStorage::MaterialStorage(IRadientMaterialDefinitionAsset* pDefinition,
     m_Identity{CI.Identity},
     m_ReadOnly{CI.ReadOnly},
     m_Data{pDefinition->GetDesc()},
-    m_pTextureState{std::make_unique<TextureState>(*this)}
+    m_pTextureState{std::make_unique<TextureState>(pDefinition->GetDesc())}
 {
     VERIFY_EXPR(m_Identity.pChangeTracker != nullptr);
     VERIFY_EXPR(m_Identity.ID != InvalidMaterialID);
@@ -495,13 +492,13 @@ RADIENT_STATUS MaterialStorage::GetTexture(const RadientMaterialParameterHandle&
 RADIENT_STATUS MaterialStorage::GetLoadStatus() const noexcept
 {
     FinishInitialization();
-    return m_pTextureState->GetLoadStatus();
+    return m_pTextureState->GetLoadStatus(*this);
 }
 
 RADIENT_STATUS MaterialStorage::GetGPUResourceStatus() const noexcept
 {
     FinishInitialization();
-    return m_pTextureState->GetGPUResourceStatus();
+    return m_pTextureState->GetGPUResourceStatus(*this);
 }
 
 RadientMaterialAssetView MaterialStorage::GetMaterialView(IRadientMaterialAsset* pMaterial)
@@ -509,7 +506,7 @@ RadientMaterialAssetView MaterialStorage::GetMaterialView(IRadientMaterialAsset*
     FinishInitialization();
     // Finalizing fallbacks can replace texture values read by shader packing.
     std::lock_guard<std::mutex> Lock{m_DataMutex};
-    if (pMaterial == nullptr || m_pTextureState->ApplyTextureSelection() != RADIENT_STATUS_OK)
+    if (pMaterial == nullptr || m_pTextureState->ApplyTextureSelection(*this) != RADIENT_STATUS_OK)
         return {};
 
     return {
