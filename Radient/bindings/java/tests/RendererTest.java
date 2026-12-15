@@ -16,6 +16,14 @@ public final class RendererTest {
     }
 
     public static void main(String[] args) {
+        run("preview material creation needs a source", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                var result = f.renderer.CreatePreviewMaterial(new RadientPreviewMaterialCreateInfo());
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, result.returnValue);
+                equal(null, result.ppMaterial);
+            }
+        });
+
         run("pixel readback requires a GPU-backed engine", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 var result = f.engine.CreatePixelReadback();

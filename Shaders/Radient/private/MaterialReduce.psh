@@ -1,0 +1,14 @@
+#include "FullScreenTriangleVSOutput.fxh"
+
+Texture2D g_PartialSums;
+
+// Each packed tile starts on an even texel. Sum all four components,
+// including weights and coverage, before the CPU normalizes the result.
+void main(in FullScreenTriangleVSOutput VSOut, out float4 Color : SV_Target)
+{
+    int2 P = int2(VSOut.f4PixelPos.xy) * 2;
+    Color = g_PartialSums.Load(int3(P, 0)) +
+            g_PartialSums.Load(int3(P + int2(1, 0), 0)) +
+            g_PartialSums.Load(int3(P + int2(0, 1), 0)) +
+            g_PartialSums.Load(int3(P + int2(1, 1), 0));
+}

@@ -39,6 +39,7 @@ namespace Diligent
 
 class RadientRenderPipeline;
 class RadientTextureRenderer;
+class RadientPreviewMaterialGenerator;
 class RadientAssetManagerImpl;
 struct IThreadPool;
 
@@ -78,6 +79,9 @@ public:
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE ReadPixels(const RadientReadPixelsAttribs& Attribs) override final;
 
+    virtual RADIENT_STATUS DILIGENT_CALL_TYPE CreatePreviewMaterial(const RadientPreviewMaterialCreateInfo& CreateInfo,
+                                                                    IRadientMaterialAsset**                 ppMaterial) override final;
+
 private:
     UniqueIdHelper<RadientRendererImpl> m_UniqueID;
 
@@ -89,9 +93,11 @@ private:
     RadientFrameID      m_CurrentFrameID = InvalidRadientFrameID;
     RadientFrameID      m_NextFrameID    = 1;
 
-    RefCntAutoPtr<IRadientBackend>          m_pBackend;
-    std::unique_ptr<RadientRenderPipeline>  m_RenderPipeline;
-    std::unique_ptr<RadientTextureRenderer> m_TextureRenderer;
+    RefCntAutoPtr<IRadientBackend>                   m_pBackend;
+    std::unique_ptr<RadientRenderPipeline>           m_RenderPipeline;
+    RefCntAutoPtr<RadientAssetManagerImpl>           m_pAssetManager;
+    std::unique_ptr<RadientPreviewMaterialGenerator> m_PreviewMaterialGenerator;
+    std::unique_ptr<RadientTextureRenderer>          m_TextureRenderer;
 };
 
 } // namespace Diligent

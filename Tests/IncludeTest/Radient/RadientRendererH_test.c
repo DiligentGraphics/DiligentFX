@@ -40,6 +40,14 @@ void RadientRenderer_C_TestRenderTexture(IRadientRenderer* pRenderer, IRadientTe
     (void)IRadientRenderer_RenderTexture(pRenderer, &Attribs);
 }
 
+void RadientRenderer_C_TestCreatePreviewMaterial(IRadientRenderer* pRenderer, IRadientMeshAsset* pMesh)
+{
+    RadientPreviewMaterialCreateInfo CI       = {0};
+    IRadientMaterialAsset*           pPreview = NULL;
+    CI.pMesh                                  = pMesh;
+    (void)IRadientRenderer_CreatePreviewMaterial(pRenderer, &CI, &pPreview);
+}
+
 void RadientRenderer_C_TestReadPixels(IRadientRenderer* pRenderer, IRadientRenderTarget* pTarget, IRadientPixelReadback* pReadback)
 {
     RadientReadPixelsAttribs Attribs = {0};

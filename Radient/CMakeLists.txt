@@ -61,6 +61,7 @@ set(SOURCE
     src/Render/RadientRenderPipeline.cpp
     src/Render/RadientRendererImpl.cpp
     src/Render/RadientRenderTargetImpl.cpp
+    src/Render/RadientPreviewMaterialGenerator.cpp
     src/Render/RadientTextureRenderer.cpp
     src/Render/Tessera/Passes/RadientTesseraGeometryPass.cpp
     src/Render/Tessera/Passes/RadientTesseraOITAttenuationPass.cpp
@@ -150,6 +151,7 @@ set(INCLUDE
     include/Render/RadientPixelReadbackImpl.hpp
     include/Render/RadientRendererImpl.hpp
     include/Render/RadientRenderTargetImpl.hpp
+    include/Render/RadientPreviewMaterialGenerator.hpp
     include/Render/RadientTextureRenderer.hpp
     include/Render/RadientVertexAttributes.hpp
     include/Scene/Components/RadientMaterialBindingsStorage.hpp

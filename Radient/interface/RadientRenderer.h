@@ -162,6 +162,20 @@ struct RadientRenderTextureAttribs
 typedef struct RadientRenderTextureAttribs RadientRenderTextureAttribs;
 
 
+/// Inputs to IRadientRenderer::CreatePreviewMaterial().
+struct RadientPreviewMaterialCreateInfo
+{
+    /// Optional mesh supplying UV coverage. Without a mesh, sample the unit square.
+    IRadientMeshAsset* pMesh DEFAULT_INITIALIZER(nullptr);
+
+    /// Zero-based index into pMesh's primitives. Must be zero without a mesh.
+    Uint32 PrimitiveIndex DEFAULT_INITIALIZER(0);
+
+    /// Effective standard material. Null selects the primitive's default material.
+    IRadientMaterialAsset* pMaterial DEFAULT_INITIALIZER(nullptr);
+};
+typedef struct RadientPreviewMaterialCreateInfo RadientPreviewMaterialCreateInfo;
+
 /// Attributes for IRadientRenderer::ReadPixels().
 struct RadientReadPixelsAttribs
 {
@@ -284,6 +298,28 @@ DILIGENT_BEGIN_INTERFACE(IRadientRenderer, IObject)
     /// equivalent. The copy unbinds the current render targets.
     VIRTUAL RADIENT_STATUS METHOD(ReadPixels)(THIS_
                                               const RadientReadPixelsAttribs REF Attribs) PURE;
+
+    /// Creates a preview material by folding texture contributions into the constant
+    /// parameters of a standard surface material. Normal maps and baked occlusion are omitted.
+    /// Each texture uses its selected UV set over [0,1] on the primitive. Missing
+    /// UV sets use the unit square. Empty coverage leaves factors unchanged.
+    /// Anisotropy uses the average strength and the authored rotation.
+    ///
+    /// Call on the render thread inside a frame, outside native render passes.
+    /// Use assets from this engine and its immediate graphics context (index 0).
+    /// Unsupported contexts and integer texture views return RADIENT_STATUS_UNSUPPORTED.
+    /// PENDING with a null output means inputs or pipelines are still being
+    /// prepared, or all readback slots are busy. Retry in a later frame.
+    /// OK returns an owned, read-only material. Wait for GetRadientAssetLoadStatus()
+    /// to return OK before reading its parameters.
+    /// BeginFrame() polls readbacks without waiting. EndFrame() does not submit
+    /// GPU commands. Present the primary swap chain or follow the offscreen
+    /// submission and cleanup steps in RenderTexture() after each batch.
+    /// Continue processing frames and platform events until the result is ready.
+    /// Destroying the renderer cancels outstanding results.
+    VIRTUAL RADIENT_STATUS METHOD(CreatePreviewMaterial)(THIS_
+                                                         const RadientPreviewMaterialCreateInfo REF CreateInfo,
+                                                         IRadientMaterialAsset**                    ppMaterial) PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -298,6 +334,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientRenderer_EndFrame(This)                 CALL_IFACE_METHOD(RadientRenderer, EndFrame,           This)
 #    define IRadientRenderer_RenderTexture(This, ...)       CALL_IFACE_METHOD(RadientRenderer, RenderTexture,      This, __VA_ARGS__)
 #    define IRadientRenderer_ReadPixels(This, ...)          CALL_IFACE_METHOD(RadientRenderer, ReadPixels,         This, __VA_ARGS__)
+#    define IRadientRenderer_CreatePreviewMaterial(This, ...) CALL_IFACE_METHOD(RadientRenderer, CreatePreviewMaterial, This, __VA_ARGS__)
 
 #endif
 

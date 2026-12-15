@@ -28,6 +28,8 @@
 #include "Render/RadientPixelReadbackImpl.hpp"
 #include "Render/RadientRenderPipeline.hpp"
 #include "Render/RadientTextureRenderer.hpp"
+#include "Render/RadientPreviewMaterialGenerator.hpp"
+#include "Assets/RadientAssetManagerImpl.hpp"
 #include "Core/RadientViewImpl.hpp"
 
 #include "Cast.hpp"
@@ -44,7 +46,8 @@ RadientRendererImpl::RadientRendererImpl(IReferenceCounters* pRefCounters,
     m_Name{CI.Desc.Name != nullptr ? CI.Desc.Name : ""},
     m_Desc{CI.Desc},
     m_pBackend{CI.pBackend},
-    m_RenderPipeline{std::make_unique<RadientRenderPipeline>(CI.pThreadPool, CI.pBackend, CI.pAssetManager, m_Desc)}
+    m_RenderPipeline{std::make_unique<RadientRenderPipeline>(CI.pThreadPool, CI.pBackend, CI.pAssetManager, m_Desc)},
+    m_pAssetManager{CI.pAssetManager}
 {
     m_Desc.Name = m_Name.c_str();
 }
@@ -85,6 +88,11 @@ RADIENT_STATUS RadientRendererImpl::BeginFrame(const RadientFrameAttribs& Attrib
     {
         LOG_ERROR_MESSAGE("Cannot begin a Radient renderer frame because another frame is already active");
         return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
+    if (m_PreviewMaterialGenerator)
+    {
+        m_PreviewMaterialGenerator->Poll();
     }
 
     m_FrameAttribs = Attribs;
@@ -200,6 +208,78 @@ RADIENT_STATUS RadientRendererImpl::ReadPixels(const RadientReadPixelsAttribs& A
 
     auto* const pReadback = ClassPtrCast<RadientPixelReadbackImpl>(Attribs.pReadback);
     return pReadback->ReadPixels(m_pBackend->GetNativeDevice(), pContext, *Attribs.pRenderTarget, Attribs.SrcRect);
+}
+
+RADIENT_STATUS RadientRendererImpl::CreatePreviewMaterial(const RadientPreviewMaterialCreateInfo& CI,
+                                                          IRadientMaterialAsset**                 ppMaterial)
+{
+    if (ppMaterial == nullptr)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() requires a non-null output pointer (ppMaterial).");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+
+    DEV_CHECK_ERR(*ppMaterial == nullptr, "CreatePreviewMaterial() requires *ppMaterial to be null.");
+    *ppMaterial = nullptr;
+    if (!CI.pMesh && !CI.pMaterial)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() requires a source material (pMaterial) or a mesh (pMesh).");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+    if (!CI.pMesh && CI.PrimitiveIndex != 0)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() requires PrimitiveIndex to be zero when pMesh is null. Received ", CI.PrimitiveIndex, ".");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+    if (m_CurrentFrameID == InvalidRadientFrameID)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() requires an active renderer frame. Call BeginFrame() first.");
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
+    IRenderDevice* const pDevice = m_pBackend->GetNativeDevice();
+    if (!pDevice)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() requires a render device. Set RadientEngineCreateInfo.Backend.pDevice when creating the engine. "
+                          "Passing a context to BeginFrame() alone is insufficient.");
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+    IDeviceContext* const pContext = m_FrameAttribs.pDeviceContext;
+    if (!pContext)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() requires an immediate graphics context. Set RadientEngineCreateInfo.Backend.pImmediateContext "
+                          "or pass the context to BeginFrame() through RadientFrameAttribs.pDeviceContext.");
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+    if (!m_pAssetManager)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() failed because the renderer has no asset manager.");
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
+    // The preview resources use the default immediate context mask. Validate
+    // the readback context before recording any coverage or reduction draws.
+    const DeviceContextDesc& Desc = pContext->GetDesc();
+    if (Desc.IsDeferred || Desc.ContextId != 0 || (Desc.QueueType & COMMAND_QUEUE_TYPE_GRAPHICS) != COMMAND_QUEUE_TYPE_GRAPHICS)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() requires the engine's immediate graphics context at index 0. "
+                          "Pass that context to BeginFrame().");
+        return RADIENT_STATUS_UNSUPPORTED;
+    }
+
+    try
+    {
+        if (!m_PreviewMaterialGenerator)
+        {
+            m_PreviewMaterialGenerator = std::make_unique<RadientPreviewMaterialGenerator>();
+        }
+        return m_PreviewMaterialGenerator->Create(*m_pAssetManager, pDevice, pContext, CI, m_Desc.EnableAsyncPipelineCompilation, ppMaterial);
+    }
+    catch (const std::exception& e)
+    {
+        LOG_ERROR_MESSAGE("CreatePreviewMaterial() failed. ", e.what());
+        return RADIENT_STATUS_FAILED;
+    }
 }
 
 } // namespace Diligent

@@ -1,0 +1,8 @@
+#include "MaterialSampling.fxh"
+
+float4 main(in float4 Pos : SV_Position, in float4 UV : TEX_COORD) : SV_Target
+{
+    // Move both interpolated UV sets to the same point inside the pixel.
+    float2 Offset = MaterialSampleOffset(uint2(Pos.xy)) - 0.5;
+    return UV + ddx(UV) * Offset.x + ddy(UV) * Offset.y;
+}

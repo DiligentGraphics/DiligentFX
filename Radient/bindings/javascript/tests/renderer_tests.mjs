@@ -36,6 +36,11 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         return {engine, renderer, target, scene, view, snapshot, value};
     }
 
+    test("preview material creation needs a source", t => {
+        const {renderer} = fixture(t);
+        assert.deepEqual(renderer.CreatePreviewMaterial({}), {status: INVALID_ARGUMENT, value: null});
+    });
+
     test("pixel readback requires a GPU-backed engine", t => {
         const {engine, renderer, target} = fixture(t);
         assert.deepEqual(engine.CreatePixelReadback(),

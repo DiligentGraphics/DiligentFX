@@ -1,0 +1,93 @@
+#include "FullScreenTriangleVSOutput.fxh"
+#include "AtlasSampling.fxh"
+#include "MaterialSampling.fxh"
+#include "SRGBUtilities.fxh"
+
+Texture2D      g_UVs;
+Texture2DArray g_Texture;
+Texture2DArray g_Base;
+
+struct Mapping
+{
+    float4 Transform;
+    float4 BiasAndClamp;
+    float4 Atlas;
+    float  Slice;
+    uint   UVSet;
+    float2 Padding;
+};
+
+cbuffer cbAverage
+{
+    Mapping Map;
+    Mapping BaseMap;
+
+    uint  UseMeshUVs;
+    uint  ApplyAlphaMask;
+    float BaseAlphaFactor;
+    float AlphaCutoff;
+
+    uint ReadAlphaAsRGB;
+    uint AccumulateOpacity;
+    uint DecodeSpecularRGB;
+    uint WeightByAlpha;
+}
+
+float4 ReadTexel(Texture2DArray Tex, Mapping M, float2 UV)
+{
+    UV = UV.x * M.Transform.xy + UV.y * M.Transform.zw + M.BiasAndClamp.xy;
+    UV = lerp(frac(UV), saturate(UV), M.BiasAndClamp.zw);
+    return LoadTextureAtlasTexel(Tex, UV, M.Slice, M.Atlas);
+}
+
+// Each output texel reduces one block of the sampling grid.
+// RGB uses opacity-weighted sums. The separate opacity tile
+// counts covered samples even when all of them are transparent or masked.
+void main(in FullScreenTriangleVSOutput VSOut, out float4 Color : SV_Target)
+{
+    uint2 Origin = (uint2(VSOut.f4PixelPos.xy) % TILE_SIZE) * BLOCK_SIZE;
+    float4 Sum = float4(0.0, 0.0, 0.0, 0.0);
+    [loop] for (uint y = 0u; y < BLOCK_SIZE; ++y)
+    {
+        [loop] for (uint x = 0u; x < BLOCK_SIZE; ++x)
+        {
+            uint2 P = Origin + uint2(x, y);
+            float4 UV = UseMeshUVs != 0u ? g_UVs.Load(int3(P, 0)) : ((float2(P) + MaterialSampleOffset(P)) / float(GRID_SIZE)).xyxy;
+            if (UV.x < 0.0)
+                continue;
+
+            if (AccumulateOpacity != 0u)
+            {
+                float Opacity = ReadTexel(g_Texture, Map, UV.xy).a;
+                bool Visible = ApplyAlphaMask == 0u || Opacity * BaseAlphaFactor >= AlphaCutoff;
+                Sum += float4(Visible ? Opacity : 0.0, Visible ? 1.0 : 0.0, 0.0, 1.0);
+                continue;
+            }
+
+            float Weight = 1.0;
+            if (ApplyAlphaMask != 0u || WeightByAlpha != 0u)
+            {
+                float2 BaseUV = BaseMap.UVSet == Map.UVSet ? UV.xy : UV.zw;
+                float Alpha = ReadTexel(g_Base, BaseMap, BaseUV).a * BaseAlphaFactor;
+                if (ApplyAlphaMask != 0u && Alpha < AlphaCutoff)
+                {
+                    continue;
+                }
+                if (WeightByAlpha != 0u)
+                {
+                    Weight = saturate(Alpha);
+                }
+            }
+            float4 SampleValue = ReadTexel(g_Texture, Map, UV.xy);
+            // Match RenderPBR's specular-glossiness conversion before averaging.
+            // Glossiness is read separately from the linear alpha channel.
+            if (DecodeSpecularRGB != 0u)
+            {
+                SampleValue.rgb = FastSRGBToLinear(SampleValue.rgb);
+            }
+            float3 Value = ReadAlphaAsRGB != 0u ? SampleValue.aaa : SampleValue.rgb;
+            Sum += float4(Value * Weight, Weight);
+        }
+    }
+    Color = Sum;
+}
