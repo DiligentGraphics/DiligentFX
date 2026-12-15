@@ -221,6 +221,33 @@ float4 SampleTextureAtlas(Texture2DArray            Atlas,
     return f4Color;
 }
 
+// Recover the base-level size (xy) and origin (zw) in atlas texels.
+// Round before converting to integers to undo normalization error.
+uint4 GetTextureAtlasRegion(Texture2DArray Atlas, float4 UVScaleBias, out uint2 AtlasSize)
+{
+    uint SliceCount;
+    Atlas.GetDimensions(AtlasSize.x, AtlasSize.y, SliceCount);
+    return uint4(round(UVScaleBias * float4(AtlasSize, AtlasSize)));
+}
+
+/// Loads one unfiltered texel from mip zero, clamping UV to the region edges.
+///
+/// \param [in] Atlas       - Texture atlas.
+/// \param [in] UV          - Image-relative normalized coordinates.
+/// \param [in] Slice       - Texture array slice.
+/// \param [in] UVScaleBias - Normalized image size (xy) and origin (zw) in the atlas.
+float4 LoadTextureAtlasTexel(Texture2DArray Atlas,
+                             float2         UV,
+                             float          Slice,
+                             float4         UVScaleBias)
+{
+    uint2 AtlasSize;
+    uint4 Region = GetTextureAtlasRegion(Atlas, UVScaleBias, AtlasSize);
+    // UV == 1 selects the last texel, even when another allocation follows it.
+    uint2 Texel = min(uint2(saturate(UV) * float2(Region.xy)), Region.xy - uint2(1, 1));
+    return Atlas.Load(int4(Region.zw + Texel, int(Slice), 0));
+}
+
 // Region contains the base-level size (xy) and origin (zw) in atlas texels.
 float4 SampleTextureAtlasLinearClampMip(Texture2DArray Atlas,
                                         SamplerState   Atlas_sampler,
@@ -257,9 +284,7 @@ float4 SampleTextureAtlasLinearClamp(Texture2DArray Atlas,
                                      uint           MipLevelCount)
 {
     uint2 AtlasSize;
-    uint  SliceCount;
-    Atlas.GetDimensions(AtlasSize.x, AtlasSize.y, SliceCount);
-    uint4 Region = uint4(round(UVScaleBias * float4(AtlasSize, AtlasSize)));
+    uint4 Region = GetTextureAtlasRegion(Atlas, UVScaleBias, AtlasSize);
 
     // Compute the footprint before clamping so edge pixels use the same LOD.
     float2 GradX      = ddx(UV) * float2(Region.xy);

@@ -13,9 +13,10 @@ Other supported build configurations can use `--mode=d3d12`, `--mode=gl`,
 `--mode=vk`, or `--mode=wgpu`. Software adapters can use `d3d11_sw`,
 `d3d12_sw`, or `vk_sw` where available.
 
-The atlas tests use generated textures and the production `SampleTextureAtlas`
-shader. They cover mip selection, region boundaries, UV margins, anisotropic
-filtering, and mean-color sampling. They require no scene assets or Radient.
+The atlas tests use generated textures with `SampleTextureAtlas` and
+`LoadTextureAtlasTexel`. They cover unfiltered mip-zero loads, mip selection,
+region boundaries, UV margins, anisotropic filtering, and mean-color sampling.
+They require no scene assets or Radient.
 
 Two known issues have disabled regression tests: rotated anisotropic footprints
 in the fallback LOD calculation, and fractional-LOD mip-tail bleed on affected

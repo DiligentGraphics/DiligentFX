@@ -123,8 +123,8 @@ cbuffer Constants
     float4 Region;
     float4 Gradients;
     float4 SamplePosition; // Region-relative UV, slice, anisotropy
-    float4 ReferenceParams; // Optional explicit LOD, use explicit LOD, unused, unused
-    uint4 Params; // sampling mip count, wrap UV, unused, unused
+    float4 ReferenceParams; // Optional explicit LOD, use explicit LOD, reference texel XY
+    uint4 Params; // sampling mip count, wrap UV, load single texel, unused
 };
 
 struct Output
@@ -135,6 +135,14 @@ struct Output
 
 Output main(float4 Position : SV_Position)
 {
+    Output Result;
+    if (Params.z != 0u)
+    {
+        Result.Actual = LoadTextureAtlasTexel(g_Atlas, SamplePosition.xy, SamplePosition.z, Region);
+        Result.Reference = g_Reference.Load(int3(ReferenceParams.zw, 0));
+        return Result;
+    }
+
     // The observed pixel is (4,4). Smooth UVs are affine across complete quads.
     // Both the implicit LOD query and SampleGrad therefore see the same footprint.
     float2 UVOffset = (Position.x - 4.5) * Gradients.xy + (Position.y - 4.5) * Gradients.zw;
@@ -160,7 +168,6 @@ Output main(float4 Position : SV_Position)
     Attribs.IsNonFilterable = false;
     Attribs.fMaxAnisotropy = SamplePosition.w;
 
-    Output Result;
     Result.Actual = SampleTextureAtlas(g_Atlas, g_Atlas_sampler, Attribs);
     // The reference is a separate, region-sized texture with only valid texels.
     // Both paths use the same region-relative UV, wrapping, and texel footprint.
@@ -447,6 +454,11 @@ protected:
         };
         Constants.ReferenceParams = {ReferenceLOD, ReferenceLOD >= 0.f ? 1.f : 0.f, 0.f, 0.f};
         Constants.Params          = {GetParam().MipLevelCount, Wrap ? 1u : 0u, 0, 0};
+        DrawSample(Constants);
+    }
+
+    void DrawSample(const SamplingConstants& Constants)
+    {
         m_pContext->UpdateBuffer(m_pConstants, 0, sizeof(Constants), &Constants, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         ITextureView* RTVs[] = {
             m_pOutput[0]->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET),
@@ -566,6 +578,46 @@ protected:
 };
 
 AtlasSamplingTest::SuiteResources AtlasSamplingTest::s_Resources;
+
+// Compare mip-zero loads against explicit texels in the standalone image.
+// Subregions in the varying interior expose off-by-one errors and filtering.
+TEST_P(AtlasSamplingTest, LoadsClampedTexel)
+{
+    ASSERT_NO_FATAL_FAILURE(CreateTestResources());
+    const SamplingCase& Case      = GetParam();
+    const float         AtlasSize = static_cast<float>(Case.TextureSize);
+    const uint2         Size{Case.RegionSize, Case.RegionSize};
+    const uint2         Center{Case.RegionSize / 2, Case.RegionSize / 2};
+    struct Probe
+    {
+        uint2  Origin;
+        uint2  Extent;
+        float2 UV;
+        uint2  Expected;
+    };
+    const Probe Probes[] = {
+        {{0, 0}, Size, {0.f, 1.f}, {0, Size.y - 1}},
+        {{0, 0}, Size, {1.f, 0.f}, {Size.x - 1, 0}},
+        {Center, {5, 3}, {-0.5f, 1.5f}, {0, 2}},
+        {Center, {5, 3}, {1.5f, -0.5f}, {4, 0}},
+        {Center, {5, 3}, {0.39f, 0.7f}, {1, 2}},
+        {Center, {5, 3}, {0.41f, 0.5f}, {2, 1}},
+        {Center, {1, 1}, {1.f, 1.f}, {0, 0}},
+    };
+    for (const Probe& P : Probes)
+    {
+        SCOPED_TRACE(::testing::Message{} << "UV: " << P.UV.x << ", " << P.UV.y);
+        const uint2       Origin   = Case.Origin + P.Origin;
+        const uint2       Expected = P.Origin + P.Expected;
+        SamplingConstants Constants{};
+        Constants.Region          = {P.Extent.x / AtlasSize, P.Extent.y / AtlasSize, Origin.x / AtlasSize, Origin.y / AtlasSize};
+        Constants.SamplePosition  = {P.UV.x, P.UV.y, static_cast<float>(Case.Slice), 0.f};
+        Constants.ReferenceParams = {0.f, 0.f, static_cast<float>(Expected.x), static_cast<float>(Expected.y)};
+        Constants.Params.z        = 1;
+        ASSERT_NO_FATAL_FAILURE(DrawSample(Constants));
+        ExpectReference();
+    }
+}
 
 // Samples the region center with isotropic footprints covering magnification,
 // fractional LODs, and minification beyond the uploaded chain. Mip colors must
