@@ -65,6 +65,48 @@ Uint32 GetTextureStride(const TestTextureParams& Params)
 
 } // namespace
 
+void RendererTestBase::CreateRenderer(Uint32 AtlasSize)
+{
+    GPUTestingEnvironment* const pEnv = GPUTestingEnvironment::GetInstance();
+    m_pDevice                         = pEnv->GetDevice();
+    m_pContext                        = pEnv->GetDeviceContext();
+
+    RadientEngineCreateInfo CI;
+    CI.Backend.pDevice            = m_pDevice;
+    CI.Backend.pImmediateContext  = m_pContext;
+    CI.WorkerThreadCount          = 1;
+    CI.Resources.TextureAtlasSize = AtlasSize;
+    ASSERT_EQ(CreateRadientEngine(CI, &m_pEngine), RADIENT_STATUS_OK);
+    ASSERT_EQ(m_pEngine->GetAssetManager(&m_pAssets), RADIENT_STATUS_OK);
+
+    ASSERT_EQ(m_pEngine->CreateRenderer({}, &m_pRenderer), RADIENT_STATUS_OK);
+}
+
+void RendererTestBase::TearDown()
+{
+    if (m_pAssets)
+    {
+        m_pAssets->Stop(m_pContext);
+    }
+}
+
+void RendererTestBase::AddMip(RadientTextureDataX& Data, const std::vector<Pixel>& Source)
+{
+    const RefCntAutoPtr<IRadientDataBlob> pBlob = MakeBlob(Source.data(), Source.size() * sizeof(Pixel));
+    ASSERT_NE(pBlob, nullptr);
+    Data.AddMip(pBlob);
+}
+
+RefCntAutoPtr<IRadientDataBlob> MakeBlob(const void* pData, size_t Size)
+{
+    RadientDataBlobCreateInfo CI;
+    CI.pData = pData;
+    CI.Size  = Size;
+    RefCntAutoPtr<IRadientDataBlob> pBlob;
+    EXPECT_EQ(CreateRadientDataBlob(CI, RADIENT_DATA_BLOB_STORAGE_MODE_COPY, &pBlob), RADIENT_STATUS_OK);
+    return pBlob;
+}
+
 RefCntAutoPtr<IRadientDataBlob> MakeTextureDataBlob(Uint32                   Seed,
                                                     const TestTextureParams& Params)
 {

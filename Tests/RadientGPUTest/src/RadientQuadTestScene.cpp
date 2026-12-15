@@ -30,6 +30,7 @@
 #include "Assets/RadientMaterialAssetManager.hpp"
 #include "GLTFResourceManager.hpp"
 #include "GPUTestingEnvironment.hpp"
+#include "RadientGPUTestHelpers.hpp"
 #include "RadientMaterialTestHelpers.hpp"
 #include "RadientStandardMaterialParameters.h"
 #include "RadientTypesX.hpp"
@@ -55,16 +56,6 @@ namespace
 
 constexpr Uint32 OutputWidth  = 256;
 constexpr Uint32 OutputHeight = 64;
-
-RefCntAutoPtr<IRadientDataBlob> MakeBlob(const void* pData, size_t Size)
-{
-    RadientDataBlobCreateInfo CI;
-    CI.pData = pData;
-    CI.Size  = Size;
-    RefCntAutoPtr<IRadientDataBlob> pBlob;
-    EXPECT_EQ(CreateRadientDataBlob(CI, RADIENT_DATA_BLOB_STORAGE_MODE_COPY, &pBlob), RADIENT_STATUS_OK);
-    return pBlob;
-}
 
 } // namespace
 

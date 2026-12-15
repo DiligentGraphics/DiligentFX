@@ -28,10 +28,17 @@
 
 #include "Assets/RadientTextureAssetManager.hpp"
 #include "GLTFResourceManager.hpp"
-#include "RadientAssets.h"
+#include "GPUTestingEnvironment.hpp"
+#include "RadientEngine.h"
 #include "RadientTypesX.hpp"
 #include "RefCntAutoPtr.hpp"
 #include "ThreadSignal.hpp"
+
+#include "gtest/gtest.h"
+
+#include <array>
+#include <cstddef>
+#include <vector>
 
 namespace Diligent
 {
@@ -46,6 +53,28 @@ namespace Testing
 
 namespace RadientGPUTest
 {
+
+// Creates a GPU-backed renderer without requiring a scene or render target.
+class RendererTestBase : public ::testing::Test
+{
+protected:
+    using Pixel = std::array<Uint8, 4>;
+
+    void CreateRenderer(Uint32 AtlasSize);
+    void TearDown() override;
+
+    static void AddMip(RadientTextureDataX& Data, const std::vector<Pixel>& Source);
+
+    GPUTestingEnvironment::ScopedReset  m_AutoReset;
+    IRenderDevice*                      m_pDevice  = nullptr;
+    IDeviceContext*                     m_pContext = nullptr;
+    RefCntAutoPtr<IRadientEngine>       m_pEngine;
+    RefCntAutoPtr<IRadientAssetManager> m_pAssets;
+    RefCntAutoPtr<IRadientRenderer>     m_pRenderer;
+};
+
+// Copies test data so the source may go out of scope before the upload.
+RefCntAutoPtr<IRadientDataBlob> MakeBlob(const void* pData, size_t Size);
 
 struct TestTextureParams
 {
