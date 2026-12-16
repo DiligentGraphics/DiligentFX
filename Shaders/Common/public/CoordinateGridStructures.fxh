@@ -20,7 +20,8 @@ struct CoordinateGridAttribs
     float4 GridMajorColor   DEFAULT_VALUE(float4(0.4f, 0.4f, 0.4f, 1));
     float4 GridMinorColor   DEFAULT_VALUE(float4(0.1f, 0.1f, 0.1f, 1));
     float4 GridScale        DEFAULT_VALUE(float4(1, 1, 1, 0));    // YZ, XZ, XY   
-    float4 GridSubdivision  DEFAULT_VALUE(float4(10, 10, 10, 0)); // YZ, XZ, XY
+    // Subdivision counts for YZ, XZ and XY are rounded to integers and clamped to at least 2.
+    float4 GridSubdivision  DEFAULT_VALUE(float4(10, 10, 10, 0));
 
     float  GridLineWidth    DEFAULT_VALUE(2); // in pixels
     float  GridMinCellWidth DEFAULT_VALUE(4); // in pixels

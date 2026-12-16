@@ -35,39 +35,47 @@ float ComputeRayPlaneIntersection(Ray RayWS, float3 PlaneNormal, float3 PlaneOri
     return dot(PlaneNormal, (PlaneOrigin - RayWS.Origin)) / NdotD;
 }
 
-float MinComponent2(float2 v)
+float ComputeGridCoverage(float2 Coord, float2 InvPixelSize, float LineWidth, float CellSize)
 {
-    return min(v.x, v.y);
-}
+    float2 Distance = abs(Coord - round(Coord / CellSize) * CellSize) * InvPixelSize;
 
-float MaxComponent2(float2 v)
-{
-    return max(v.x, v.y);
+    // Intersect each line with a one-pixel box. A subpixel line can cover
+    // at most its own width, even when centered on the pixel.
+    float2 Coverage = min(saturate(0.5 * (1.0 + LineWidth) - Distance), LineWidth);
+
+    // Count the overlap of horizontal and vertical lines only once.
+    return Coverage.x + Coverage.y - Coverage.x * Coverage.y;
 }
 
 float4 ComputeGrid(float2 PlanePos, float Scale, float Subdivision, CoordinateGridAttribs GridAttribs)
 {
-    float2 Coord = PlanePos * Scale;
-    float2 Magnitude = fwidth(Coord);
+    float2 Coord        = PlanePos * Scale;
+    float2 PixelSize    = max(fwidth(Coord), 1e-10);
+    float2 InvPixelSize = 1.0 / PixelSize;
 
-    float3 ThickColor = GridAttribs.GridMajorColor.xyz;
-    float3 ThinColor  = GridAttribs.GridMinorColor.xyz;
-    float2 LineWidth = 0.5 * Magnitude * GridAttribs.GridLineWidth;
+    // Preserve the integrated coverage of the original triangular line profile.
+    float LineWidth = 0.5 * GridAttribs.GridLineWidth;
 
-    float LodLevel = max(0.0, log10(length(Magnitude) * GridAttribs.GridMinCellWidth / GridAttribs.GridMinCellSize) + 1.0);
-    float LodFade = frac(LodLevel);
+    // Integer subdivisions keep every coarser grid line aligned with a finer line.
+    Subdivision = max(round(Subdivision), 2.0);
 
-    float Lod[3];
-    Lod[0] = GridAttribs.GridMinCellSize * pow(Subdivision, floor(LodLevel));
-    Lod[1] = Lod[0] * Subdivision;
-    Lod[2] = Lod[1] * Subdivision;
+    // Choose the finest spacing that meets the minimum cell width in pixels.
+    float LogSubdivision = log2(Subdivision);
+    float TargetCellSize = length(PixelSize) * GridAttribs.GridMinCellWidth;
+    float LodLevel       = max(0.0, log2(TargetCellSize / GridAttribs.GridMinCellSize) / LogSubdivision + 1.0);
+    float LodFade        = frac(LodLevel);
+    float CellSize       = GridAttribs.GridMinCellSize * exp2(floor(LodLevel) * LogSubdivision);
 
-    float LodAlpha[3];
-    for (int LodIdx = 0; LodIdx < 3; LodIdx++) 
-        LodAlpha[LodIdx] = MaxComponent2(float2(1.0, 1.0) - saturate(abs((fmod(abs(Coord - 0.5 * Lod[LodIdx]), Lod[LodIdx]) - 0.5 * Lod[LodIdx]) / LineWidth)));
+    float Fine   = ComputeGridCoverage(Coord, InvPixelSize, LineWidth, CellSize);
+    float Medium = ComputeGridCoverage(Coord, InvPixelSize, LineWidth, CellSize * Subdivision);
+    float Coarse = ComputeGridCoverage(Coord, InvPixelSize, LineWidth, CellSize * Subdivision * Subdivision);
 
-    return float4(LodAlpha[2] > 0.0 ? ThickColor  : LodAlpha[1] > 0.0 ? lerp(ThickColor, ThinColor, LodFade) : ThinColor,
-                  LodAlpha[2] > 0.0 ? LodAlpha[2] : LodAlpha[1] > 0.0 ? LodAlpha[1] : LodAlpha[0] * (1.0 - LodFade));
+    // Each grid includes the next coarser grid. Fade total and major coverage
+    // together so a major line's edge never replaces a minor line at a crossing.
+    float Alpha         = lerp(Fine, Medium, LodFade);
+    float MajorCoverage = lerp(Medium, Coarse, LodFade);
+    float MajorWeight   = saturate(MajorCoverage / max(Alpha, 1e-6));
+    return float4(lerp(GridAttribs.GridMinorColor.rgb, GridAttribs.GridMajorColor.rgb, MajorWeight), Alpha);
 }
 
 float4 ComputeAxis(float3   AxisDirection, 
