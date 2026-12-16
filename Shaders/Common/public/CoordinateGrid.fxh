@@ -140,10 +140,12 @@ void ComputePlaneIntersectionAttribs(in CameraAttribs Camera,
                                      out float        Alpha)
 {
     float DistToPlane = ComputeRayPlaneIntersection(RayWS, Normal, float3(0.0, 0.0, 0.0));
-    Alpha = DistToPlane > 0.0 ? 1.0 : 0.0;
-        
-    Position = RayWS.Origin + RayWS.Direction * DistToPlane; 
+    Position = RayWS.Origin + RayWS.Direction * DistToPlane;
     float CameraZ = mul(float4(Position, 1.0), Camera.mView).z;
+
+    // Perspective rays start at the eye. When the eye is nearly on the grid,
+    // intersections before the near plane can magnify a grid line into a wedge.
+    Alpha = DistToPlane > 0.0 && CameraZ >= Camera.fNearPlaneZ ? 1.0 : 0.0;
 
     // Note: using minimum depth when TAA is enabled looks bad from the distance
     //       when there is small geometry (e.g. bicycle while spokes)
