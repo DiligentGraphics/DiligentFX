@@ -17,6 +17,31 @@ public final class ImportTest {
         return f.value(result.ppImporter, result.returnValue);
     }
 
+    private static void checkNodeMapping(AssetFixture f, IRadientSceneInstantiation instance, long root,
+                                         RadientAnimationTargetDesc target) {
+        var result = instance.GetState();
+        ok(result.returnValue);
+        var state = result.State;
+        equal(root, state.RootEntity);
+        equal(0L, state.SceneIndex);
+        equal(1L, state.AnimationEntityMapCount);
+        equal(1, state.pAnimationEntityMaps.length);
+        var map = state.pAnimationEntityMaps[0];
+        descriptorEqual(target.Schema, map.Schema);
+        equal(1L, map.MappingCount);
+        equal(new long[]{target.Object}, map.pObjects);
+        var children = f.scene.GetChildren(root, 0, 1);
+        ok(children.returnValue);
+        equal(1L, children.NumChildrenWritten);
+        equal(children.pChildren, map.pEntities);
+
+        // Managed snapshots must not share native storage.
+        map.pEntities[0] = InvalidRadientEntityID;
+        var fresh = instance.GetState();
+        ok(fresh.returnValue);
+        equal(children.pChildren, fresh.State.pAnimationEntityMaps[0].pEntities);
+    }
+
     public static void main(String[] args) {
         run("network resolver factory marshals configuration and engine ownership", () -> {
             RadientNetworkAssetResolverCreateInfo info = new RadientNetworkAssetResolverCreateInfo();
@@ -215,27 +240,35 @@ public final class ImportTest {
             } finally { resolver.close(); }
         });
 
-        run("scene instantiation info stubs return empty outputs without adding an entity", () -> {
+        run("scene instantiation maps the same animation target to each instance without a registry", () -> {
             try (AssetFixture f = new AssetFixture()) {
                 var importer = importer(f);
-                var load = loadInfo("animated.glb");
                 var info = new RadientSceneInstantiateInfo();
-                var imported = importer.ImportSceneWithInfo(load, info);
-                f.keep(imported.ppScene);
+                var imported = importer.ImportSceneWithInfo(loadInfo("animated.glb"), info);
                 f.keep(imported.ppInstantiation);
-                equal(RADIENT_STATUS_UNSUPPORTED, imported.returnValue);
-                equal(null, imported.ppScene);
-                equal(InvalidRadientEntityID, imported.RootEntity);
-                equal(null, imported.ppInstantiation);
+                var asset = f.asset(imported.ppScene, imported.returnValue);
+                check(imported.ppInstantiation != null);
+                if (imported.returnValue == RADIENT_STATUS_PENDING) {
+                    var pending = imported.ppInstantiation.GetState();
+                    equal(RADIENT_STATUS_PENDING, pending.returnValue);
+                    equal(imported.RootEntity, pending.State.RootEntity);
+                    equal(InvalidRadientSceneIndex, pending.State.SceneIndex);
+                    equal(0L, pending.State.AnimationEntityMapCount);
+                    equal(null, pending.State.pAnimationEntityMaps);
+                }
+                f.ready(asset);
+                ok(importer.ProcessPendingImports());
 
-                var loaded = f.manager.LoadScene(load);
-                var asset = f.ready(f.asset(loaded.ppScene, loaded.returnValue));
+                var clips = asset.GetAnimationClips(0, 1);
+                ok(clips.returnValue);
+                var target = f.keep(clips.ppClips[0]).GetDesc().pTargets[0];
                 var instance = importer.InstantiateSceneWithInfo(asset, info);
-                f.keep(instance.ppInstantiation);
-                equal(RADIENT_STATUS_UNSUPPORTED, instance.returnValue);
-                equal(InvalidRadientEntityID, instance.RootEntity);
-                equal(null, instance.ppInstantiation);
-                equal(0L, f.scene.GetRootEntityCount());
+                f.value(instance.ppInstantiation, instance.returnValue);
+                check(imported.RootEntity != instance.RootEntity);
+                importer.close();
+                asset.close();
+                checkNodeMapping(f, imported.ppInstantiation, imported.RootEntity, target);
+                checkNodeMapping(f, instance.ppInstantiation, instance.RootEntity, target);
             }
         });
 
@@ -249,6 +282,13 @@ public final class ImportTest {
                 equal(RADIENT_STATUS_UNSUPPORTED, result.returnValue);
                 equal(null, result.ppScene);
                 equal(InvalidRadientEntityID, result.RootEntity);
+                var withInfo = importer.ImportSceneWithInfo(load, new RadientSceneInstantiateInfo());
+                f.keep(withInfo.ppScene);
+                f.keep(withInfo.ppInstantiation);
+                equal(RADIENT_STATUS_UNSUPPORTED, withInfo.returnValue);
+                equal(null, withInfo.ppScene);
+                equal(InvalidRadientEntityID, withInfo.RootEntity);
+                equal(null, withInfo.ppInstantiation);
                 equal(0L, f.scene.GetRootEntityCount());
             }
         });

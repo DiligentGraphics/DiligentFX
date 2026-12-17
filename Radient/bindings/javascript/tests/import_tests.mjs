@@ -166,31 +166,67 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.ok(Math.abs(value[1] - f.data.number("import.objGreen")) < 1e-6);
     });
 
-    test("scene instantiation info stubs return empty outputs without adding an entity", async t => {
+    test("scene instantiation maps the same animation target to each instance without a registry", async t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const importer = f.keep(f.value(f.engine.CreateSceneImporter(f.writer)));
-        const load = {URI: "/assets/animated.glb"};
-        const imported = importer.ImportSceneWithInfo(load, {});
-        f.keep(imported.value.ppScene);
+        const imported = importer.ImportSceneWithInfo({URI: "/assets/animated.glb"}, {});
+        const asset = f.keep(imported.value.ppScene);
         f.keep(imported.value.ppInstantiation);
-        assert.equal(imported.status, UNSUPPORTED);
-        assert.deepEqual(imported.value, {ppScene: null, RootEntity: constants.InvalidRadientEntityID, ppInstantiation: null});
+        assert.ok(imported.status === OK || imported.status === PENDING);
+        assert.ok(asset !== null && imported.value.ppInstantiation !== null);
+        if (imported.status === PENDING) {
+            const pending = imported.value.ppInstantiation.GetState();
+            assert.equal(pending.status, PENDING);
+            assert.equal(pending.value.RootEntity, imported.value.RootEntity);
+            assert.equal(pending.value.SceneIndex, constants.InvalidRadientSceneIndex);
+            assert.equal(pending.value.AnimationEntityMapCount, 0);
+            assert.equal(pending.value.pAnimationEntityMaps, null);
+        }
+        await f.ready(asset);
+        assert.equal(importer.ProcessPendingImports(), OK);
 
-        const asset = await f.ready(f.asset(f.manager.LoadScene(load)));
-        const instance = importer.InstantiateSceneWithInfo(asset, {});
-        f.keep(instance.value.ppInstantiation);
-        assert.equal(instance.status, UNSUPPORTED);
-        assert.deepEqual(instance.value, {RootEntity: constants.InvalidRadientEntityID, ppInstantiation: null});
-        assert.equal(f.scene.GetRootEntityCount(), 0);
+        const clips = f.value(asset.GetAnimationClips(0, 1));
+        const target = f.keep(clips.ppClips[0]).GetDesc().pTargets[0];
+        const instance = f.value(importer.InstantiateSceneWithInfo(asset, {}));
+        f.keep(instance.ppInstantiation);
+        assert.ok(imported.value.RootEntity !== instance.RootEntity);
+        importer.dispose();
+        asset.dispose();
+        for (const {RootEntity: root, ppInstantiation} of [imported.value, instance]) {
+            const state = f.value(ppInstantiation.GetState());
+            assert.equal(state.RootEntity, root);
+            assert.equal(state.SceneIndex, 0);
+            assert.equal(state.AnimationEntityMapCount, 1);
+            assert.equal(state.pAnimationEntityMaps.length, 1);
+            const map = state.pAnimationEntityMaps[0];
+            assert.deepEqual(map.Schema, target.Schema);
+            assert.equal(map.MappingCount, 1);
+            assert.ok(map.pObjects instanceof BigUint64Array && map.pEntities instanceof BigUint64Array);
+            assert.deepEqual(Array.from(map.pObjects), [target.Object]);
+            const children = f.value(f.scene.GetChildren(root, 0, 1));
+            assert.equal(children.NumChildrenWritten, 1);
+            assert.deepEqual(Array.from(map.pEntities), Array.from(children.pChildren));
+
+            // Managed snapshots must not share native storage.
+            map.pEntities[0] = constants.InvalidRadientEntityID;
+            const fresh = f.value(ppInstantiation.GetState());
+            assert.deepEqual(Array.from(fresh.pAnimationEntityMaps[0].pEntities), Array.from(children.pChildren));
+        }
     });
 
     test("unsupported importers return empty outputs without adding an entity", t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const importer = f.keep(f.value(f.engine.CreateSceneImporter(f.writer)));
-        const result = importer.ImportScene({URI: "/assets/animated.glb", ImporterId: "missing"}, {});
+        const load = {URI: "/assets/animated.glb", ImporterId: "missing"};
+        const result = importer.ImportScene(load, {});
         assert.equal(result.status, UNSUPPORTED);
         assert.equal(result.value.ppScene, null);
         assert.equal(result.value.RootEntity, constants.InvalidRadientEntityID);
+        const withInfo = importer.ImportSceneWithInfo(load, {});
+        f.keep(withInfo.value.ppScene);
+        f.keep(withInfo.value.ppInstantiation);
+        assert.equal(withInfo.status, UNSUPPORTED);
+        assert.deepEqual(withInfo.value, {ppScene: null, RootEntity: constants.InvalidRadientEntityID, ppInstantiation: null});
         assert.equal(f.scene.GetRootEntityCount(), 0);
     });
 

@@ -353,6 +353,20 @@ Use `InstantiateScene()` for an existing scene asset, or `ImportScene()` to load
 and instantiate together. Call `ProcessPendingImports()` to finish pending scene
 instantiations. An optional animation registry receives the imported bindings.
 
+Use `ImportSceneWithInfo()` or `InstantiateSceneWithInfo()` to match animation
+targets to entities in a specific instance. Both return an owned
+`value.ppInstantiation` on success or while pending. Call its `GetState()`
+method to check that instance's status. While pending, only `value.RootEntity`
+is available. Keep the importer alive and call `ProcessPendingImports()` as
+loading progresses.
+
+On success, read `value.pAnimationEntityMaps ?? []` from the snapshot. Match
+`Schema` by value, then look up the target's `Object` in `pObjects`. Each
+matching index in `pEntities` identifies an instance of that object. Both
+arrays are copied `BigUint64Array` values. The maps include nodes, morph
+weights and lights even without an animation registry. Dispose the
+instantiation wrapper after copying the snapshot.
+
 The integration tests load generated GLB and OBJ/MTL files, inspect their scene
 components, and evaluate imported animation in both Node and Chromium.
 

@@ -68,7 +68,8 @@ RADIENT_STATUS CreateNode(IRadientSceneWriter&                              Writ
                           NodeEntityLists*                                  pNodeEntities,
                           LightEntityLists*                                 pLightEntities,
                           SkinEntityLists*                                  pSkinEntities,
-                          MorphAnimationDestinationLists*                   pMorphAnimationDestinations)
+                          MorphAnimationDestinationLists*                   pMorphAnimationDestinations,
+                          RadientImport::SceneInstantiationData*            pInstantiationData)
 {
     if (NodeIndex >= Scene.Nodes.size())
         return RADIENT_STATUS_INVALID_ARGUMENT;
@@ -95,6 +96,14 @@ RADIENT_STATUS CreateNode(IRadientSceneWriter&                              Writ
         (*pNodeEntities)[NodeIndex].push_back(NodeEntity);
     }
 
+    if (pInstantiationData != nullptr)
+    {
+        // Each node can contribute at most one entry to each of the other maps.
+        if (pInstantiationData->Nodes.Objects.size() >= std::numeric_limits<Uint32>::max())
+            return RADIENT_STATUS_FAILED;
+        pInstantiationData->Nodes.Add(NodeIndex, NodeEntity);
+    }
+
     if (Node.Camera)
     {
         Status = Writer.SetCamera(NodeEntity, *Node.Camera);
@@ -108,10 +117,12 @@ RADIENT_STATUS CreateNode(IRadientSceneWriter&                              Writ
         if (RADIENT_FAILED(Status))
             return Status;
 
-        if (pLightEntities != nullptr &&
-            Node.LightIndex != RadientImport::InvalidImportedLightIndex)
+        if (Node.LightIndex != RadientImport::InvalidImportedLightIndex)
         {
-            (*pLightEntities)[Node.LightIndex].push_back(NodeEntity);
+            if (pLightEntities != nullptr)
+                (*pLightEntities)[Node.LightIndex].push_back(NodeEntity);
+            if (pInstantiationData != nullptr)
+                pInstantiationData->Lights.Add(Node.LightIndex, NodeEntity);
         }
     }
 
@@ -154,6 +165,9 @@ RADIENT_STATUS CreateNode(IRadientSceneWriter&                              Writ
             Status = Writer.SetMorph(NodeEntity, RadientMorphComponent{pWeights});
             if (RADIENT_FAILED(Status))
                 return Status;
+
+            if (pInstantiationData != nullptr)
+                pInstantiationData->MorphWeights.Add(NodeIndex, NodeEntity);
 
             if (pMorphAnimationDestinations != nullptr)
             {
@@ -239,7 +253,7 @@ RADIENT_STATUS CreateNode(IRadientSceneWriter&                              Writ
     {
         Status = CreateNode(Writer, Scene, ChildIndex, NodeEntity, NodeDocumentMatrix,
                             SkinPoses, pNodeEntities, pLightEntities, pSkinEntities,
-                            pMorphAnimationDestinations);
+                            pMorphAnimationDestinations, pInstantiationData);
         if (RADIENT_FAILED(Status))
             return Status;
     }
@@ -594,8 +608,12 @@ RADIENT_STATUS InstantiateSceneGraph(const RadientImport::ImportedDocument& Scen
                                      Uint32                                 SceneIndex,
                                      IRadientSceneWriter&                   Writer,
                                      RadientEntityID                        RootEntity,
-                                     IRadientAnimationRegistry*             pAnimationRegistry)
+                                     IRadientAnimationRegistry*             pAnimationRegistry,
+                                     SceneInstantiationData*                pInstantiationData)
 {
+    if (pInstantiationData != nullptr)
+        *pInstantiationData = {};
+
     Uint32         ResolvedSceneIndex = 0;
     RADIENT_STATUS Status             = ResolveSceneIndex(Scene, SceneIndex, ResolvedSceneIndex);
     if (RADIENT_FAILED(Status))
@@ -625,7 +643,8 @@ RADIENT_STATUS InstantiateSceneGraph(const RadientImport::ImportedDocument& Scen
                                 pAnimationRegistry != nullptr ? &NodeEntities : nullptr,
                                 pAnimationRegistry != nullptr ? &LightEntities : nullptr,
                                 pAnimationRegistry != nullptr ? &SkinEntities : nullptr,
-                                pAnimationRegistry != nullptr ? &MorphAnimationDestinations : nullptr);
+                                pAnimationRegistry != nullptr ? &MorphAnimationDestinations : nullptr,
+                                pInstantiationData);
             if (RADIENT_FAILED(Status))
                 return Status;
         }
@@ -637,6 +656,9 @@ RADIENT_STATUS InstantiateSceneGraph(const RadientImport::ImportedDocument& Scen
                 LightEntities, SkinEntities, MorphAnimationDestinations, *pAnimationRegistry);
         }
     }
+
+    if (pInstantiationData != nullptr)
+        pInstantiationData->SceneIndex = ResolvedSceneIndex;
 
     return RADIENT_STATUS_OK;
 }

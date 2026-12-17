@@ -29,6 +29,8 @@
 #include "RadientImportedDocument.hpp"
 #include "RadientSceneImporter.h"
 
+#include <vector>
+
 namespace Diligent
 {
 
@@ -36,6 +38,27 @@ struct IRadientSceneWriter;
 
 namespace RadientImport
 {
+
+/// Optional output collected as each entity and its components are created.
+struct SceneInstantiationData
+{
+    struct EntityMap
+    {
+        std::vector<RadientAnimationObjectID> Objects;
+        std::vector<RadientEntityID>          Entities;
+
+        void Add(RadientAnimationObjectID Object, RadientEntityID Entity)
+        {
+            Objects.push_back(Object);
+            Entities.push_back(Entity);
+        }
+    };
+
+    Uint32    SceneIndex = InvalidRadientSceneIndex;
+    EntityMap Nodes;
+    EntityMap MorphWeights;
+    EntityMap Lights;
+};
 
 /// Instantiates a scene from an imported document under an existing root entity.
 ///
@@ -48,7 +71,8 @@ RADIENT_STATUS InstantiateSceneGraph(const RadientImport::ImportedDocument& Scen
                                      Uint32                                 SceneIndex,
                                      IRadientSceneWriter&                   Writer,
                                      RadientEntityID                        RootEntity,
-                                     IRadientAnimationRegistry*             pAnimationRegistry = nullptr);
+                                     IRadientAnimationRegistry*             pAnimationRegistry = nullptr,
+                                     SceneInstantiationData*                pInstantiationData = nullptr);
 
 } // namespace RadientImport
 

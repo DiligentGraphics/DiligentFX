@@ -127,6 +127,21 @@ transparency. Only sRGB target views encode the output as sRGB.
 Java-created targets have no backing color view or swap chain, so passing one
 returns `RADIENT_STATUS_INVALID_ARGUMENT`.
 
+## Scene instantiation
+
+`ImportSceneWithInfo()` and `InstantiateSceneWithInfo()` return an owned
+`ppInstantiation` on success or while pending. Keep the importer alive and
+call `ProcessPendingImports()` as loading progresses. Check the individual
+request with `ppInstantiation.GetState()`. While `returnValue` is
+`RADIENT_STATUS_PENDING`, only `State.RootEntity` is available.
+
+On success, `State.pAnimationEntityMaps` contains one map per represented
+schema and is null for an empty scene. Match the target's schema by value.
+For every index where `pObjects[i]` equals the target's object ID,
+`pEntities[i]` identifies a corresponding entity in this instance. These
+parallel `long[]` arrays are independent copies and remain valid after you
+close `ppInstantiation`. Collection works without an animation registry.
+
 ## Pixel readback
 
 `IRadientEngine.CreatePixelReadback()` requires a GPU-backed engine. The

@@ -20,7 +20,7 @@ their respective test files; test operations are not moved behind native helpers
 | `MorphTest.java` | `morph_tests.mjs` | 1: delta blobs and offsets, mutable weight snapshots/versioning, validation/defaults, scene-component lifetimes |
 | `SkinningTest.java` | `skinning_tests.mjs` | 2: descriptor copies and pose arrays, deferred commits/versioning, skinning/transpose/defaults/validation, retained scene skin/pose |
 | `NetworkTest.java` | `network_tests.mjs` | 4: factory validation, default routing, retained explicit resolver, disabled redirects |
-| `ImportTest.java` | `import_tests.mjs` | 4: GLB animation and instantiation, OBJ with relative MTL, optional instantiation outputs, unsupported importer outputs |
+| `ImportTest.java` | `import_tests.mjs` | 4: GLB animation and instantiation, OBJ with relative MTL, per-instance animation target mappings and snapshot lifetime, unsupported importer outputs |
 
 [`fixtures.properties`](fixtures.properties) supplies the byte patterns, UTF-8
 names, transform inputs and expected matrix, resource configuration, and component
