@@ -33,6 +33,17 @@ export function registerTests({test, assert, api, constants}) {
         assert.equal(snapshot.Name, "derived default");
     });
 
+    test("redeclared methods preserve both inherited optional output forms", t => {
+        const base = api.CreateMarshalOverrides();
+        const derived = base.QueryInterface(api.IMarshalDerivedOverrides);
+        t.after(() => { derived.dispose(); base.dispose(); });
+        derived.SetValue(41);
+        for (const object of [base, derived]) {
+            assert.equal(object.ReadValue(), 41);
+            assert.deepEqual(object.ReadValueWithCount(), {Value: 42, pCount: 1});
+        }
+    });
+
     test("free functions borrow mutable and const interface references", t => {
         const baseline = api.GetLiveObjectCount();
         const source = api.CreateMarshalObject({Size: 0xfedcba9876543210n}, 0, true).value;
@@ -46,6 +57,27 @@ export function registerTests({test, assert, api, constants}) {
         assert.equal(source.GetSize(), 0x123456789abcdef0n);
         assert.equal(source.GetRefCount(), 2);
         mutable.dispose(); source.dispose();
+        assert.equal(api.GetLiveObjectCount(), baseline);
+    });
+
+    test("optional interface outputs preserve the scalar result and transfer one reference on request", t => {
+        const baseline = api.GetLiveObjectCount();
+        const failed = api.MARSHAL_STATUS.MARSHAL_STATUS_FAILED;
+        const Size = 0xfedcba9876543210n;
+        const source = api.CreateMarshalObject({Size}, 0, true).value;
+        const mutable = source.QueryInterface(api.IMarshalMutableObject);
+        t.after(() => { mutable.dispose(); source.dispose(); });
+        assert.deepEqual(mutable.ReadSize(0), {status: 0, value: Size});
+        assert.equal(source.GetRefCount(), 2);
+        assert.deepEqual(mutable.ReadSizeWithObject(failed), {status: failed, value: {Size, ppObject: null}});
+        const {status, value} = mutable.ReadSizeWithObject(pending);
+        t.after(() => value.ppObject?.dispose());
+        assert.equal(status, pending);
+        assert.equal(value.Size, Size);
+        assert.equal(source.GetRefCount(), 3);
+        mutable.dispose(); source.dispose();
+        assert.equal(value.ppObject.GetSize(), Size);
+        value.ppObject.dispose();
         assert.equal(api.GetLiveObjectCount(), baseline);
     });
 

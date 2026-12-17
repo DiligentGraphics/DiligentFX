@@ -523,7 +523,8 @@ class Generator(BindingAPI):
             result_decl = self.types.get(unalias(d["result"]["type"]).get("name"), {})
             if result != "void" and result_decl.get("policy", {}).get("role") != "status":
                 raise ModelError(f"{name}: output callables require a status or void result")
-        target = f'reinterpret_cast<{owner}*>(self)->{d["name"]}' if owner else name
+        native_name = d.get("native_name", d["name"])
+        target = f'reinterpret_cast<{owner}*>(self)->{native_name}' if owner else name
         call = target + '(' + ', '.join(native_args) + ')'
         if result_pointer:
             body = f'return reinterpret_cast<uintptr_t>({call});'
@@ -688,7 +689,9 @@ class Generator(BindingAPI):
                     raise ModelError(f"{name}: interfaces need one base, an IID, and no data fields")
                 if d.get("policy", {}).get("ownership") != "reference_counted":
                     raise ModelError(f"{name}: interfaces must be reference counted")
-                if any(m["name"] in ("dispose", "disposed", "QueryInterface") for m in d["methods"]):
+                if any(m["name"] in ("dispose", "disposed", "QueryInterface") or
+                       ("native_name" in m and m["name"] in ("constructor", "__proto__", "Query"))
+                       for m in d["methods"]):
                     raise ModelError(f"{name}: method conflicts with the runtime")
                 query = self.export(symbol(name) + '_Query', 'uintptr_t', ['uintptr_t pointer'],
                     'Diligent::IObject* result = nullptr;\n    '

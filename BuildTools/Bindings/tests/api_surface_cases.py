@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from api_surface import build_surface, format_surface
+from binding_model import ModelError
 
 
 class APISurfaceCases(unittest.TestCase):
@@ -147,6 +148,77 @@ class APISurfaceCases(unittest.TestCase):
         field["default"] = "4.5"
         self.assertEqual(self.surface(model, adapters), baseline)
         self.assertNotEqual(baseline, self.surface())
+
+    def test_optional_output_preserves_the_original_method(self):
+        entries = self.surface()["entries"]
+        name = "Diligent::IMarshalMutableObject::ReadSize"
+        plain, full = entries[name], entries[name + "WithObject"]
+        self.assertEqual([p["name"] for p in plain["parameters"]], ["Status", "Size"])
+        self.assertEqual(full["native_name"], "ReadSize")
+        self.assertEqual(full["parameters"][:-1], plain["parameters"])
+        self.assertEqual(full["parameters"][-1], {
+            "name": "ppObject", "type": "Diligent::IMarshalObject**",
+            "policy": {"direction": "out", "lifetime": "caller", "nullable": False, "ownership": "owned"}})
+
+    def test_optional_output_overrides_inherit_both_signatures(self):
+        model = deepcopy(self.model_data)
+        methods = self.declaration(model, "IMarshalDerivedOverrides")["methods"]
+        output = next(m for m in methods if m["name"] == "ReadValue")["parameters"][-1]
+        # Repeating the base default is equivalent to omitting it on the override.
+        output["default"] = "nullptr"
+        output["policy"]["nullable"] = True
+        model["declarations"].reverse()
+        entries = self.surface(model)["entries"]
+        for name in ("ReadValue", "ReadValueWithCount"):
+            self.assertIn("Diligent::IMarshalBaseOverrides::" + name, entries)
+            self.assertNotIn("Diligent::IMarshalDerivedOverrides::" + name, entries)
+
+    def test_optional_output_rejects_incompatible_overrides(self):
+        for change in ("parameter", "policy", "default"):
+            model = deepcopy(self.model_data)
+            methods = self.declaration(model, "IMarshalDerivedOverrides")["methods"]
+            params = next(m for m in methods if m["name"] == "ReadValue")["parameters"]
+            if change == "parameter":
+                params.pop()
+            elif change == "policy":
+                params[-1]["policy"]["direction"] = "in"
+            else:
+                params[-1]["default"] = "OtherDefault()"
+            with self.subTest(change=change), self.assertRaisesRegex(ModelError, "incompatible override"):
+                self.make_generator(model, self.adapters)
+
+    def test_optional_output_requires_configuration_on_the_base(self):
+        adapters = deepcopy(self.adapters)
+        outputs = adapters["optional_outputs"]
+        outputs["Diligent::IMarshalDerivedOverrides::ReadValue"] = outputs.pop("Diligent::IMarshalBaseOverrides::ReadValue")
+        with self.assertRaisesRegex(ModelError, "declaring base interface"):
+            self.make_generator(self.model_data, adapters)
+
+    def test_optional_output_rejects_stale_or_conflicting_adapters(self):
+        name = "Diligent::IMarshalMutableObject::ReadSize"
+        spec = self.adapters["optional_outputs"][name]
+        for outputs, error in [
+                ([], "optional_outputs"),
+                ({name: dict(spec, unknown=True)}, "requires only"),
+                ({name + "Missing": spec}, "directly declared"),
+                ({name: dict(spec, parameter="Size")}, "last parameter"),
+                ({name: dict(spec, method="Read()")}, "invalid optional output"),
+                ({name: dict(spec, method="SetSize")}, "conflicts"),
+                ({name: dict(spec, method="GetSize")}, "conflicts")]:
+            with self.subTest(outputs=outputs), self.assertRaisesRegex(ModelError, error):
+                self.make_generator(self.model_data, dict(self.adapters, optional_outputs=outputs))
+
+    def test_optional_output_requires_a_nullable_output_with_null_default(self):
+        for change in ("default", "direction", "nullable"):
+            model = deepcopy(self.model_data)
+            methods = self.declaration(model, "IMarshalMutableObject")["methods"]
+            output = next(m for m in methods if m["name"] == "ReadSize")["parameters"][-1]
+            if change == "default":
+                output.pop("default")
+            else:
+                output["policy"][change] = "in" if change == "direction" else False
+            with self.subTest(change=change), self.assertRaisesRegex(ModelError, "nullable output pointer"):
+                self.make_generator(model, self.adapters)
 
     def test_check_diffs_without_modifying_baseline_and_update_is_explicit(self):
         surface = self.surface()

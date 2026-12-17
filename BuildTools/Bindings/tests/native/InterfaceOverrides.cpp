@@ -59,6 +59,16 @@ public:
         Size  = m_Desc.Size;
         return MARSHAL_STATUS_PENDING;
     }
+    void DILIGENT_CALL_TYPE ReadValue(Uint32& Value, Uint32* pCount) const override
+    {
+        // Make passing a discarded output distinguishable from omitting the argument.
+        Value = m_Desc.Value;
+        if (pCount != nullptr)
+        {
+            *pCount = 1;
+            ++Value;
+        }
+    }
     void DILIGENT_CALL_TYPE SetValue(Uint32 Value) override { m_Desc.Value = Value; }
 
 private:

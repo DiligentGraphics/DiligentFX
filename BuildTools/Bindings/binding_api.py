@@ -38,7 +38,8 @@ class BindingAPI:
         # Backend selection and policies must not modify the language-neutral model.
         self.types = {d["name"]: deepcopy(d) for d in model["declarations"]}
         if adapters and (not isinstance(adapters, dict) or adapters.get("schema_version") != 1 or
-                         adapters.keys() - {"schema_version", "scoped_bytes", "native_only", "field_policies", "fixed_arguments", "field_count_functions"}):
+                         adapters.keys() - {"schema_version", "scoped_bytes", "native_only", "field_policies",
+                                            "fixed_arguments", "field_count_functions", "optional_outputs"}):
             raise ModelError("Invalid binding adapter configuration")
         self.native_only = set((adapters or {}).get("native_only", []))
         self.fixed_arguments = (adapters or {}).get("fixed_arguments", {})
@@ -74,6 +75,80 @@ class BindingAPI:
                 if any(owner + "::" + method["name"] in self.releases
                        for owner in self.interface_method_owners(declaration["name"], method["name"])):
                     self.releases.add(declaration["name"] + "::" + method["name"])
+        self.configure_optional_outputs((adapters or {}).get("optional_outputs", {}))
+
+    def configure_optional_outputs(self, outputs):
+        """Expose two managed signatures for a method with a trailing optional output."""
+        if not isinstance(outputs, dict):
+            raise ModelError("optional_outputs must map qualified method names to adapters")
+        for name, spec in outputs.items():
+            if not isinstance(spec, dict) or spec.keys() != {"parameter", "method"}:
+                raise ModelError(f"{name}: optional output requires only parameter and method")
+            owner, _, member = name.rpartition("::")
+            interface = self.types.get(owner, {})
+            method = next((m for m in interface.get("methods", []) if m["name"] == member), None)
+            if (interface.get("kind") != "interface" or not method or name in self.scopes or name in self.releases or
+                    method.get("policy", {}).get("binding", "automatic") != "automatic"):
+                raise ModelError(f"{name}: optional output requires a directly declared automatic interface method")
+            if any(base != owner for base in self.interface_method_owners(owner, member)):
+                raise ModelError(f"{name}: configure the optional output on the declaring base interface")
+            alias = spec["method"]
+            if not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", alias):
+                raise ModelError(f"{name}: invalid optional output method name")
+
+            params = method["parameters"]
+            if not params or params[-1]["name"] != spec["parameter"]:
+                raise ModelError(f"{name}: optional output must name the last parameter")
+            output = params[-1]
+            policy = output.get("policy", {})
+            if (unalias(output["type"])["kind"] != "pointer" or output.get("default") != "nullptr" or
+                    policy.get("direction") != "out" or policy.get("nullable") is not True or
+                    policy.get("binding", "automatic") != "automatic" or "length" in policy or
+                    any(p.get("policy", {}).get("written") == output["name"] for p in params)):
+                raise ModelError(f"{name}::{output['name']}: expected a single nullable output pointer defaulted to nullptr")
+
+            # Inherit both wrappers from the declaring interface. Calls through
+            # the base use its default argument and still dispatch virtually.
+            for derived, declaration in self.types.items():
+                if declaration["kind"] != "interface" or owner not in self.interface_method_owners(derived, member):
+                    continue
+                if any(self.interface_method_owners(derived, alias)):
+                    raise ModelError(f"{name}: optional output method {alias} conflicts with an existing method")
+                if derived == owner:
+                    continue
+                override = next((m for m in declaration["methods"] if m["name"] == member), None)
+                if override:
+                    if not self.compatible_optional_override(method, override):
+                        raise ModelError(f"{derived}::{member}: incompatible override of optional output method {name}")
+                    declaration["methods"].remove(override)
+
+            # The ordinary call uses the C++ default. The second call always
+            # supplies storage, even when the value written into it can be null.
+            variant = deepcopy(method)
+            variant["name"] = alias
+            variant["native_name"] = member
+            variant["parameters"][-1].pop("default")
+            variant["parameters"][-1]["policy"]["nullable"] = False
+            params.pop()
+            interface["methods"].append(variant)
+
+    @staticmethod
+    def compatible_optional_override(base, override):
+        """Only share wrappers when the native signature and marshalling contracts agree."""
+        params, others = base["parameters"], override["parameters"]
+        if (base["const"] != override["const"] or base["result"] != override["result"] or
+                base.get("policy") != override.get("policy") or len(params) != len(others)):
+            return False
+        # Parameter names may differ. A C++ override can omit the trailing
+        # default, in which case the model infers a non-null output slot.
+        for index, (param, other) in enumerate(zip(params, others)):
+            if param["type"] != other["type"]:
+                return False
+            if index == len(params) - 1 and other.get("default") is None:
+                return param["policy"] == dict(other.get("policy", {}), nullable=True)
+            if param.get("policy") != other.get("policy") or param.get("default") != other.get("default"):
+                return False
+        return True
 
     def configure_selection(self, field_policies):
         """Apply backend selections without modifying the source model."""

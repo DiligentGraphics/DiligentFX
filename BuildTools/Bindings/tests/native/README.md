@@ -12,7 +12,8 @@ New language backends should reuse this corpus rather than copy its native code.
   Policies for contracts currently selected by only one backend remain in that
   backend's configuration; move them here when another backend selects them.
   Paths are relative to `BuildTools/Bindings`.
-- `Adapters.json` records shared acquire/release contracts for scoped byte access.
+- `Adapters.json` records shared optional outputs, computed field counts, and
+  acquire/release contracts for scoped byte access.
 - Native functions check known values independently of language-side round trips.
   Distinct descriptor shapes and enum value sets remain separate test cases.
 - Language assertions stay in `java/tests` and `javascript/tests`; generator

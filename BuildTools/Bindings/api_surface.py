@@ -96,6 +96,8 @@ def build_surface(generator, *, target):
                   "parameters": [value(p) for p in item["parameters"]]}
         if kind == "method":
             result["const"] = item["const"]
+            if "native_name" in item:
+                result["native_name"] = item["native_name"]
         if policy(item):
             result["policy"] = policy(item)
         if name in generator.scopes:

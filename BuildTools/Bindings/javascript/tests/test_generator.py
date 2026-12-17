@@ -60,6 +60,20 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("IMarshalMutableObject extends IMarshalObject", declarations)
         self.assertIn("Result<IMarshalObject | null>", declarations)
 
+    def test_optional_output_uses_two_signatures_for_one_native_method(self):
+        cpp, _, types = self.emit()
+        self.assertIn("ReadSize(Status: number): Result<bigint>;", types)
+        self.assertIn("ReadSizeWithObject(Status: number): Result<{ Size: bigint; ppObject: IMarshalObject | null }>;", types)
+        self.assertIn("->ReadSize(Status, *reinterpret_cast<Diligent::Uint64*>(Size));", cpp)
+        self.assertEqual(cpp.count("->ReadSize("), 2)
+
+    def test_optional_output_names_cannot_replace_runtime_members(self):
+        for alias in ("dispose", "Query", "constructor", "__proto__"):
+            adapters = deepcopy(ADAPTERS)
+            adapters["optional_outputs"]["Diligent::IMarshalMutableObject::ReadSize"]["method"] = alias
+            with self.subTest(alias=alias), self.assertRaisesRegex(ModelError, "conflicts with the runtime"):
+                self.emit(adapters=adapters)
+
     def test_interface_references_preserve_constness_and_use_nonnull_wrappers(self):
         generator = Generator(MODEL, "BindingTests", ["Interfaces.h"], ADAPTERS)
         cpp, _, types = generator.generate()
@@ -560,7 +574,7 @@ class GeneratorTest(unittest.TestCase):
 
     def test_scope_methods_require_an_explicit_adapter(self):
         with self.assertRaisesRegex(ModelError, "explicit JavaScript adapter"):
-            self.emit(adapters={})
+            self.emit(adapters=dict(ADAPTERS, scoped_bytes={}))
 
     def test_scope_adapter_rejects_wrong_methods_types_and_modes(self):
         for key, value, error in [

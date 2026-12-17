@@ -82,6 +82,22 @@ public final class InterfaceInheritanceTest {
             }
         });
 
+        run("InterfaceInheritance.RedeclaredOptionalOutputsReuseResultTypes", () -> {
+            try (IMarshalBaseOverrides base = CreateMarshalOverrides().ppObject;
+                 IMarshalDerivedOverrides derived = base.QueryInterface(IMarshalDerivedOverrides.class)) {
+                derived.SetValue(41);
+                IMarshalBaseOverrides_ReadValueResult plain = derived.ReadValue();
+                equal(41L, plain.Value);
+                equal(41L, base.ReadValue().Value);
+                IMarshalBaseOverrides_ReadValueWithCountResult counted = derived.ReadValueWithCount();
+                equal(42L, counted.Value);
+                equal(1L, counted.pCount);
+                IMarshalBaseOverrides_ReadValueWithCountResult queried = base.ReadValueWithCount();
+                equal(counted.Value, queried.Value);
+                equal(counted.pCount, queried.pCount);
+            }
+        });
+
         run("InterfaceInheritance.FactoryFailuresAndPendingOutputs", () -> {
             long destroyed = GetDestructionCount();
             MarshalDesc desc = new MarshalDesc();
@@ -134,6 +150,33 @@ public final class InterfaceInheritanceTest {
             }
             equal(0L, GetLiveObjectCount());
             equal(destroyed + 1, GetDestructionCount());
+        });
+
+        run("InterfaceInheritance.OptionalOwnedOutput", () -> {
+            long size = 0xFEDCBA9876543210L;
+            try (IMarshalObject source = create(size, true);
+                 IMarshalMutableObject mutable = source.QueryInterface(IMarshalMutableObject.class)) {
+                IMarshalMutableObject_ReadSizeResult plain = mutable.ReadSize(MARSHAL_STATUS.MARSHAL_STATUS_OK);
+                equal(MARSHAL_STATUS.MARSHAL_STATUS_OK, plain.returnValue);
+                equal(size, plain.Size);
+                equal(3L, source.GetRefCount()); // Includes the active JNI call.
+                IMarshalMutableObject_ReadSizeWithObjectResult failed =
+                    mutable.ReadSizeWithObject(MARSHAL_STATUS.MARSHAL_STATUS_FAILED);
+                equal(MARSHAL_STATUS.MARSHAL_STATUS_FAILED, failed.returnValue);
+                equal(size, failed.Size);
+                equal(null, failed.ppObject);
+                IMarshalMutableObject_ReadSizeWithObjectResult pending =
+                    mutable.ReadSizeWithObject(MARSHAL_STATUS.MARSHAL_STATUS_PENDING);
+                try (IMarshalObject output = pending.ppObject) {
+                    equal(MARSHAL_STATUS.MARSHAL_STATUS_PENDING, pending.returnValue);
+                    equal(size, pending.Size);
+                    equal(4L, source.GetRefCount());
+                    mutable.close();
+                    source.close();
+                    equal(size, output.GetSize());
+                }
+            }
+            equal(0L, GetLiveObjectCount());
         });
 
         run("InterfaceInheritance.InterfaceReferenceArguments", () -> {

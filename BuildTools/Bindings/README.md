@@ -22,7 +22,7 @@ of Radient declarations and language-specific generation:
 - `binding_model.py` validates and attaches semantic policies. It can work with
   the extracted model or with JSON loaded in a process without Clang installed.
 - `binding_api.py` prepares a backend's selected API without modifying the model.
-  It validates scoped-byte, fixed-argument, and field-count adapters and shares
+  It validates optional-output, scoped-byte, fixed-argument, and field-count adapters and shares
   inherited-member lookup, scalar classification, and native C++ type spelling.
   It has no dependency on JavaScript, Wasm, or Clang.
 - `configuration.py` loads common configuration with optional backend extensions.
@@ -405,6 +405,39 @@ or `written`. It describes an element count (bytes for `void*`), not a capacity
 argument supplied by the caller.
 For interface-pointer arrays, `element_nullable` controls null elements separately
 from the array pointer's `nullable` policy; elements are non-nullable by default.
+
+### Optional method outputs
+
+Use `optional_outputs` in the shared adapter configuration when callers should
+choose whether to request a trailing output. For example, given a native
+`ReadSize(Status, Size, ppObject = nullptr)` method with a required size output
+and an optional owned interface output, configure both Java and JavaScript with
+the following entry in `Adapters.json`.
+
+```json
+{
+  "schema_version": 1,
+  "optional_outputs": {
+    "Diligent::IMarshalMutableObject::ReadSize": {
+      "parameter": "ppObject",
+      "method": "ReadSizeWithObject"
+    }
+  }
+}
+```
+
+`ReadSize(Status)` omits the last native argument and preserves the original
+result. `ReadSizeWithObject(Status)` calls the same native method with storage
+for `ppObject` and includes it in the result. The returned pointer can still be
+null. The caller owns a returned strong reference and must dispose of it in
+JavaScript or close it in Java.
+
+The adapter applies to a single trailing, nullable output pointer with a native
+`nullptr` default. Configure it once on the declaring base interface and choose
+a new method name available throughout the inheritance chain. Derived interfaces
+inherit both wrappers. Native overrides may rename parameters or omit the trailing
+default. Calls use the base declaration's default and dispatch virtually.
+The generator rejects incompatible signatures or marshalling policies.
 
 ### Selecting interface methods
 

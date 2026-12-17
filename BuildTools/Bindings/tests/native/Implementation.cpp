@@ -86,6 +86,17 @@ public:
     {
         return Destination.SetSize(GetSize());
     }
+    MARSHAL_STATUS DILIGENT_CALL_TYPE ReadSize(MARSHAL_STATUS Status, Uint64& Size, IMarshalObject** ppObject) override
+    {
+        Size = GetSize();
+        if (ppObject != nullptr)
+        {
+            *ppObject = Status == MARSHAL_STATUS_FAILED ? nullptr : this;
+            if (*ppObject != nullptr)
+                AddRef();
+        }
+        return Status;
+    }
 
 private:
     ~MarshalObject()

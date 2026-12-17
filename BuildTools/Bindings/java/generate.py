@@ -774,7 +774,8 @@ class Generator(BindingAPI):
         result = fn["result"]
         result_info = self.info(result)
         adapter = self.function_adapters.get(qualified) if not owner else None
-        invocation = ((adapter or ("SelfNative.Ptr->" + name if owner else qualified)) +
+        native_name = fn.get("native_name", name)
+        invocation = ((adapter or ("SelfNative.Ptr->" + native_name if owner else qualified)) +
                       "(" + ", ".join((["Env"] if adapter else []) + args) + ")")
         result_kind, result_type = self.shape(result)
         if result_kind == "interface":

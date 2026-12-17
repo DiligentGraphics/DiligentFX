@@ -118,6 +118,7 @@ DILIGENT_BEGIN_INTERFACE(IMarshalMutableObject, IMarshalObject)
     VIRTUAL MARSHAL_STATUS METHOD(SetSize)(THIS_ Uint64 Size) PURE;
     VIRTUAL MARSHAL_STATUS METHOD(CopySizeFrom)(THIS_ const IMarshalObject REF Source) PURE;
     VIRTUAL MARSHAL_STATUS METHOD(CopySizeTo)(THIS_ IMarshalMutableObject REF Destination) CONST PURE;
+    VIRTUAL MARSHAL_STATUS METHOD(ReadSize)(THIS_ MARSHAL_STATUS Status, Uint64 REF Size, IMarshalObject** ppObject DEFAULT_VALUE(nullptr)) PURE;
 };
 DILIGENT_END_INTERFACE
 #include "UndefInterfaceHelperMacros.h"
@@ -125,6 +126,7 @@ DILIGENT_END_INTERFACE
 #    define IMarshalMutableObject_SetSize(This, ...) CALL_IFACE_METHOD(MarshalMutableObject, SetSize, This, __VA_ARGS__)
 #    define IMarshalMutableObject_CopySizeFrom(This, ...) CALL_IFACE_METHOD(MarshalMutableObject, CopySizeFrom, This, __VA_ARGS__)
 #    define IMarshalMutableObject_CopySizeTo(This, ...) CALL_IFACE_METHOD(MarshalMutableObject, CopySizeTo, This, __VA_ARGS__)
+#    define IMarshalMutableObject_ReadSize(This, ...) CALL_IFACE_METHOD(MarshalMutableObject, ReadSize, This, __VA_ARGS__)
 #endif
 
 #include "DefineRefMacro.h"

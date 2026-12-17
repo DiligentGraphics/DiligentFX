@@ -1,5 +1,15 @@
 {
   "schema_version": 1,
+  "optional_outputs": {
+    "Diligent::IMarshalBaseOverrides::ReadValue": {
+      "parameter": "pCount",
+      "method": "ReadValueWithCount"
+    },
+    "Diligent::IMarshalMutableObject::ReadSize": {
+      "parameter": "ppObject",
+      "method": "ReadSizeWithObject"
+    }
+  },
   "scoped_bytes": {
     "Diligent::IMarshalBytes::MapRead": {
       "release": "UnmapRead",

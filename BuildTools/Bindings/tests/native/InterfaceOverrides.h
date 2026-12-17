@@ -70,6 +70,7 @@ DILIGENT_BEGIN_INTERFACE(IMarshalBaseOverrides, IObject)
     VIRTUAL const MarshalObjectAttribs REF METHOD(GetDesc)(THIS) CONST PURE;
     VIRTUAL void METHOD(GetValue)(THIS_ Uint32 REF Value) CONST PURE;
     VIRTUAL MARSHAL_STATUS METHOD(GetValues)(THIS_ Uint32 REF Value, Uint64 REF Size) CONST PURE;
+    VIRTUAL void METHOD(ReadValue)(THIS_ Uint32 REF Value, Uint32* pCount DEFAULT_VALUE(nullptr)) CONST PURE;
 };
 DILIGENT_END_INTERFACE
 #include "UndefInterfaceHelperMacros.h"
@@ -77,6 +78,7 @@ DILIGENT_END_INTERFACE
 #    define IMarshalBaseOverrides_GetDesc(This) CALL_IFACE_METHOD(MarshalBaseOverrides, GetDesc, This)
 #    define IMarshalBaseOverrides_GetValue(This, ...) CALL_IFACE_METHOD(MarshalBaseOverrides, GetValue, This, __VA_ARGS__)
 #    define IMarshalBaseOverrides_GetValues(This, ...) CALL_IFACE_METHOD(MarshalBaseOverrides, GetValues, This, __VA_ARGS__)
+#    define IMarshalBaseOverrides_ReadValue(This, ...) CALL_IFACE_METHOD(MarshalBaseOverrides, ReadValue, This, __VA_ARGS__)
 #endif
 
 #define DILIGENT_INTERFACE_NAME IMarshalDerivedOverrides
@@ -92,6 +94,8 @@ DILIGENT_BEGIN_INTERFACE(IMarshalDerivedOverrides, IMarshalBaseOverrides)
     virtual const MarshalObjectDesc& METHOD(GetDesc)() const override = 0;
     virtual void METHOD(GetValue)(Uint32& Value) const override = 0;
     virtual MARSHAL_STATUS METHOD(GetValues)(Uint32& Value, Uint64& Size) const override = 0;
+    // The override renames both outputs and omits the base declaration's default.
+    virtual void METHOD(ReadValue)(Uint32& Result, Uint32* pLength) const override = 0;
 #endif
     VIRTUAL void METHOD(SetValue)(THIS_ Uint32 Value) PURE;
 };
@@ -101,6 +105,7 @@ DILIGENT_END_INTERFACE
 #    define IMarshalDerivedOverrides_GetDesc(This) ((const MarshalObjectDesc*)IMarshalBaseOverrides_GetDesc(This))
 #    define IMarshalDerivedOverrides_GetValue(This, ...) IMarshalBaseOverrides_GetValue(This, __VA_ARGS__)
 #    define IMarshalDerivedOverrides_GetValues(This, ...) IMarshalBaseOverrides_GetValues(This, __VA_ARGS__)
+#    define IMarshalDerivedOverrides_ReadValue(This, ...) IMarshalBaseOverrides_ReadValue(This, __VA_ARGS__)
 #    define IMarshalDerivedOverrides_SetValue(This, ...) CALL_IFACE_METHOD(MarshalDerivedOverrides, SetValue, This, __VA_ARGS__)
 #endif
 
