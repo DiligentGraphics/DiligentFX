@@ -35,53 +35,77 @@ float ComputeRayPlaneIntersection(Ray RayWS, float3 PlaneNormal, float3 PlaneOri
     return dot(PlaneNormal, (PlaneOrigin - RayWS.Origin)) / NdotD;
 }
 
-float ComputeGridCoverage(float2 Coord, float2 InvPixelSize, float LineWidth, float CellSize)
+float2 GridLineDistance(float2 Coord, float CellSize)
 {
-    float2 Distance = abs(Coord - round(Coord / CellSize) * CellSize) * InvPixelSize;
+    return abs(Coord - round(Coord / CellSize) * CellSize);
+}
 
+float ComputeGridCoverage(float2 DistanceInPixels, float LineWidth)
+{
     // Intersect each line with a one-pixel box. A subpixel line can cover
     // at most its own width, even when centered on the pixel.
-    float2 Coverage = min(saturate(0.5 * (1.0 + LineWidth) - Distance), LineWidth);
+    float2 Coverage = min(saturate(0.5 * (1.0 + LineWidth) - DistanceInPixels), LineWidth);
 
     // Count the overlap of horizontal and vertical lines only once.
     return Coverage.x + Coverage.y - Coverage.x * Coverage.y;
 }
 
-float4 ComputeGrid(float2 PlanePos, float Scale, float Subdivision, CoordinateGridAttribs GridAttribs)
+float4 ComputeGrid(float2 PlanePos, float PlaneAlpha, float Scale, float Subdivision, CoordinateGridAttribs GridAttribs)
 {
-    float2 Coord        = PlanePos * Scale;
-    float2 PixelSize    = max(fwidth(Coord), 1e-10);
-    float2 InvPixelSize = 1.0 / PixelSize;
+    float2 Coord          = PlanePos * Scale;
+    float2 PixelSize      = max(fwidth(Coord), 1e-10);
+    float  TargetCellSize = length(PixelSize) * GridAttribs.GridMinCellWidth;
 
-    // Preserve the integrated coverage of the original triangular line profile.
-    float LineWidth = 0.5 * GridAttribs.GridLineWidth;
+    // Include the footprint in the condition so FXC keeps the derivatives
+    // outside divergent control flow at silhouettes and the horizon.
+    float4 Result = float4(0.0, 0.0, 0.0, 0.0);
+    [branch]
+    if (PlaneAlpha > 0.0 && TargetCellSize >= 0.0)
+    {
+        float2 InvPixelSize = 1.0 / PixelSize;
 
-    // Integer subdivisions keep every coarser grid line aligned with a finer line.
-    Subdivision = max(round(Subdivision), 2.0);
+        // Preserve the integrated coverage of the original triangular line profile.
+        float LineWidth = 0.5 * GridAttribs.GridLineWidth;
 
-    // Choose the finest spacing that meets the minimum cell width in pixels.
-    float LogSubdivision = log2(Subdivision);
-    float TargetCellSize = length(PixelSize) * GridAttribs.GridMinCellWidth;
-    float LodLevel       = max(0.0, log2(TargetCellSize / GridAttribs.GridMinCellSize) / LogSubdivision + 1.0);
-    float LodFade        = frac(LodLevel);
-    float CellSize       = GridAttribs.GridMinCellSize * exp2(floor(LodLevel) * LogSubdivision);
+        // Integer subdivisions keep every coarser grid line aligned with a finer line.
+        Subdivision = max(round(Subdivision), 2.0);
 
-    float Fine   = ComputeGridCoverage(Coord, InvPixelSize, LineWidth, CellSize);
-    float Medium = ComputeGridCoverage(Coord, InvPixelSize, LineWidth, CellSize * Subdivision);
-    float Coarse = ComputeGridCoverage(Coord, InvPixelSize, LineWidth, CellSize * Subdivision * Subdivision);
+        // Choose the finest spacing that meets the minimum cell width in pixels.
+        float LogSubdivision = log2(Subdivision);
+        float LodLevel       = max(0.0, log2(TargetCellSize / GridAttribs.GridMinCellSize) / LogSubdivision + 1.0);
+        float LodFade        = frac(LodLevel);
+        float CellSize       = GridAttribs.GridMinCellSize * exp2(floor(LodLevel) * LogSubdivision);
 
-    // Each grid includes the next coarser grid. Fade total and major coverage
-    // together so a major line's edge never replaces a minor line at a crossing.
-    float Alpha         = lerp(Fine, Medium, LodFade);
-    float MajorCoverage = lerp(Medium, Coarse, LodFade);
-    float MajorWeight   = saturate(MajorCoverage / max(Alpha, 1e-6));
-    return float4(lerp(GridAttribs.GridMinorColor.rgb, GridAttribs.GridMajorColor.rgb, MajorWeight), Alpha);
+        float2 FineDistance   = GridLineDistance(Coord, CellSize);
+        float2 MediumDistance = GridLineDistance(Coord, CellSize * Subdivision);
+        float  Fine           = ComputeGridCoverage(FineDistance * InvPixelSize, LineWidth);
+        float  Medium         = ComputeGridCoverage(MediumDistance * InvPixelSize, LineWidth);
+        float  Alpha          = lerp(Fine, Medium, LodFade);
+
+        // Every coarse line is also a medium line. Expand the test slightly
+        // to allow for rounding when the grid is far from the world origin.
+        float2 Radius = 0.5 * (1.0 + LineWidth) * PixelSize + abs(Coord) * 1e-6;
+        float3 Color  = GridAttribs.GridMinorColor.rgb;
+        [branch]
+        if (any(Less(MediumDistance, Radius)))
+        {
+            // Fade total and major coverage together to preserve minor lines at crossings.
+            float2 CoarseDistance = GridLineDistance(Coord, CellSize * Subdivision * Subdivision);
+            float  Coarse         = ComputeGridCoverage(CoarseDistance * InvPixelSize, LineWidth);
+            float  MajorCoverage  = lerp(Medium, Coarse, LodFade);
+            float  MajorWeight    = saturate(MajorCoverage / max(Alpha, 1e-6));
+            Color = lerp(Color, GridAttribs.GridMajorColor.rgb, MajorWeight);
+        }
+        Result = float4(Color, Alpha);
+    }
+    return Result * PlaneAlpha;
 }
 
 float4 ComputeAxis(float3   AxisDirection, 
                    Ray      ViewRay,
                    float    AxisLen,
                    float    PixelSize,
+                   float    WidthScale,
                    float    MaxCameraZ,
                    float    CameraZRange,
                    float4x4 CameraView,
@@ -96,7 +120,13 @@ float4 ComputeAxis(float3   AxisDirection,
     float  Denom = dot(Cross, Cross);
     
     float4 AxisRGBA = float4(0.0, 0.0, 0.0, 0.0);
-    if (abs(Denom) > 1e-7)
+
+    // In perspective, DistFromCamera * length(Cross) <= length(cross(Delta, AxisDirection)).
+    // Keep nearly parallel rays on the full path because the distance calculation clamps length(Cross).
+    const float MinCrossLength = 0.001;
+    float DistanceNumerator = abs(dot(Delta, Cross));
+    [branch]
+    if (Denom > 1e-7 && (Denom < MinCrossLength * MinCrossLength || DistanceNumerator <= PixelSize * WidthScale))
     {
         // Distance from the camera to the point on the camera ray that is closest to the axis ray
         float DistFromCamera = dot(cross(Delta, AxisDirection), Cross) / Denom;
@@ -108,7 +138,7 @@ float4 ComputeAxis(float3   AxisDirection,
             float3 AxisPos = AxisOrigin + AxisDirection * DistFromOrigin;
 
             // Shortest distance between the axis and the view ray
-            float DistToAxis = abs(dot(Delta, Cross)) / max(length(Cross), 0.001);
+            float DistToAxis = DistanceNumerator / max(length(Cross), MinCrossLength);
 
             // Axis width in world space
             float AxisWidth = PixelSize;
@@ -177,55 +207,66 @@ float4 ComputeCoordinateGrid(in float2                f2NormalizedXY,
     float  PlaneAlpha[3];
     
     float PixelSize = length(Camera.f4ViewportSize.zw / float2(Camera.mProj[0][0], Camera.mProj[1][1]));
-    float CameraZ0 = DepthToCameraZ(MinDepth, Camera.mProj);
-    float CameraZ1 = DepthToCameraZ(MaxDepth, Camera.mProj);
-    float MinCameraZ = min(CameraZ0, CameraZ1);
-    float MaxCameraZ = max(CameraZ0, CameraZ1);
-    float CameraZRange = max(MaxCameraZ - MinCameraZ, 1e-6);
+
+    // The depth bounds coincide without jitter and in constant-depth regions.
+    float MaxCameraZ   = DepthToCameraZ(MinDepth, Camera.mProj);
+    float CameraZRange = 1e-6;
+    [branch]
+    if (MinDepth != MaxDepth)
+    {
+        float OtherCameraZ = DepthToCameraZ(MaxDepth, Camera.mProj);
+        CameraZRange       = max(abs(OtherCameraZ - MaxCameraZ), 1e-6);
+        MaxCameraZ         = max(MaxCameraZ, OtherCameraZ);
+    }
 
     ComputePlaneIntersectionAttribs(Camera, RayWS, float3(1.0, 0.0, 0.0), MaxCameraZ, CameraZRange, Positions[0], PlaneAlpha[0]);
     ComputePlaneIntersectionAttribs(Camera, RayWS, float3(0.0, 1.0, 0.0), MaxCameraZ, CameraZRange, Positions[1], PlaneAlpha[1]);
     ComputePlaneIntersectionAttribs(Camera, RayWS, float3(0.0, 0.0, 1.0), MaxCameraZ, CameraZRange, Positions[2], PlaneAlpha[2]);
+
+    // For each axis, the L1 norm of cross(CameraPosition, AxisDirection) is the
+    // sum of the other two absolute coordinates. Compute all three bounds together.
+    float3 AbsCameraPos = abs(Camera.f4Position.xyz);
+    float3 WidthScale   = Camera.mProj[3][3] == 0.0 ? AbsCameraPos.yzx + AbsCameraPos.zxy : float3(1.0, 1.0, 1.0);
 
     float4 GridResult = float4(0.0, 0.0, 0.0, 0.0);
     float4 AxisResult = float4(0.0, 0.0, 0.0, 0.0);
     
 #if COORDINATE_GRID_AXIS_X
     {
-        AxisResult += ComputeAxis(float3(1.0, 0.0, 0.0), RayWS, Camera.fFarPlaneZ, PixelSize * GridAttribs.XAxisWidth, MaxCameraZ, 
+        AxisResult += ComputeAxis(float3(1.0, 0.0, 0.0), RayWS, Camera.fFarPlaneZ, PixelSize * GridAttribs.XAxisWidth, WidthScale.x, MaxCameraZ,
                                   CameraZRange, Camera.mView, Camera.mProj, GridAttribs.PositiveXAxisColor.rgb, GridAttribs.NegativeXAxisColor.rgb);
     }
 #endif
 
 #if COORDINATE_GRID_AXIS_Y
     {
-        AxisResult += ComputeAxis(float3(0.0, 1.0, 0.0), RayWS, Camera.fFarPlaneZ, PixelSize * GridAttribs.YAxisWidth, MaxCameraZ, 
+        AxisResult += ComputeAxis(float3(0.0, 1.0, 0.0), RayWS, Camera.fFarPlaneZ, PixelSize * GridAttribs.YAxisWidth, WidthScale.y, MaxCameraZ,
                                   CameraZRange, Camera.mView, Camera.mProj, GridAttribs.PositiveYAxisColor.rgb, GridAttribs.NegativeYAxisColor.rgb);
     }
 #endif
 
 #if COORDINATE_GRID_AXIS_Z
     {
-        AxisResult += ComputeAxis(float3(0.0, 0.0, 1.0), RayWS, Camera.fFarPlaneZ, PixelSize * GridAttribs.ZAxisWidth, MaxCameraZ,
+        AxisResult += ComputeAxis(float3(0.0, 0.0, 1.0), RayWS, Camera.fFarPlaneZ, PixelSize * GridAttribs.ZAxisWidth, WidthScale.z, MaxCameraZ,
                                   CameraZRange, Camera.mView, Camera.mProj, GridAttribs.PositiveZAxisColor.rgb, GridAttribs.NegativeZAxisColor.rgb);
     }
 #endif
 
 #if COORDINATE_GRID_PLANE_YZ
     {
-        GridResult += ComputeGrid(Positions[0].yz, GridAttribs.GridScale.x, GridAttribs.GridSubdivision.x, GridAttribs) * PlaneAlpha[0];
+        GridResult += ComputeGrid(Positions[0].yz, PlaneAlpha[0], GridAttribs.GridScale.x, GridAttribs.GridSubdivision.x, GridAttribs);
     }
 #endif 
 
 #if COORDINATE_GRID_PLANE_XZ
     {
-        GridResult += ComputeGrid(Positions[1].xz, GridAttribs.GridScale.y, GridAttribs.GridSubdivision.y, GridAttribs) * PlaneAlpha[1];
+        GridResult += ComputeGrid(Positions[1].xz, PlaneAlpha[1], GridAttribs.GridScale.y, GridAttribs.GridSubdivision.y, GridAttribs);
     }
 #endif
 
 #if COORDINATE_GRID_PLANE_XY
     {
-        GridResult += ComputeGrid(Positions[2].xy, GridAttribs.GridScale.z, GridAttribs.GridSubdivision.z, GridAttribs) * PlaneAlpha[2]; 
+        GridResult += ComputeGrid(Positions[2].xy, PlaneAlpha[2], GridAttribs.GridScale.z, GridAttribs.GridSubdivision.z, GridAttribs);
     }
 #endif
 
