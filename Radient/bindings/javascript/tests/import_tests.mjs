@@ -166,6 +166,24 @@ export function registerTests({test, assert, api, constants, testData, wasm}) {
         assert.ok(Math.abs(value[1] - f.data.number("import.objGreen")) < 1e-6);
     });
 
+    test("scene instantiation info stubs return empty outputs without adding an entity", async t => {
+        const f = createAssetFixture(t, api, assert, constants, testData);
+        const importer = f.keep(f.value(f.engine.CreateSceneImporter(f.writer)));
+        const load = {URI: "/assets/animated.glb"};
+        const imported = importer.ImportSceneWithInfo(load, {});
+        f.keep(imported.value.ppScene);
+        f.keep(imported.value.ppInstantiation);
+        assert.equal(imported.status, UNSUPPORTED);
+        assert.deepEqual(imported.value, {ppScene: null, RootEntity: constants.InvalidRadientEntityID, ppInstantiation: null});
+
+        const asset = await f.ready(f.asset(f.manager.LoadScene(load)));
+        const instance = importer.InstantiateSceneWithInfo(asset, {});
+        f.keep(instance.value.ppInstantiation);
+        assert.equal(instance.status, UNSUPPORTED);
+        assert.deepEqual(instance.value, {RootEntity: constants.InvalidRadientEntityID, ppInstantiation: null});
+        assert.equal(f.scene.GetRootEntityCount(), 0);
+    });
+
     test("unsupported importers return empty outputs without adding an entity", t => {
         const f = createAssetFixture(t, api, assert, constants, testData);
         const importer = f.keep(f.value(f.engine.CreateSceneImporter(f.writer)));

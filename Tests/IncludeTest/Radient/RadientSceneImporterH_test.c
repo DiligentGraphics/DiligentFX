@@ -43,8 +43,8 @@ void RadientSceneImporter_C_TestMacros(IRadientSceneImporter* pImporter)
     RadientEntityID             RootEntity      = 0;
     RADIENT_STATUS              Status          = RADIENT_STATUS_OK;
 
-    Status = IRadientSceneImporter_ImportScene(pImporter, &LoadInfo, &InstantiateInfo, &pModel, &RootEntity);
-    Status = IRadientSceneImporter_InstantiateScene(pImporter, pModel, &InstantiateInfo, &RootEntity);
+    Status = IRadientSceneImporter_ImportScene(pImporter, &LoadInfo, &InstantiateInfo, &pModel, &RootEntity, 0);
+    Status = IRadientSceneImporter_InstantiateScene(pImporter, pModel, &InstantiateInfo, &RootEntity, 0);
 
     (void)pModel;
     (void)Status;

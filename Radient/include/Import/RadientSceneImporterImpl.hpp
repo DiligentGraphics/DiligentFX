@@ -55,11 +55,13 @@ public:
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE ImportScene(const RadientSceneLoadInfo&        LoadInfo,
                                                           const RadientSceneInstantiateInfo& InstantiateInfo,
                                                           IRadientSceneAsset**               ppScene,
-                                                          RadientEntityID&                   RootEntity) override final;
+                                                          RadientEntityID&                   RootEntity,
+                                                          IRadientSceneInstantiation**       ppInstantiation) override final;
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE InstantiateScene(IRadientSceneAsset*                pScene,
                                                                const RadientSceneInstantiateInfo& InstantiateInfo,
-                                                               RadientEntityID&                   RootEntity) override final;
+                                                               RadientEntityID&                   RootEntity,
+                                                               IRadientSceneInstantiation**       ppInstantiation) override final;
 
     virtual RADIENT_STATUS DILIGENT_CALL_TYPE ProcessPendingImports() override final;
 

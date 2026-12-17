@@ -215,6 +215,30 @@ public final class ImportTest {
             } finally { resolver.close(); }
         });
 
+        run("scene instantiation info stubs return empty outputs without adding an entity", () -> {
+            try (AssetFixture f = new AssetFixture()) {
+                var importer = importer(f);
+                var load = loadInfo("animated.glb");
+                var info = new RadientSceneInstantiateInfo();
+                var imported = importer.ImportSceneWithInfo(load, info);
+                f.keep(imported.ppScene);
+                f.keep(imported.ppInstantiation);
+                equal(RADIENT_STATUS_UNSUPPORTED, imported.returnValue);
+                equal(null, imported.ppScene);
+                equal(InvalidRadientEntityID, imported.RootEntity);
+                equal(null, imported.ppInstantiation);
+
+                var loaded = f.manager.LoadScene(load);
+                var asset = f.ready(f.asset(loaded.ppScene, loaded.returnValue));
+                var instance = importer.InstantiateSceneWithInfo(asset, info);
+                f.keep(instance.ppInstantiation);
+                equal(RADIENT_STATUS_UNSUPPORTED, instance.returnValue);
+                equal(InvalidRadientEntityID, instance.RootEntity);
+                equal(null, instance.ppInstantiation);
+                equal(0L, f.scene.GetRootEntityCount());
+            }
+        });
+
         run("unsupported importers return empty outputs without adding an entity", () -> {
             try (AssetFixture f = new AssetFixture()) {
                 var importer = importer(f);

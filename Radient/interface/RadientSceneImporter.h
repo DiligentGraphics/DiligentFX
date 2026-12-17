@@ -40,6 +40,99 @@ struct IRadientSceneImporter;
 /// Uses the imported scene asset's default scene.
 static DILIGENT_CONSTEXPR Uint32 InvalidRadientSceneIndex = ~0u;
 
+/// Maps authored animation objects in one schema to instantiated scene entities.
+///
+/// Each pair (pObjects[i], pEntities[i]) occurs once. An object may occur in
+/// multiple pairs when the selected scene instantiates it more than once.
+/// Objects absent from the selected scene have no entries.
+struct RadientAnimationEntityMap
+{
+    /// Object namespace used by RadientAnimationTargetDesc::Schema.
+    RadientAnimationSchemaID Schema DEFAULT_INITIALIZER(InvalidRadientAnimationSchemaID);
+
+    /// Authored identifiers matching RadientAnimationTargetDesc::Object.
+    const RadientAnimationObjectID* pObjects DEFAULT_INITIALIZER(nullptr);
+
+    /// Corresponding entity IDs in the destination scene.
+    const RadientEntityID* pEntities DEFAULT_INITIALIZER(nullptr);
+
+    /// Number of elements in each array.
+    Uint32 MappingCount DEFAULT_INITIALIZER(0);
+};
+typedef struct RadientAnimationEntityMap RadientAnimationEntityMap;
+
+
+/// Snapshot of a single scene instantiation.
+struct RadientSceneInstantiationState
+{
+    /// Import root returned by ImportScene() or InstantiateScene(). The root
+    /// is available while pending and on success. It has no authored object.
+    RadientEntityID RootEntity DEFAULT_INITIALIZER(InvalidRadientEntityID);
+
+    /// Resolved scene index on success, including when the default was requested.
+    Uint32 SceneIndex DEFAULT_INITIALIZER(InvalidRadientSceneIndex);
+
+    /// At most one map per animation schema. All maps become available together
+    /// when instantiation succeeds.
+    const RadientAnimationEntityMap* pAnimationEntityMaps DEFAULT_INITIALIZER(nullptr);
+
+    /// Number of elements in pAnimationEntityMaps.
+    Uint32 AnimationEntityMapCount DEFAULT_INITIALIZER(0);
+};
+typedef struct RadientSceneInstantiationState RadientSceneInstantiationState;
+
+
+// {148155C3-B658-4866-8AC4-852919A59888}
+static DILIGENT_CONSTEXPR INTERFACE_ID IID_RadientSceneInstantiation =
+    {0x148155c3, 0xb658, 0x4866, {0x8a, 0xc4, 0x85, 0x29, 0x19, 0xa5, 0x98, 0x88}};
+
+
+#define DILIGENT_INTERFACE_NAME IRadientSceneInstantiation
+#include "../../../DiligentCore/Primitives/interface/DefineInterfaceHelperMacros.h"
+
+#define IRadientSceneInstantiationInclusiveMethods \
+    IObjectInclusiveMethods;                       \
+    IRadientSceneInstantiationMethods RadientSceneInstantiation
+
+// clang-format off
+
+/// Provides the status and result of a single scene instantiation.
+///
+/// The animation entity maps include authored objects even when no clip targets
+/// them. They do not report channel binding success or track subsequent scene edits.
+///
+/// - RadientNodeAnimationSchemaID maps each node to its entity, including
+///   skeleton joint nodes present in the scene hierarchy.
+/// - RadientMorphWeightsAnimationSchemaID maps a node to the entity owning
+///   its morph component.
+/// - RadientLightAnimationSchemaID maps a light to every entity that instantiates it.
+DILIGENT_BEGIN_INTERFACE(IRadientSceneInstantiation, IObject)
+{
+    /// Writes a snapshot to State and returns the corresponding instantiation status.
+    /// This method is thread-safe. Concurrent calls must use separate output objects.
+    ///
+    /// - RADIENT_STATUS_PENDING sets only RootEntity and leaves all other fields
+    ///   at their default values.
+    /// - RADIENT_STATUS_OK returns the complete state. All referenced arrays
+    ///   are immutable and remain valid for the lifetime of this object.
+    /// - On failure, State is reset to its default values and the method returns
+    ///   the instantiation error, including RADIENT_STATUS_CANCELLED if the
+    ///   importer was destroyed while the request was pending.
+    VIRTUAL RADIENT_STATUS METHOD(GetState)(THIS_ RadientSceneInstantiationState REF State) CONST PURE;
+};
+DILIGENT_END_INTERFACE
+
+#include "../../../DiligentCore/Primitives/interface/UndefInterfaceHelperMacros.h"
+
+#if DILIGENT_C_INTERFACE
+
+#    define IRadientSceneInstantiation_GetState(This, ...) CALL_IFACE_METHOD(RadientSceneInstantiation, GetState, This, __VA_ARGS__)
+
+#endif
+
+// clang-format on
+
+
 /// Imported scene instantiation attributes.
 struct RadientSceneInstantiateInfo
 {
@@ -96,6 +189,15 @@ static DILIGENT_CONSTEXPR INTERFACE_ID IID_RadientSceneImporter =
 /// omitted without preventing an otherwise valid scene from being imported.
 /// Caller-contract, cancellation, global-state, and storage failures are still
 /// reported to the caller.
+///
+/// ImportScene() and InstantiateScene() skip animation entity map collection
+/// when ppInstantiation is null. Otherwise, the importer collects the maps
+/// independently of the animation registry.
+///
+/// On RADIENT_STATUS_OK or RADIENT_STATUS_PENDING, *ppInstantiation receives
+/// a strong reference to the instantiation object if requested. The importer
+/// retains its own reference while the request is pending. On immediate failure,
+/// the importer sets the requested output to null.
 DILIGENT_BEGIN_INTERFACE(IRadientSceneImporter, IObject)
 {
     /// Loads a scene asset from a URI and instantiates its scene graph.
@@ -105,7 +207,8 @@ DILIGENT_BEGIN_INTERFACE(IRadientSceneImporter, IObject)
                                                const RadientSceneLoadInfo REF        LoadInfo,
                                                const RadientSceneInstantiateInfo REF InstantiateInfo,
                                                IRadientSceneAsset**                  ppScene,
-                                               RadientEntityID REF                   RootEntity) PURE;
+                                               RadientEntityID REF                   RootEntity,
+                                               IRadientSceneInstantiation**          ppInstantiation DEFAULT_VALUE(nullptr)) PURE;
 
     /// Instantiates a previously loaded scene asset into the scene graph.
     /// If the scene metadata is still loading, this method creates the import root,
@@ -113,7 +216,8 @@ DILIGENT_BEGIN_INTERFACE(IRadientSceneImporter, IObject)
     VIRTUAL RADIENT_STATUS METHOD(InstantiateScene)(THIS_
                                                     IRadientSceneAsset*                   pScene,
                                                     const RadientSceneInstantiateInfo REF InstantiateInfo,
-                                                    RadientEntityID REF                   RootEntity) PURE;
+                                                    RadientEntityID REF                   RootEntity,
+                                                    IRadientSceneInstantiation**          ppInstantiation DEFAULT_VALUE(nullptr)) PURE;
 
     /// Completes pending asynchronous imports whose assets have finished loading.
     VIRTUAL RADIENT_STATUS METHOD(ProcessPendingImports)(THIS) PURE;

@@ -92,6 +92,13 @@ class RadientGenerationTest(unittest.TestCase):
             self.assertNotIn(name, types)
             self.assertNotIn(name, js)
 
+    def test_scene_instantiation_snapshots_preserve_64_bit_ids(self):
+        _, _, types = Generator(MODEL, "Radient", ["Radient.h"], ADAPTERS).generate()
+        self.assertIn("GetState(): Result<StructSnapshot<RadientSceneInstantiationState>>", types)
+        self.assertIn("pAnimationEntityMaps: Array<StructSnapshot<RadientAnimationEntityMap>> | null", types)
+        self.assertIn("pObjects: BigUint64Array | null", types)
+        self.assertIn("pEntities: BigUint64Array | null", types)
+
     def test_resource_configuration_uses_native_defaults_and_integer_widths(self):
         cpp, _, types = Generator(MODEL, "Radient", ["Radient.h"], ADAPTERS).generate()
         self.assertIn("Resources?: RadientResourceManagerCreateInfo", types)

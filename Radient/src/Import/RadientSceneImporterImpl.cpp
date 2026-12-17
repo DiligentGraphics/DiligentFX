@@ -59,13 +59,20 @@ RefCntAutoPtr<IRadientSceneImporter> RadientSceneImporterImpl::Create(IRadientAs
 RADIENT_STATUS RadientSceneImporterImpl::ImportScene(const RadientSceneLoadInfo&        LoadInfo,
                                                      const RadientSceneInstantiateInfo& InstantiateInfo,
                                                      IRadientSceneAsset**               ppScene,
-                                                     RadientEntityID&                   RootEntity)
+                                                     RadientEntityID&                   RootEntity,
+                                                     IRadientSceneInstantiation**       ppInstantiation)
 {
+    if (ppInstantiation != nullptr)
+        *ppInstantiation = nullptr;
+
     if (ppScene == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
     DEV_CHECK_ERR(*ppScene == nullptr, "Output scene pointer must be null. Overwriting a non-null output pointer may result in memory leaks.");
     *ppScene   = nullptr;
     RootEntity = InvalidRadientEntityID;
+
+    if (ppInstantiation != nullptr)
+        return RADIENT_STATUS_UNSUPPORTED;
 
     if (m_pAssetManager == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;
@@ -79,16 +86,23 @@ RADIENT_STATUS RadientSceneImporterImpl::ImportScene(const RadientSceneLoadInfo&
     if (RADIENT_FAILED(LoadStatus))
         return LoadStatus;
 
-    const RADIENT_STATUS Status = InstantiateScene(pScene, InstantiateInfo, RootEntity);
+    const RADIENT_STATUS Status = InstantiateScene(pScene, InstantiateInfo, RootEntity, ppInstantiation);
     *ppScene                    = pScene.Detach();
     return Status;
 }
 
 RADIENT_STATUS RadientSceneImporterImpl::InstantiateScene(IRadientSceneAsset*                pModel,
                                                           const RadientSceneInstantiateInfo& InstantiateInfo,
-                                                          RadientEntityID&                   RootEntity)
+                                                          RadientEntityID&                   RootEntity,
+                                                          IRadientSceneInstantiation**       ppInstantiation)
 {
     RootEntity = InvalidRadientEntityID;
+
+    if (ppInstantiation != nullptr)
+    {
+        *ppInstantiation = nullptr;
+        return RADIENT_STATUS_UNSUPPORTED;
+    }
 
     if (m_pWriter == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;

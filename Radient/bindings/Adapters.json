@@ -17,6 +17,16 @@
       "StorageMode": "Diligent::RADIENT_DATA_BLOB_STORAGE_MODE_COPY"
     }
   },
+  "optional_outputs": {
+    "Diligent::IRadientSceneImporter::ImportScene": {
+      "parameter": "ppInstantiation",
+      "method": "ImportSceneWithInfo"
+    },
+    "Diligent::IRadientSceneImporter::InstantiateScene": {
+      "parameter": "ppInstantiation",
+      "method": "InstantiateSceneWithInfo"
+    }
+  },
   "scoped_bytes": {
     "Diligent::IRadientPixelReadback::Map": {
       "release": "Unmap",

@@ -365,6 +365,17 @@
         "pClip": {"nullable": false}
       }
     },
+    "Diligent::RadientAnimationEntityMap": {
+      "fields": {
+        "pObjects": {"length": "MappingCount"},
+        "pEntities": {"length": "MappingCount"}
+      }
+    },
+    "Diligent::RadientSceneInstantiationState": {
+      "fields": {
+        "pAnimationEntityMaps": {"length": "AnimationEntityMapCount"}
+      }
+    },
     "Diligent::RadientSceneLoadInfo": {
       "fields": {
         "URI": {"nullable": false}
