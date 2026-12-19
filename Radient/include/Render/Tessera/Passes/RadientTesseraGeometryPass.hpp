@@ -103,16 +103,17 @@ public:
         RADIENT_STATUS DrawStatus = RADIENT_STATUS_OK;
     };
 
-    // A null filter draws all eligible items.
-    ExecutionResult Execute(RadientTesseraGeometryRenderer&    Renderer,
-                            IRenderDevice*                     pDevice,
-                            IDeviceContext*                    pContext,
-                            IShaderResourceBinding*            pFrameSRB,
-                            PBR_Renderer::ALPHA_MODE           AlphaMode,
-                            const RadientTesseraDrawableCache& DrawableCache,
-                            const RadientFrameRenderTargets&   Targets,
-                            RadientTesseraFrameHistory&        FrameHistory,
-                            const DrawableFilter*              pFilter = nullptr);
+    // Draw the selected lists in order, sharing bindings and primitive buffer
+    // space across lists. A null filter draws all eligible items.
+    ExecutionResult Execute(RadientTesseraGeometryRenderer&            Renderer,
+                            IRenderDevice*                             pDevice,
+                            IDeviceContext*                            pContext,
+                            IShaderResourceBinding*                    pFrameSRB,
+                            absl::Span<const PBR_Renderer::ALPHA_MODE> AlphaModes,
+                            const RadientTesseraDrawableCache&         DrawableCache,
+                            const RadientFrameRenderTargets&           Targets,
+                            RadientTesseraFrameHistory&                FrameHistory,
+                            const DrawableFilter*                      pFilter = nullptr);
 
 private:
     static constexpr Uint32 InvalidBatchItemIndex = ~Uint32{0};

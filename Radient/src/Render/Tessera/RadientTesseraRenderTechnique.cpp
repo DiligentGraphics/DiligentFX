@@ -401,15 +401,15 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
     SceneRenderState& SceneState  = *m_pActiveSceneState;
     RADIENT_STATUS    FrameStatus = RADIENT_STATUS_OK;
 
-    const auto ExecuteGeometryPass = [&](RadientTesseraGeometryPass& Pass,
-                                         PBR_Renderer::ALPHA_MODE    AlphaMode,
-                                         IShaderResourceBinding*     pFrameSRB) {
+    const auto ExecuteGeometryPass = [&](RadientTesseraGeometryPass&                Pass,
+                                         absl::Span<const PBR_Renderer::ALPHA_MODE> AlphaModes,
+                                         IShaderResourceBinding*                    pFrameSRB) {
         const RadientTesseraGeometryPass::ExecutionResult Result = Pass.Execute(
             m_GeometryRenderer,
             Context.pDevice,
             Context.pContext,
             pFrameSRB,
-            AlphaMode,
+            AlphaModes,
             SceneState.DrawableCache,
             ViewState.FrameTargets,
             ViewState.FrameHistory);
@@ -419,11 +419,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
         return Result.PassStatus;
     };
 
-    if (!SceneState.DrawableCache.GetDrawLists().IsEmpty())
-    {
-        ExecuteGeometryPass(SceneState.GeometryPass, PBR_Renderer::ALPHA_MODE_OPAQUE, m_pFrameSRB);
-        ExecuteGeometryPass(SceneState.GeometryPass, PBR_Renderer::ALPHA_MODE_MASK, m_pFrameSRB);
-    }
+    ExecuteGeometryPass(SceneState.GeometryPass, {PBR_Renderer::ALPHA_MODE_OPAQUE, PBR_Renderer::ALPHA_MODE_MASK}, m_pFrameSRB);
 
     if (pView->GetDesc().Skybox.Source != RADIENT_SKYBOX_SOURCE_NONE)
     {
@@ -439,19 +435,19 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
 
         // A skipped batch does not invalidate the layers collected for other geometry.
         if (ClearStatus == RADIENT_STATUS_OK &&
-            ExecuteGeometryPass(SceneState.OITLayersPass, PBR_Renderer::ALPHA_MODE_BLEND, m_pFrameSRB) == RADIENT_STATUS_OK)
+            ExecuteGeometryPass(SceneState.OITLayersPass, {PBR_Renderer::ALPHA_MODE_BLEND}, m_pFrameSRB) == RADIENT_STATUS_OK)
         {
             const RADIENT_STATUS AttenuationStatus = m_OITAttenuationPass.Execute(Context.pContext, Renderer, ViewState.FrameTargets);
             FrameStatus                            = CombineDependencyStatus(FrameStatus, AttenuationStatus);
             if (AttenuationStatus == RADIENT_STATUS_OK)
             {
-                ExecuteGeometryPass(SceneState.GeometryPass, PBR_Renderer::ALPHA_MODE_BLEND, m_pTransparentFrameSRB);
+                ExecuteGeometryPass(SceneState.GeometryPass, {PBR_Renderer::ALPHA_MODE_BLEND}, m_pTransparentFrameSRB);
             }
         }
     }
     else if (!SceneState.DrawableCache.GetDrawList(PBR_Renderer::ALPHA_MODE_BLEND).IsEmpty())
     {
-        ExecuteGeometryPass(SceneState.GeometryPass, PBR_Renderer::ALPHA_MODE_BLEND, m_pFrameSRB);
+        ExecuteGeometryPass(SceneState.GeometryPass, {PBR_Renderer::ALPHA_MODE_BLEND}, m_pFrameSRB);
     }
 
     const RADIENT_STATUS PostProcessStatus = ViewState.PostProcessPipeline.Execute(
