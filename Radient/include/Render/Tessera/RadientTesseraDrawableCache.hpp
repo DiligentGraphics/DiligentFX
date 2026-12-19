@@ -83,9 +83,9 @@ struct RadientDrawableSlot
 
     RadientEntityID Entity = InvalidRadientEntityID;
 
-    Uint32                   Generation = 0;
-    bool                     IsIndexed  = false;
-    PBR_Renderer::ALPHA_MODE AlphaMode  = PBR_Renderer::ALPHA_MODE_OPAQUE;
+    Uint32              Generation   = 0;
+    bool                IsIndexed    = false;
+    RadientDrawListType DrawListType = RadientDrawListType::Opaque;
 
     const RadientMeshRendererComponent* pRenderer         = nullptr;
     const RadientMatrix4x4*             pWorldMatrix      = nullptr;
@@ -182,7 +182,7 @@ public:
 //          v                                           |
 //      m_DrawableSlots[DrawableID] <-------------------+
 //          |
-//          +--> m_DrawLists[AlphaMode] -> RadientDrawItem{DrawableID}
+//          +--> m_DrawLists[DrawListType] -> RadientDrawItem{DrawableID}
 //          |
 //          +--> m_DrawableChanges     -> Added/Updated/Removed DrawableID
 //
@@ -224,9 +224,9 @@ public:
         return m_DrawLists;
     }
 
-    const RadientDrawList& GetDrawList(PBR_Renderer::ALPHA_MODE AlphaMode) const
+    const RadientDrawList& GetDrawList(RadientDrawListType Type) const
     {
-        return m_DrawLists.GetDrawList(AlphaMode);
+        return m_DrawLists.GetDrawList(Type);
     }
 
     /// Changes accumulate across scene and material synchronization until consumed.
@@ -414,7 +414,7 @@ private:
     void FreeDrawableID(RadientDrawableID DrawableID);
     void UpdateExistingPrimitiveMaterials(RenderableRecord& Record, size_t FirstPrimitive, std::vector<RadientTesseraMaterialDataMap::ValueHandle>& MaterialData);
     void RefreshDrawableSceneReferences(RadientDrawableID DrawableID, const RenderableRecord& Record);
-    void UpdateDrawableAlphaMode(RadientDrawableID DrawableID, PBR_Renderer::ALPHA_MODE AlphaMode);
+    void UpdateDrawListMembership(RadientDrawableID DrawableID, RadientDrawListType Type);
     void RemoveDrawableFromDrawList(RadientDrawableID DrawableID);
     void AttachDrawableMaterial(RadientDrawableID DrawableID);
     void DetachDrawableMaterial(RadientDrawableID DrawableID);

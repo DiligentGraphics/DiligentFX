@@ -49,20 +49,20 @@ size_t RadientTesseraDrawableCache::SkinDataKey::Hasher::operator()(const SkinDa
 namespace
 {
 
-PBR_Renderer::ALPHA_MODE ToPBRAlphaMode(RADIENT_MATERIAL_SURFACE_MODE SurfaceMode) noexcept
+RadientDrawListType GetDrawListType(const RadientTesseraMaterialData& Material) noexcept
 {
-    static_assert(static_cast<PBR_Renderer::ALPHA_MODE>(RADIENT_MATERIAL_SURFACE_MODE_OPAQUE) == PBR_Renderer::ALPHA_MODE_OPAQUE, "Radient opaque surface mode must match PBR alpha mode");
-    static_assert(static_cast<PBR_Renderer::ALPHA_MODE>(RADIENT_MATERIAL_SURFACE_MODE_MASKED) == PBR_Renderer::ALPHA_MODE_MASK, "Radient masked surface mode must match PBR alpha mode");
-    static_assert(static_cast<PBR_Renderer::ALPHA_MODE>(RADIENT_MATERIAL_SURFACE_MODE_TRANSPARENT) == PBR_Renderer::ALPHA_MODE_BLEND, "Radient transparent surface mode must match PBR alpha mode");
-
-    const auto AlphaMode = static_cast<PBR_Renderer::ALPHA_MODE>(SurfaceMode);
-    if (AlphaMode < PBR_Renderer::ALPHA_MODE_OPAQUE ||
-        AlphaMode >= PBR_Renderer::ALPHA_MODE_NUM_MODES)
+    switch (Material.GetSurfaceMode())
     {
-        UNEXPECTED("Unexpected Radient material surface mode");
-        return PBR_Renderer::ALPHA_MODE_OPAQUE;
+        case RADIENT_MATERIAL_SURFACE_MODE_OPAQUE:
+            return RadientDrawListType::Opaque;
+        case RADIENT_MATERIAL_SURFACE_MODE_MASKED:
+            return RadientDrawListType::Masked;
+        case RADIENT_MATERIAL_SURFACE_MODE_TRANSPARENT:
+            return RadientDrawListType::Transparent;
+        default:
+            UNEXPECTED("Unexpected Radient material surface mode");
+            return RadientDrawListType::Opaque;
     }
-    return AlphaMode;
 }
 
 class RadientAssetDrawableMeshProvider final : public IRadientDrawableMeshProvider
@@ -260,11 +260,11 @@ RADIENT_STATUS RadientTesseraDrawableCache::SyncMaterialState(const RadientTesse
         if (Dependents.RenderStateRevision == Material.GetRenderStateRevision())
             continue;
 
-        const PBR_Renderer::ALPHA_MODE AlphaMode = ToPBRAlphaMode(Material.GetSurfaceMode());
+        const RadientDrawListType Type = GetDrawListType(Material);
         for (const RadientDrawableID DrawableID : Dependents.DrawableIDs)
         {
-            UpdateDrawableAlphaMode(DrawableID, AlphaMode);
-            // Double-sided changes keep the alpha list but still select a new PSO.
+            UpdateDrawListMembership(DrawableID, Type);
+            // Double-sided changes keep the draw list but still select a new PSO.
             RecordDrawableChange(DrawableID, RadientDrawableChangeType::Updated);
         }
         Dependents.RenderStateRevision = Material.GetRenderStateRevision();
@@ -773,9 +773,9 @@ bool RadientTesseraDrawableCache::TryExpandRenderable(
         Slot.BaseVertex         = Geometry.BaseVertex;
         Slot.FirstElement       = Primitive.FirstElement;
         Slot.ElementCount       = Primitive.ElementCount;
-        Slot.AlphaMode          = ToPBRAlphaMode(Slot.MaterialData->GetSurfaceMode());
+        Slot.DrawListType       = GetDrawListType(*Slot.MaterialData);
 
-        Slot.DrawListIndex = m_DrawLists.Add(Slot.AlphaMode, DrawableID);
+        Slot.DrawListIndex = m_DrawLists.Add(Slot.DrawListType, DrawableID);
         AttachDrawableMaterial(DrawableID);
         Record.DrawableIDs.push_back(DrawableID);
         RecordDrawableChange(DrawableID, RadientDrawableChangeType::Added);
@@ -860,7 +860,7 @@ void RadientTesseraDrawableCache::UpdateExistingPrimitiveMaterials(
             DetachDrawableMaterial(DrawableID);
             Slot.MaterialData = std::move(Material);
             AttachDrawableMaterial(DrawableID);
-            UpdateDrawableAlphaMode(DrawableID, ToPBRAlphaMode(Slot.MaterialData->GetSurfaceMode()));
+            UpdateDrawListMembership(DrawableID, GetDrawListType(*Slot.MaterialData));
         }
         RefreshDrawableSceneReferences(DrawableID, Record);
         RecordDrawableChange(DrawableID, RadientDrawableChangeType::Updated);
@@ -869,27 +869,27 @@ void RadientTesseraDrawableCache::UpdateExistingPrimitiveMaterials(
     Record.DrawableIDs.resize(Count);
 }
 
-void RadientTesseraDrawableCache::UpdateDrawableAlphaMode(RadientDrawableID DrawableID, PBR_Renderer::ALPHA_MODE AlphaMode)
+void RadientTesseraDrawableCache::UpdateDrawListMembership(RadientDrawableID DrawableID, RadientDrawListType Type)
 {
     RadientDrawableSlot& Slot = m_DrawableSlots[DrawableID];
-    if (Slot.AlphaMode == AlphaMode)
+    if (Slot.DrawListType == Type)
         return;
 
     RemoveDrawableFromDrawList(DrawableID);
-    Slot.AlphaMode     = AlphaMode;
-    Slot.DrawListIndex = m_DrawLists.Add(AlphaMode, DrawableID);
+    Slot.DrawListType  = Type;
+    Slot.DrawListIndex = m_DrawLists.Add(Type, DrawableID);
 }
 
 void RadientTesseraDrawableCache::RemoveDrawableFromDrawList(RadientDrawableID DrawableID)
 {
     RadientDrawableSlot& Slot = m_DrawableSlots[DrawableID];
     // Remove the drawable from its draw list.
-    const RadientDrawableID MovedDrawableID = m_DrawLists.RemoveAt(Slot.AlphaMode, Slot.DrawListIndex);
+    const RadientDrawableID MovedDrawableID = m_DrawLists.RemoveAt(Slot.DrawListType, Slot.DrawListIndex);
     if (MovedDrawableID != InvalidRadientDrawableID && MovedDrawableID != DrawableID)
     {
         VERIFY(MovedDrawableID < m_DrawableSlots.size(), "Draw list returned invalid moved drawable ID");
         RadientDrawableSlot& MovedSlot = m_DrawableSlots[MovedDrawableID];
-        VERIFY(MovedSlot.IsInDrawList() && MovedSlot.AlphaMode == Slot.AlphaMode,
+        VERIFY(MovedSlot.IsInDrawList() && MovedSlot.DrawListType == Slot.DrawListType,
                "Moved drawable slot does not match the draw list it was moved inside");
         MovedSlot.DrawListIndex = Slot.DrawListIndex;
     }

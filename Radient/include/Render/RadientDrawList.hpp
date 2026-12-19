@@ -28,8 +28,6 @@
 
 #include "RadientScene.h"
 
-#include "PBR_Renderer.hpp"
-
 #include <array>
 #include <vector>
 
@@ -101,36 +99,42 @@ private:
 };
 
 
-/// Draw lists split by material alpha mode.
-///
-/// Render passes can select one or more alpha-mode lists, then build their own pass-local
-/// sorted index without moving heavyweight drawable data.
+/// Identifies the draw list used to schedule a drawable independently of its PBR pipeline.
+enum class RadientDrawListType : Uint8
+{
+    Opaque,
+    Masked,
+    Transparent,
+    Count,
+
+    Invalid = 0xFF
+};
+
+/// Each draw list has its own pass-local sorted index.
 class RadientDrawLists
 {
 public:
     void Clear();
 
-    size_t Add(PBR_Renderer::ALPHA_MODE AlphaMode,
-               RadientDrawableID        DrawableID)
+    size_t Add(RadientDrawListType Type, RadientDrawableID DrawableID)
     {
-        return m_DrawLists[AlphaMode].Add(DrawableID);
+        return m_DrawLists[static_cast<size_t>(Type)].Add(DrawableID);
     }
 
-    RadientDrawableID RemoveAt(PBR_Renderer::ALPHA_MODE AlphaMode,
-                               size_t                   Index)
+    RadientDrawableID RemoveAt(RadientDrawListType Type, size_t Index)
     {
-        return m_DrawLists[AlphaMode].RemoveAt(Index);
+        return m_DrawLists[static_cast<size_t>(Type)].RemoveAt(Index);
     }
 
     bool IsEmpty() const;
 
-    const RadientDrawList& GetDrawList(PBR_Renderer::ALPHA_MODE AlphaMode) const
+    const RadientDrawList& GetDrawList(RadientDrawListType Type) const
     {
-        return m_DrawLists[AlphaMode];
+        return m_DrawLists[static_cast<size_t>(Type)];
     }
 
 private:
-    std::array<RadientDrawList, PBR_Renderer::ALPHA_MODE_NUM_MODES> m_DrawLists;
+    std::array<RadientDrawList, static_cast<size_t>(RadientDrawListType::Count)> m_DrawLists;
 };
 
 } // namespace Diligent

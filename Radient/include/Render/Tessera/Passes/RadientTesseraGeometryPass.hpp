@@ -105,15 +105,15 @@ public:
 
     // Draw the selected lists in order, sharing bindings and primitive buffer
     // space across lists. A null filter draws all eligible items.
-    ExecutionResult Execute(RadientTesseraGeometryRenderer&            Renderer,
-                            IRenderDevice*                             pDevice,
-                            IDeviceContext*                            pContext,
-                            IShaderResourceBinding*                    pFrameSRB,
-                            absl::Span<const PBR_Renderer::ALPHA_MODE> AlphaModes,
-                            const RadientTesseraDrawableCache&         DrawableCache,
-                            const RadientFrameRenderTargets&           Targets,
-                            RadientTesseraFrameHistory&                FrameHistory,
-                            const DrawableFilter*                      pFilter = nullptr);
+    ExecutionResult Execute(RadientTesseraGeometryRenderer&       Renderer,
+                            IRenderDevice*                        pDevice,
+                            IDeviceContext*                       pContext,
+                            IShaderResourceBinding*               pFrameSRB,
+                            absl::Span<const RadientDrawListType> DrawListTypes,
+                            const RadientTesseraDrawableCache&    DrawableCache,
+                            const RadientFrameRenderTargets&      Targets,
+                            RadientTesseraFrameHistory&           FrameHistory,
+                            const DrawableFilter*                 pFilter = nullptr);
 
 private:
     static constexpr Uint32 InvalidBatchItemIndex = ~Uint32{0};
@@ -186,9 +186,9 @@ private:
 
     struct DrawablePassData
     {
-        PBR_Renderer::ALPHA_MODE AlphaMode = PBR_Renderer::ALPHA_MODE_NUM_MODES;
-        DrawableBatchKey         BatchKey;
-        Uint32                   BatchItemIndex = InvalidBatchItemIndex;
+        RadientDrawListType DrawListType = RadientDrawListType::Invalid;
+        DrawableBatchKey    BatchKey;
+        Uint32              BatchItemIndex = InvalidBatchItemIndex;
     };
 
     struct PendingDraw
@@ -230,7 +230,7 @@ private:
     RADIENT_STATUS RenderPendingDraws(IDeviceContext* pContext,
                                       DrawState&      State);
 
-    bool ShouldBuildBatchesForAlphaMode(PBR_Renderer::ALPHA_MODE AlphaMode) const noexcept;
+    bool ShouldBuildBatches(RadientDrawListType Type) const noexcept;
     void SyncDrawablePassData(RadientTesseraGeometryRenderer&    Renderer,
                               const RadientTesseraDrawableCache& DrawableCache,
                               bool                               RebuildAll);
@@ -266,10 +266,11 @@ private:
 
     // Incremental drawable changes only move affected records between batches.
     // Execute traverses each compact drawable vector without sorting every frame.
-    std::array<OrderedDrawableBatchMap, PBR_Renderer::ALPHA_MODE_NUM_MODES> m_DrawableBatches;
-    std::vector<PendingDraw>                                                m_PendingDraws;
-    std::vector<MultiDrawItem>                                              m_MultiDrawItems;
-    std::vector<MultiDrawIndexedItem>                                       m_MultiDrawIndexedItems;
+    std::array<OrderedDrawableBatchMap, static_cast<size_t>(RadientDrawListType::Count)> m_DrawableBatches;
+
+    std::vector<PendingDraw>          m_PendingDraws;
+    std::vector<MultiDrawItem>        m_MultiDrawItems;
+    std::vector<MultiDrawIndexedItem> m_MultiDrawIndexedItems;
 
     const PBR_Renderer::RenderPassType m_PassType;
     PBR_Renderer::PSO_FLAGS            m_RenderFlags = PBR_Renderer::PSO_FLAG_NONE;
