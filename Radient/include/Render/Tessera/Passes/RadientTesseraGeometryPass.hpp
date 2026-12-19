@@ -142,6 +142,8 @@ private:
 
     struct DrawableBatchItem
     {
+        bool IsVisible(const DrawableFilter* pFilter) const noexcept;
+
         // Only fields consumed by Execute() are retained here, keeping the hot
         // per-batch traversal compact and independent of the full drawable slot.
         const RadientMatrix4x4*        pWorldMatrix      = nullptr;
@@ -158,6 +160,8 @@ private:
 
     struct DrawableBatch
     {
+        bool IsReady(const DrawableFilter* pFilter, RADIENT_STATUS& DrawStatus) const;
+
         IPipelineState*         pPSO                 = nullptr;
         PBR_Renderer::PSO_FLAGS PSOFlags             = PBR_Renderer::PSO_FLAG_NONE;
         Uint32                  PrimitiveAttribsSize = 0;
@@ -192,11 +196,13 @@ private:
         const DrawableBatch* pBatch                 = nullptr;
         Uint32               FirstDrawItem          = 0;
         Uint32               PrimitiveAttribsOffset = 0;
-        Uint32               DrawCount              = 1;
+        Uint32               DrawCount              = 0;
     };
 
     struct DrawState
     {
+        RADIENT_STATUS BindBatch(IDeviceContext* pContext, const DrawableBatch& Batch, Uint32 PrimitiveAttribsOffset);
+
         IShaderResourceBinding* const pFrameSRB;
         IShaderResourceBinding* const pRWOITLayersSRB;
 
@@ -215,6 +221,12 @@ private:
         bool PassSRBsCommitted = false;
     };
 
+    struct DrawContext;
+
+    RADIENT_STATUS DrawBatch(DrawContext& Context, const DrawableBatch& Batch, const DrawableFilter* pFilter);
+    PendingDraw*   BeginMultiDraw(DrawContext& Context, const DrawableBatch& Batch);
+    void           FlushDraws(DrawContext& Context);
+    void           ClearPendingDraws();
     RADIENT_STATUS RenderPendingDraws(IDeviceContext* pContext,
                                       DrawState&      State);
 
