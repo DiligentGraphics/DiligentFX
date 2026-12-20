@@ -356,6 +356,8 @@ struct SurfaceReflectanceInfo
     float3 Reflectance90;
     float3 DiffuseColor;
 #if ENABLE_IRIDESCENCE
+    // Includes specular color and weight before metallic interpolation.
+    float3 DielectricF0;
     // Effective view-dependent iridescence Fresnel used by direct and image-based lighting.
     float3 IridescenceFresnel;
     float  IridescenceFactor;

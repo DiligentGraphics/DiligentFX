@@ -65,6 +65,11 @@ static DILIGENT_CONSTEXPR Char RadientStandardMaterialMetallicFactorName[] = "Me
 /// to 1.
 static DILIGENT_CONSTEXPR Char RadientStandardMaterialRoughnessFactorName[] = "RoughnessFactor";
 
+/// Name of the FLOAT index of refraction for metallic-roughness materials.
+/// The default is 1.5. Finite indices must be at least 1. Radient uses 0
+/// to represent an infinite index of refraction.
+static DILIGENT_CONSTEXPR Char RadientStandardMaterialIORName[] = "IOR";
+
 /// Name of the FLOAT3 linear RGB specular-reflectance multiplier. Components
 /// are expected in [0, 1]. The parameter is present in specular-glossiness
 /// materials and defaults to (1, 1, 1).
@@ -149,10 +154,6 @@ static DILIGENT_CONSTEXPR Char RadientStandardMaterialIridescenceThicknessMaximu
 /// Name of the FLOAT transmission coverage. The value is expected in [0, 1]. The
 /// parameter requires the transmission feature and defaults to 0.
 static DILIGENT_CONSTEXPR Char RadientStandardMaterialTransmissionFactorName[] = "TransmissionFactor";
-
-/// Name of the FLOAT material index of refraction. The value is expected to be at
-/// least 1. The parameter requires the transmission feature and defaults to 1.5.
-static DILIGENT_CONSTEXPR Char RadientStandardMaterialIORName[] = "IOR";
 
 /// Name of the FLOAT non-negative volume-thickness multiplier in scene units.
 /// The parameter requires the volume feature and defaults to 0.

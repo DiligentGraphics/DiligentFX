@@ -183,6 +183,7 @@ GLTF::Material MakeExtendedGLTFMaterial(bool AddTextures)
     Material.Attribs.AlphaMode                = GLTF::Material::ALPHA_MODE_MASK;
     Material.Attribs.AlphaCutoff              = 0.25f;
     Material.Attribs.MetallicFactor           = 0.35f;
+    Material.Attribs.IOR                      = 1.45f;
     Material.Attribs.RoughnessFactor          = 0.45f;
     Material.Attribs.OcclusionFactor          = 0.55f;
     Material.Attribs.ClearcoatFactor          = 0.65f;
@@ -211,7 +212,6 @@ GLTF::Material MakeExtendedGLTFMaterial(bool AddTextures)
 
     Material.Transmission         = std::make_unique<GLTF::Material::TransmissionShaderAttribs>();
     Material.Transmission->Factor = 0.86f;
-    Material.Transmission->IOR    = 1.45f;
 
     Material.Volume                      = std::make_unique<GLTF::Material::VolumeShaderAttribs>();
     Material.Volume->ThicknessFactor     = 0.96f;
@@ -1105,8 +1105,7 @@ TEST(RadientGLTFConverterTest, ConvertsUnlitMaterialDefinitionAndValues)
 
 TEST(RadientGLTFConverterTest, ConvertsSpecularGlossinessMaterialDefinitionAndValues)
 {
-    GLTF::Material Material;
-    Material.Attribs.Workflow         = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
+    GLTF::Material Material{GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS};
     Material.Attribs.BaseColorFactor  = float4{0.15f, 0.25f, 0.35f, 0.45f};
     Material.Attribs.SpecularFactor   = float3{0.55f, 0.65f, 0.75f};
     Material.Attribs.GlossinessFactor = 0.85f;
@@ -2397,9 +2396,7 @@ TEST(RadientGLTFConverterTest, ImportsStandardMaterialAnimationPointerProperties
     ASSERT_NE(pAssetManager, nullptr);
     GLTF::Model Model;
     Model.Materials.emplace_back(MakeExtendedGLTFMaterial(true));
-    Model.Materials.emplace_back();
-    Model.Materials[1].Attribs.Workflow         = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
-    Model.Materials[1].Attribs.GlossinessFactor = 1.f;
+    Model.Materials.emplace_back(GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS);
     GLTF::MaterialBuilder Builder{Model.Materials[1]};
     Builder.SetTextureId(GLTF::DefaultDiffuseTextureAttribId, 0);
     Builder.SetTextureId(GLTF::DefaultSpecularGlossinessTextureAttibId, 0);
@@ -2699,6 +2696,7 @@ TEST(RadientGLTFConverterTest, SharedEmissivePointerSamplerSeparatesAndReusesFix
     EXPECT_EQ(SamplerIndices[0], SamplerIndices[3]);
 }
 
+// Exercise IOR import and animation independently of the transmission extension.
 TEST(RadientGLTFConverterTest, IORAnimationPreservesAuthoredCompatibilityMode)
 {
     struct TestCase
@@ -2712,6 +2710,7 @@ TEST(RadientGLTFConverterTest, IORAnimationPreservesAuthoredCompatibilityMode)
         {R"({"ior": 0})", 0.f, 1.5f, false},
         {R"({"ior": 0.0})", 0.f, 1.5f, false},
         {R"({"ior": 1.5})", 1.5f, 1.5f, true},
+        {R"({"ior": 1.75})", 1.75f, 1.75f, true},
         {"{}", 1.5f, 1.5f, true}, // An omitted IOR uses the default, not compatibility mode.
         {R"({"ior": 1.5})", 1.5f, 0.f, false},
         {R"({"ior": 1.5})", 1.5f, 0.5f, false},
@@ -2726,12 +2725,11 @@ TEST(RadientGLTFConverterTest, IORAnimationPreservesAuthoredCompatibilityMode)
         std::ostringstream JSON;
         JSON << R"GLTF({
             "asset": {"version": "2.0"},
-            "extensionsUsed": ["KHR_materials_transmission", "KHR_materials_ior"],
+            "extensionsUsed": ["KHR_materials_ior"],
             "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{}],
             "materials": [{
                 "pbrMetallicRoughness": {},
                 "extensions": {
-                    "KHR_materials_transmission": {"transmissionFactor": 1},
                     "KHR_materials_ior": )GLTF"
              << Case.IORExtension << R"GLTF(}
             }]
@@ -2746,6 +2744,7 @@ TEST(RadientGLTFConverterTest, IORAnimationPreservesAuthoredCompatibilityMode)
         RadientStandardMaterialDefinitionCreateInfo DefinitionCI{};
         Scene.Materials.push_back(ConvertMaterial(Model.Materials[0], {}, DefinitionCI));
         ASSERT_NE(Scene.Materials[0], nullptr);
+        EXPECT_EQ(DefinitionCI.Features, RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_NONE);
         IRadientMaterialAsset& Material = *Scene.Materials[0];
         EXPECT_FLOAT_EQ(GetMaterialParameter<Float32>(Material, RadientStandardMaterialIORName), Case.InitialIOR);
 

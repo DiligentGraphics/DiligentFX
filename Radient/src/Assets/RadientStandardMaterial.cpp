@@ -122,6 +122,7 @@ struct StandardMaterialParameters
         Uint32 DiffuseFactor               = InvalidParameterIndex;
         Uint32 MetallicFactor              = InvalidParameterIndex;
         Uint32 RoughnessFactor             = InvalidParameterIndex;
+        Uint32 IOR                         = InvalidParameterIndex;
         Uint32 SpecularFactor              = InvalidParameterIndex;
         Uint32 GlossinessFactor            = InvalidParameterIndex;
         Uint32 EmissiveFactor              = InvalidParameterIndex;
@@ -141,7 +142,6 @@ struct StandardMaterialParameters
         Uint32 IridescenceThicknessMinimum = InvalidParameterIndex;
         Uint32 IridescenceThicknessMaximum = InvalidParameterIndex;
         Uint32 TransmissionFactor          = InvalidParameterIndex;
-        Uint32 IOR                         = InvalidParameterIndex;
         Uint32 ThicknessFactor             = InvalidParameterIndex;
         Uint32 AttenuationColor            = InvalidParameterIndex;
         Uint32 AttenuationDistance         = InvalidParameterIndex;
@@ -234,6 +234,8 @@ StandardMaterialParameters BuildStandardMaterialParameters(const RadientStandard
                 AddStandardMaterialValueParameter(Parameters, RadientStandardMaterialMetallicFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT, &DefaultOne);
             Result.ShaderIndices.RoughnessFactor =
                 AddStandardMaterialValueParameter(Parameters, RadientStandardMaterialRoughnessFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT, &DefaultOne);
+            Result.ShaderIndices.IOR =
+                AddStandardMaterialValueParameter(Parameters, RadientStandardMaterialIORName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT, &DefaultIOR);
             break;
 
         case RADIENT_SURFACE_SHADING_MODEL_SPECULAR_GLOSSINESS:
@@ -297,7 +299,6 @@ StandardMaterialParameters BuildStandardMaterialParameters(const RadientStandard
         if (HasStandardMaterialFeature(CreateInfo.Features, RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_TRANSMISSION))
         {
             Result.ShaderIndices.TransmissionFactor = AddStandardMaterialValueParameter(Parameters, RadientStandardMaterialTransmissionFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT, &DefaultZero);
-            Result.ShaderIndices.IOR                = AddStandardMaterialValueParameter(Parameters, RadientStandardMaterialIORName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT, &DefaultIOR);
         }
         if (HasStandardMaterialFeature(CreateInfo.Features, RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_VOLUME))
         {
@@ -490,7 +491,7 @@ StandardMaterialShaderDataLayout BuildStandardMaterialShaderDataLayout(
     Layout.Initializations.reserve(16 + PBR_Renderer::TEXTURE_ATTRIB_ID_COUNT * 2);
 
     AddInitialization(Layout, DefaultBasicAttribs.NormalScale, offsetof(Material::ShaderAttribs, NormalScale));
-    AddInitialization(Layout, DefaultBasicAttribs.SpecularFactor, offsetof(Material::ShaderAttribs, SpecularFactor));
+    AddInitialization(Layout, DefaultBasicAttribs.IOR, offsetof(Material::ShaderAttribs, IOR));
     AddInitialization(Layout, DefaultBasicAttribs.ClearcoatNormalScale, offsetof(Material::ShaderAttribs, ClearcoatNormalScale));
     AddInitialization(Layout, GetStandardMaterialWorkflow(CreateInfo.ShadingModel),
                       offsetof(Material::ShaderAttribs, Workflow));
@@ -527,6 +528,8 @@ StandardMaterialShaderDataLayout BuildStandardMaterialShaderDataLayout(
                             offsetof(Material::ShaderAttribs, MetallicFactor));
         AddParameterPacking(Layout, Indices.RoughnessFactor,
                             offsetof(Material::ShaderAttribs, RoughnessFactor));
+        AddParameterPacking(Layout, Indices.IOR,
+                            offsetof(Material::ShaderAttribs, IOR));
         if ((PSOFlags & PBR_Renderer::PSO_FLAG_ENABLE_CLEAR_COAT) != 0)
         {
             AddParameterPacking(Layout, Indices.ClearCoatFactor,
@@ -586,8 +589,6 @@ StandardMaterialShaderDataLayout BuildStandardMaterialShaderDataLayout(
     {
         AddParameterPacking(Layout, Indices.TransmissionFactor,
                             Offset + offsetof(Material::TransmissionShaderAttribs, Factor));
-        AddParameterPacking(Layout, Indices.IOR,
-                            Offset + offsetof(Material::TransmissionShaderAttribs, IOR));
         Offset += sizeof(Material::TransmissionShaderAttribs);
     }
     if ((PSOFlags & PBR_Renderer::PSO_FLAG_ENABLE_VOLUME) != 0)

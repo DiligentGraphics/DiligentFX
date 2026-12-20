@@ -337,6 +337,7 @@ RADIENT_STATUS PopulateMaterial(
     {
         SetMaterialParameter(RadientStandardMaterialMetallicFactorName, Material.Attribs.MetallicFactor);
         SetMaterialParameter(RadientStandardMaterialRoughnessFactorName, Material.Attribs.RoughnessFactor);
+        SetMaterialParameter(RadientStandardMaterialIORName, Material.Attribs.IOR);
 
         if (Material.HasClearcoat)
         {
@@ -379,7 +380,6 @@ RADIENT_STATUS PopulateMaterial(
         if (Material.Transmission)
         {
             SetMaterialParameter(RadientStandardMaterialTransmissionFactorName, Material.Transmission->Factor);
-            SetMaterialParameter(RadientStandardMaterialIORName, Material.Transmission->IOR);
         }
         if (Material.Volume)
         {

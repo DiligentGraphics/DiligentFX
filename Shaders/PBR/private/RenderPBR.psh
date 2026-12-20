@@ -157,9 +157,9 @@ BaseLayerShadingInfo ReadBaseLayerProperties(in VSOutput              VSOut,
         // TEX_COLOR_CONVERSION_MODE_NONE or TEX_COLOR_CONVERSION_MODE_SRGB_TO_LINEAR.
         PhysicalDesc.rgb = FastSRGBToLinear(PhysicalDesc.rgb);
 
-        PhysicalDesc.r *= BasicAttribs.SpecularFactorR;
-        PhysicalDesc.g *= BasicAttribs.SpecularFactorG;
-        PhysicalDesc.b *= BasicAttribs.SpecularFactorB;
+        PhysicalDesc.r *= BasicAttribs.IOR_or_SpecularFactorR;
+        PhysicalDesc.g *= BasicAttribs.Unused_or_SpecularFactorG;
+        PhysicalDesc.b *= BasicAttribs.Unused_or_SpecularFactorB;
 
         PhysicalDesc.a *= BasicAttribs.RoughnessFactor_or_GlossinessFactor;
 
@@ -167,15 +167,18 @@ BaseLayerShadingInfo ReadBaseLayerProperties(in VSOutput              VSOut,
     }
     else
     {
+        float BaseDielectricF0 = PBR_DEFAULT_DIELECTRIC_F0;
         // Unlit materials use the unscaled physical description.
         if (BasicAttribs.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS)
         {
+            BaseDielectricF0 = GetBaseDielectricF0(BasicAttribs.IOR_or_SpecularFactorR);
             PhysicalDesc.g *= BasicAttribs.RoughnessFactor_or_GlossinessFactor;
             PhysicalDesc.b = saturate(PhysicalDesc.b * BasicAttribs.MetallicFactor);
         }
 
         Base.Metallic = PhysicalDesc.b;
-        Base.Srf      = GetSurfaceReflectanceMR(BaseColor.rgb, Base.Metallic, saturate(PhysicalDesc.g), Specular.rgb, Specular.a);
+        Base.Srf      = GetSurfaceReflectanceMR(BaseColor.rgb, Base.Metallic, saturate(PhysicalDesc.g),
+                                                BaseDielectricF0, Specular.rgb, Specular.a);
     }
 #if ENABLE_SPECULAR
     Base.SpecularColorFactor = Specular.rgb;
@@ -266,7 +269,7 @@ IridescenceShadingInfo ReadIridescenceProperties(in    VSOutput              VSO
     float3 MetallicF0   = BaseLayer.Srf.Reflectance0;
     if (Material.Basic.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS)
     {
-        DielectricF0 = float3(0.04, 0.04, 0.04);
+        DielectricF0 = BaseLayer.Srf.DielectricF0;
         MetallicF0   = BaseColor;
     }
 

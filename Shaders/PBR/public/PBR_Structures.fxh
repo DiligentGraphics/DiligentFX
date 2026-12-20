@@ -220,9 +220,9 @@ struct PBRMaterialBasicAttribs
     float EmissiveFactorB;
     float NormalScale;
 
-    float SpecularFactorR;
-    float SpecularFactorG;
-    float SpecularFactorB;
+    float IOR_or_SpecularFactorR;
+    float Unused_or_SpecularFactorG;
+    float Unused_or_SpecularFactorB;
     float ClearcoatNormalScale;
 
     int   Workflow;

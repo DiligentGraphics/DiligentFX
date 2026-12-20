@@ -103,6 +103,62 @@ TEST(RadientMaterialUpdatesGPUTest, RendersPerEntityMaterialOverrideOnSharedMesh
     ExpectSameColor(Actual[0], Reference[0]);
 }
 
+// A dielectric with IOR 2 has F0 = 1/9. Scaling either its specular color or
+// weight by 0.36 must reproduce the iridescence of IOR 1.5 (F0 = 0.04).
+TEST(RadientMaterialUpdatesGPUTest, IridescenceUsesSpecularColorAndWeight)
+{
+    GPUTestingEnvironment::ScopedReset AutoReset;
+    QuadSetups                         Setups;
+    for (QuadSetup& Setup : Setups)
+    {
+        Setup.ShadingModel = RADIENT_SURFACE_SHADING_MODEL_METALLIC_ROUGHNESS;
+        Setup.SurfaceMode  = RADIENT_MATERIAL_SURFACE_MODE_OPAQUE;
+        Setup.Features     = RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_IRIDESCENCE | RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_SPECULAR;
+    }
+
+    struct MaterialParams
+    {
+        Float32       IOR;
+        RadientFloat3 SpecularColor;
+        Float32       SpecularWeight;
+    };
+    constexpr MaterialParams Params[] = {
+        {1.5f, {1.f, 1.f, 1.f}, 1.f},
+        {2.f, {0.36f, 0.36f, 0.36f}, 1.f},
+        {2.f, {1.f, 1.f, 1.f}, 0.36f},
+        {2.f, {1.f, 0.36f, 0.36f}, 1.f},
+    };
+
+    RadientQuadTestScene Scene;
+    ASSERT_NO_FATAL_FAILURE(Scene.Initialize(Setups));
+    ASSERT_EQ(Scene.pView->SetDebugVisualization(RADIENT_DEBUG_VISUALIZATION_IRIDESCENCE), RADIENT_STATUS_OK);
+    for (Uint32 Index = 0; Index < Scene.Materials.size(); ++Index)
+    {
+        IRadientMaterialAsset&                Material   = *Scene.Materials[Index];
+        IRadientMaterialDefinitionAsset&      Definition = *Material.GetDefinition();
+        RefCntAutoPtr<IRadientMaterialWriter> pWriter;
+        ASSERT_EQ(Material.CreateWriter(&pWriter), RADIENT_STATUS_OK);
+
+        ASSERT_EQ(SetMaterialParameter(Definition, *pWriter, RadientStandardMaterialMetallicFactorName, 0.f), RADIENT_STATUS_OK);
+        ASSERT_EQ(SetMaterialParameter(Definition, *pWriter, RadientStandardMaterialIridescenceFactorName, 1.f), RADIENT_STATUS_OK);
+        ASSERT_EQ(SetMaterialParameter(Definition, *pWriter, RadientStandardMaterialIORName, Params[Index].IOR), RADIENT_STATUS_OK);
+        ASSERT_EQ(SetMaterialParameter(Definition, *pWriter, RadientStandardMaterialSpecularColorFactorName, Params[Index].SpecularColor), RADIENT_STATUS_OK);
+        ASSERT_EQ(SetMaterialParameter(Definition, *pWriter, RadientStandardMaterialSpecularWeightName, Params[Index].SpecularWeight), RADIENT_STATUS_OK);
+        ASSERT_EQ(pWriter->Commit(), RADIENT_STATUS_OK);
+    }
+
+    ASSERT_EQ(Scene.RenderFrame(), RADIENT_STATUS_OK);
+    SampledColors Colors;
+    ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Colors));
+    ExpectSameColor(Colors[1], Colors[0]);
+    ExpectSameColor(Colors[2], Colors[0]);
+
+    // Only the red channel has a higher F0 on the last quad.
+    EXPECT_GT(Colors[3][0], Colors[0][0] + 5);
+    EXPECT_NEAR(Colors[3][1], Colors[0][1], 2);
+    EXPECT_NEAR(Colors[3][2], Colors[0][2], 2);
+}
+
 // Tessera disables transmission and volume. Their presence in the definition
 // must not shift texture metadata in the uploaded shader layout, even after edits.
 TEST(RadientMaterialUpdatesGPUTest, RendersAndUpdatesMaterialsWithDisabledFeatures)

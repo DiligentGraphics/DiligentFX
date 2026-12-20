@@ -99,6 +99,7 @@ GLTF::Material MakeExtendedPBRMaterial()
     Material.Attribs.AlphaMode                = GLTF::Material::ALPHA_MODE_MASK;
     Material.Attribs.AlphaCutoff              = 0.25f;
     Material.Attribs.MetallicFactor           = 0.35f;
+    Material.Attribs.IOR                      = 1.45f;
     Material.Attribs.RoughnessFactor          = 0.45f;
     Material.Attribs.OcclusionFactor          = 0.55f;
     Material.Attribs.ClearcoatFactor          = 0.65f;
@@ -126,7 +127,6 @@ GLTF::Material MakeExtendedPBRMaterial()
 
     Material.Transmission         = std::make_unique<GLTF::Material::TransmissionShaderAttribs>();
     Material.Transmission->Factor = 0.86f;
-    Material.Transmission->IOR    = 1.45f;
 
     Material.Volume                      = std::make_unique<GLTF::Material::VolumeShaderAttribs>();
     Material.Volume->ThicknessFactor     = 0.96f;
@@ -154,8 +154,7 @@ GLTF::Material MakeExtendedPBRMaterial()
 
 GLTF::Material MakeSpecularGlossinessMaterial()
 {
-    GLTF::Material Material;
-    Material.Attribs.Workflow         = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
+    GLTF::Material Material{GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS};
     Material.Attribs.BaseColorFactor  = float4{0.15f, 0.25f, 0.35f, 0.45f};
     Material.Attribs.SpecularFactor   = float3{0.55f, 0.65f, 0.75f};
     Material.Attribs.GlossinessFactor = 0.85f;
@@ -817,6 +816,7 @@ TEST(RadientStandardMaterialTest, ExtendedPBRShaderDataMatchesGLTFPacking)
     ExpectShaderDataMatchesGLTF(Material, *pMaterial);
 }
 
+// A custom IOR must be packed in the base material without any optional features.
 TEST(RadientStandardMaterialTest, DefaultPBRShaderDataMatchesGLTFPacking)
 {
     RefCntAutoPtr<RadientAssetManagerImpl> pAssetManager = RadientAssetManagerImpl::Create({});
@@ -828,6 +828,7 @@ TEST(RadientStandardMaterialTest, DefaultPBRShaderDataMatchesGLTFPacking)
     Material.Attribs.AlphaMode       = GLTF::Material::ALPHA_MODE_MASK;
     Material.Attribs.AlphaCutoff     = 0.35f;
     Material.Attribs.MetallicFactor  = 0.45f;
+    Material.Attribs.IOR             = 1.75f;
     Material.Attribs.RoughnessFactor = 0.55f;
 
     RefCntAutoPtr<IRadientMaterialAsset> pMaterial =
@@ -913,6 +914,7 @@ TEST(RadientStandardMaterialTest, DefinitionUsesPublishedParameterSchema)
         {RadientStandardMaterialBaseColorFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT4},
         {RadientStandardMaterialMetallicFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
         {RadientStandardMaterialRoughnessFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
+        {RadientStandardMaterialIORName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
         {RadientStandardMaterialEmissiveFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT3},
         {RadientStandardMaterialNormalScaleName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
         {RadientStandardMaterialOcclusionStrengthName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
@@ -930,7 +932,6 @@ TEST(RadientStandardMaterialTest, DefinitionUsesPublishedParameterSchema)
         {RadientStandardMaterialIridescenceThicknessMinimumName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
         {RadientStandardMaterialIridescenceThicknessMaximumName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
         {RadientStandardMaterialTransmissionFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
-        {RadientStandardMaterialIORName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
         {RadientStandardMaterialThicknessFactorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
         {RadientStandardMaterialAttenuationColorName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT3},
         {RadientStandardMaterialAttenuationDistanceName, RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT},
@@ -1066,6 +1067,7 @@ TEST(RadientStandardMaterialTest, MinimalSchemasAreExact)
         RadientStandardMaterialBaseColorFactorName,
         RadientStandardMaterialMetallicFactorName,
         RadientStandardMaterialRoughnessFactorName,
+        RadientStandardMaterialIORName,
         RadientStandardMaterialEmissiveFactorName,
         RadientStandardMaterialNormalScaleName,
         RadientStandardMaterialOcclusionStrengthName,
@@ -1207,6 +1209,11 @@ TEST(RadientStandardMaterialTest, MinimalSchemasAreExact)
     EXPECT_STREQ(pDefinition->GetDesc().Reference.URI, "standard-material:0:0");
     EXPECT_EQ(pDefinition->GetDesc().Reference.Version, RadientStandardMaterialSchemaVersion);
     ExpectParameters(*pDefinition, MetallicRoughnessParameters);
+
+    RefCntAutoPtr<IRadientMaterialAsset> pMetallicRoughnessMaterial;
+    ASSERT_EQ(pAssetManager->CreateMaterial({pDefinition}, pMetallicRoughnessMaterial.GetAddressOfEmpty()), RADIENT_STATUS_OK);
+    ASSERT_NE(pMetallicRoughnessMaterial, nullptr);
+    EXPECT_FLOAT_EQ(GetMaterialParameter<Float32>(*pMetallicRoughnessMaterial, RadientStandardMaterialIORName), 1.5f);
 
     RadientMaterialParameterHandle Handle;
 

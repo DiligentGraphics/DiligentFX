@@ -398,6 +398,17 @@ float3 GetSpecularIBL_Charlie(in float3       SheenColor,
 }
 
 
+// Normal-incidence reflectance for the default IOR of 1.5.
+#define PBR_DEFAULT_DIELECTRIC_F0 0.04
+
+/// Calculates dielectric reflectance at normal incidence before applying specular factors.
+/// An IOR of zero represents an infinite IOR and yields unit reflectance.
+float GetBaseDielectricF0(float IOR)
+{
+    float R = (IOR - 1.0) / (IOR + 1.0);
+    return R * R;
+}
+
 /// Calculates surface reflectance for the specular-glossiness workflow.
 SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
                                                float3    SpecularColor,
@@ -416,6 +427,7 @@ SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
     SrfInfo.Reflectance0        = SpecularColor;
     SrfInfo.Reflectance90       = float3(R90, R90, R90);
 #if ENABLE_IRIDESCENCE
+    SrfInfo.DielectricF0       = SrfInfo.Reflectance0;
     SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
     SrfInfo.IridescenceFactor  = 0.0;
 #endif
@@ -427,12 +439,13 @@ SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
 SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
                                                float  Metallic,
                                                float  Roughness,
+                                               float  BaseDielectricF0,
                                                float3 DielectricSpecularColor,
                                                float  DielectricSpecularWeight)
 {
     SurfaceReflectanceInfo SrfInfo;
 
-    float3 DielectricF0 = min(float3(0.04, 0.04, 0.04) * DielectricSpecularColor,
+    float3 DielectricF0 = min(BaseDielectricF0 * DielectricSpecularColor,
                               float3(1.0, 1.0, 1.0)) * DielectricSpecularWeight;
     float MaxDielectricF0 = max(max(DielectricF0.r, DielectricF0.g), DielectricF0.b);
 
@@ -443,6 +456,7 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
     SrfInfo.Reflectance90 = lerp(float3(DielectricSpecularWeight, DielectricSpecularWeight, DielectricSpecularWeight),
                                  float3(1.0, 1.0, 1.0), Metallic);
 #if ENABLE_IRIDESCENCE
+    SrfInfo.DielectricF0       = DielectricF0;
     SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
     SrfInfo.IridescenceFactor  = 0.0;
 #endif
@@ -454,7 +468,8 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
 /// and estimating grazing reflectance from the resulting F0.
 SurfaceReflectanceInfo ReconstructSurfaceReflectance(float3 BaseColor, float Metallic, float Roughness)
 {
-    SurfaceReflectanceInfo SrfInfo = GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, float3(1.0, 1.0, 1.0), 1.0);
+    SurfaceReflectanceInfo SrfInfo = GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, PBR_DEFAULT_DIELECTRIC_F0,
+                                                            float3(1.0, 1.0, 1.0), 1.0);
 
     // Treat reflectance below 2% as shadowing (Real-Time Rendering, 4th edition, p. 325).
     float MaxR0 = max(max(SrfInfo.Reflectance0.r, SrfInfo.Reflectance0.g), SrfInfo.Reflectance0.b);
@@ -469,8 +484,7 @@ SurfaceReflectanceInfo GetSurfaceReflectanceClearCoat(float Roughness, float  IO
 {
     SurfaceReflectanceInfo SrfInfo;
 
-    float f0 = (IOR - 1.0) / (IOR + 1.0);
-    f0 *= f0;
+    float f0 = GetBaseDielectricF0(IOR);
 
     SrfInfo.PerceptualRoughness = Roughness;
     SrfInfo.DiffuseColor        = float3(0.0, 0.0, 0.0);
@@ -479,6 +493,7 @@ SurfaceReflectanceInfo GetSurfaceReflectanceClearCoat(float Roughness, float  IO
     SrfInfo.Reflectance0  = float3(f0, f0, f0);
     SrfInfo.Reflectance90 = float3(R90, R90, R90);
 #if ENABLE_IRIDESCENCE
+    SrfInfo.DielectricF0       = SrfInfo.Reflectance0;
     SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
     SrfInfo.IridescenceFactor  = 0.0;
 #endif
