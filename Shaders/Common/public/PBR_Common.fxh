@@ -364,7 +364,23 @@ struct SurfaceReflectanceInfo
 #endif
 };
 
-// BRDF with Lambertian diffuse term and Smith-GGX specular term.
+// Isotropic and anisotropic GGX use the same Fresnel and Lambertian diffuse terms.
+void EvaluateGGX_BRDF(in  SurfaceReflectanceInfo SrfInfo,
+                      in  float                  VdotH,
+                      in  float                  D,
+                      in  float                  Vis,
+                      out float3                 DiffuseContrib,
+                      out float3                 SpecContrib)
+{
+    float3 F = SchlickReflection(VdotH, SrfInfo.Reflectance0, SrfInfo.Reflectance90);
+#if ENABLE_IRIDESCENCE
+    F = lerp(F, SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
+#endif
+
+    DiffuseContrib = (1.0 - F) * LambertianDiffuse(SrfInfo.DiffuseColor);
+    SpecContrib    = F * Vis * D;
+}
+
 void SmithGGX_BRDF(in float3                 PointToLight,
                    in float3                 Normal,
                    in float3                 View,
@@ -394,13 +410,8 @@ void SmithGGX_BRDF(in float3                 PointToLight,
         float  AlphaRoughness = SrfInfo.PerceptualRoughness * SrfInfo.PerceptualRoughness;
         float  D   = NormalDistribution_GGX(angularInfo.NdotH, AlphaRoughness);
         float  Vis = SmithGGXVisibilityCorrelated(angularInfo.NdotL, angularInfo.NdotV, AlphaRoughness);
-        float3 F   = SchlickReflection(angularInfo.VdotH, SrfInfo.Reflectance0, SrfInfo.Reflectance90);
-#if ENABLE_IRIDESCENCE
-        F = lerp(F, SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
-#endif
 
-        DiffuseContrib = (1.0 - F) * LambertianDiffuse(SrfInfo.DiffuseColor);
-        SpecContrib    = F * Vis * D;
+        EvaluateGGX_BRDF(SrfInfo, angularInfo.VdotH, D, Vis, DiffuseContrib, SpecContrib);
     }
 }
 
@@ -447,13 +458,7 @@ void SmithGGX_BRDF_Anisotropic(in float3                 PointToLight,
             AlphaRoughnessT,
             AlphaRoughnessB);
         
-        float3 F = SchlickReflection(angularInfo.VdotH, SrfInfo.Reflectance0, SrfInfo.Reflectance90);
-#if ENABLE_IRIDESCENCE
-        F = lerp(F, SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
-#endif
-
-        DiffuseContrib = (1.0 - F) * LambertianDiffuse(SrfInfo.DiffuseColor);
-        SpecContrib    = F * Vis * D;
+        EvaluateGGX_BRDF(SrfInfo, angularInfo.VdotH, D, Vis, DiffuseContrib, SpecContrib);
     }
 }
 

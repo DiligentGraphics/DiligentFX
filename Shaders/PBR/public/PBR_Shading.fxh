@@ -242,10 +242,10 @@ struct IBLSamplingInfo
 };
 
 IBLSamplingInfo GetIBLSamplingInfo(in SurfaceReflectanceInfo SrfInfo,
-                                   in Texture2D    PreintegratedBRDF,
-                                   in SamplerState PreintegratedBRDF_sampler,
-                                   in float3       N,
-                                   in float3       V)
+                                   in Texture2D              PreintegratedBRDF,
+                                   in SamplerState           PreintegratedBRDF_sampler,
+                                   in float3                 N,
+                                   in float3                 V)
 {
     IBLSamplingInfo Info;
 
@@ -303,14 +303,36 @@ IBLSamplingInfo GetClearcoatIBLSamplingInfo(in SurfaceReflectanceInfo SrfInfo,
     return Info;
 }
 
+#if USE_IBL_MULTIPLE_SCATTERING
+// https://bruop.github.io/ibl/#single_scattering_results
+float3 GetIBLSingleScattering(in IBLSamplingInfo IBLInfo)
+{
+    return IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.EffectiveReflectance90 * IBLInfo.PreIntBRDF.y;
+}
+
+// A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting by Fdez-Aguera.
+// https://www.jcgt.org/published/0008/01/03/paper.pdf
+float3 GetIBLMultipleScattering(in SurfaceReflectanceInfo SrfInfo,
+                                in IBLSamplingInfo        IBLInfo,
+                                in float3                 SingleScattering)
+{
+    float Ess = IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y;
+    float Ems = 1.0 - Ess;
+
+    // The cosine-weighted average of Schlick's (1 - cos(theta))^5 over the hemisphere is 1/21.
+    float3 Favg = lerp(SrfInfo.Reflectance0, IBLInfo.EffectiveReflectance90, 1.0 / 21.0);
+    float3 Fms  = SingleScattering * Favg / (float3(1.0, 1.0, 1.0) - Ems * Favg);
+    return Fms * Ems;
+}
+#endif
+
 // Specular component of the image-based light (IBL) using the split-sum approximation.
 float3 GetSpecularIBL_GGX(in SurfaceReflectanceInfo SrfInfo,
                           in IBLSamplingInfo        IBLInfo,
                           in float3                 SpecularLight)
 {    
 #if USE_IBL_MULTIPLE_SCATTERING
-    // https://bruop.github.io/ibl/#single_scattering_results
-    return SpecularLight * (IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.EffectiveReflectance90 * IBLInfo.PreIntBRDF.y);
+    return SpecularLight * GetIBLSingleScattering(IBLInfo);
 #else
     float3 SpecularIBL = SpecularLight * (SrfInfo.Reflectance0 * IBLInfo.PreIntBRDF.x + SrfInfo.Reflectance90 * IBLInfo.PreIntBRDF.y);
 #   if ENABLE_IRIDESCENCE
@@ -347,22 +369,12 @@ float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
 #endif
 
 #if USE_IBL_MULTIPLE_SCATTERING
-    // A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting by Fdez-Aguera.
-    // https://www.jcgt.org/published/0008/01/03/paper.pdf
-    // Also: https://bruop.github.io/ibl/
-        
-    float3 FssEss = IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.EffectiveReflectance90 * IBLInfo.PreIntBRDF.y;
-    float  Ess    = IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y;
-    float  Ems    = 1.0 - Ess;
+    float3 SingleScattering   = GetIBLSingleScattering(IBLInfo);
+    float3 MultipleScattering = GetIBLMultipleScattering(SrfInfo, IBLInfo, SingleScattering);
 
-    // The cosine-weighted average of Schlick's (1 - cos(theta))^5 over the hemisphere is 1/21.
-    float3 Favg = lerp(SrfInfo.Reflectance0, IBLInfo.EffectiveReflectance90, 1.0 / 21.0);
-    float3 Fms  = FssEss * Favg / (float3(1.0, 1.0, 1.0) - Ems * Favg);
-    
-    float3 Edss = float3(1.0, 1.0, 1.0) - (FssEss + Fms * Ems);
+    float3 Edss = float3(1.0, 1.0, 1.0) - (SingleScattering + MultipleScattering);
     float3 kD   = SrfInfo.DiffuseColor * Edss;
-
-    return (Fms * Ems + kD) * Irradiance;
+    return (MultipleScattering + kD) * Irradiance;
 #else
     return Irradiance * SrfInfo.DiffuseColor;
 #endif
@@ -420,6 +432,24 @@ float GetBaseDielectricF0(float IOR)
     return R * R;
 }
 
+SurfaceReflectanceInfo MakeSurfaceReflectance(float  Roughness,
+                                              float3 DiffuseColor,
+                                              float3 Reflectance0,
+                                              float  Reflectance90)
+{
+    SurfaceReflectanceInfo SrfInfo;
+    SrfInfo.PerceptualRoughness = Roughness;
+    SrfInfo.DiffuseColor        = DiffuseColor;
+    SrfInfo.Reflectance0        = Reflectance0;
+    SrfInfo.Reflectance90       = float3(Reflectance90, Reflectance90, Reflectance90);
+#if ENABLE_IRIDESCENCE
+    SrfInfo.DielectricF0       = Reflectance0;
+    SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
+    SrfInfo.IridescenceFactor  = 0.0;
+#endif
+    return SrfInfo;
+}
+
 /// Calculates surface reflectance for the specular-glossiness workflow.
 SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
                                                float3    SpecularColor,
@@ -431,19 +461,8 @@ SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
     float R90                      = clamp(MaxR0 * 50.0, 0.0, 1.0);
 
     Metallic = SolveMetallic(DiffuseColor, SpecularColor, OneMinusSpecularStrength);
-
-    SurfaceReflectanceInfo SrfInfo;
-    SrfInfo.PerceptualRoughness = saturate(1.0 - Glossiness);
-    SrfInfo.DiffuseColor        = DiffuseColor * OneMinusSpecularStrength;
-    SrfInfo.Reflectance0        = SpecularColor;
-    SrfInfo.Reflectance90       = float3(R90, R90, R90);
-#if ENABLE_IRIDESCENCE
-    SrfInfo.DielectricF0       = SrfInfo.Reflectance0;
-    SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
-    SrfInfo.IridescenceFactor  = 0.0;
-#endif
-
-    return SrfInfo;
+    return MakeSurfaceReflectance(saturate(1.0 - Glossiness), DiffuseColor * OneMinusSpecularStrength,
+                                  SpecularColor, R90);
 }
 
 /// Calculates surface reflectance for the metallic-roughness workflow.
@@ -454,27 +473,18 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
                                                float3 DielectricSpecularColor,
                                                float  DielectricSpecularWeight)
 {
-    SurfaceReflectanceInfo SrfInfo;
-
     float3 DielectricF0 = min(BaseDielectricF0 * DielectricSpecularColor,
                               float3(1.0, 1.0, 1.0)) * DielectricSpecularWeight;
-    float MaxDielectricF0 = max(max(DielectricF0.r, DielectricF0.g), DielectricF0.b);
-
-    SrfInfo.PerceptualRoughness = Roughness;
-    SrfInfo.DiffuseColor        = BaseColor * ((1.0 - MaxDielectricF0) * (1.0 - Metallic));
+    float  MaxDielectricF0 = max(max(DielectricF0.r, DielectricF0.g), DielectricF0.b);
+    float3 DiffuseColor    = BaseColor * ((1.0 - MaxDielectricF0) * (1.0 - Metallic));
 
     // Matching the exterior IOR eliminates dielectric reflection even at grazing angles.
     float DielectricF90 = BaseDielectricF0 == 0.0 ? 0.0 : DielectricSpecularWeight;
 
-    SrfInfo.Reflectance0  = lerp(DielectricF0, BaseColor, Metallic);
-    SrfInfo.Reflectance90 = lerp(float3(DielectricF90, DielectricF90, DielectricF90),
-                                 float3(1.0, 1.0, 1.0), Metallic);
-#if ENABLE_IRIDESCENCE
-    SrfInfo.DielectricF0       = DielectricF0;
-    SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
-    SrfInfo.IridescenceFactor  = 0.0;
-#endif
-
+    // Preserve the dielectric F0 for iridescence before blending in the metal.
+    SurfaceReflectanceInfo SrfInfo = MakeSurfaceReflectance(Roughness, DiffuseColor, DielectricF0, DielectricF90);
+    SrfInfo.Reflectance0  = lerp(SrfInfo.Reflectance0, BaseColor, Metallic);
+    SrfInfo.Reflectance90 = lerp(SrfInfo.Reflectance90, float3(1.0, 1.0, 1.0), Metallic);
     return SrfInfo;
 }
 
@@ -487,27 +497,11 @@ SurfaceReflectanceInfo ReconstructSurfaceReflectance(float3 BaseColor, float Met
 }
 
 /// Gets surface reflectance for the clear coat layer
-SurfaceReflectanceInfo GetSurfaceReflectanceClearCoat(float Roughness, float  IOR)
+SurfaceReflectanceInfo GetSurfaceReflectanceClearCoat(float Roughness, float IOR)
 {
-    SurfaceReflectanceInfo SrfInfo;
-
-    float f0 = GetBaseDielectricF0(IOR);
-
-    SrfInfo.PerceptualRoughness = Roughness;
-    SrfInfo.DiffuseColor        = float3(0.0, 0.0, 0.0);
-
-    float R90 = 1.0;
-    SrfInfo.Reflectance0  = float3(f0, f0, f0);
-    SrfInfo.Reflectance90 = float3(R90, R90, R90);
-#if ENABLE_IRIDESCENCE
-    SrfInfo.DielectricF0       = SrfInfo.Reflectance0;
-    SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
-    SrfInfo.IridescenceFactor  = 0.0;
-#endif
-
-    return SrfInfo;
+    float F0 = GetBaseDielectricF0(IOR);
+    return MakeSurfaceReflectance(Roughness, float3(0.0, 0.0, 0.0), float3(F0, F0, F0), 1.0);
 }
-
 
 struct BaseLayerShadingInfo
 {
