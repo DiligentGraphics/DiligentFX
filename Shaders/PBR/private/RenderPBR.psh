@@ -535,9 +535,16 @@ PSOutput main(in VSOutput VSOut,
             int LightCount = min(g_Frame.Renderer.LightCount, PBR_MAX_LIGHTS);
             for (int i = 0; i < LightCount; ++i)
             {
+#               if defined(D3DCOMPILER)
+                    // FXC can expand Lights[i] into a selection across all light slots on every iteration.
+                    // The redundant min() makes FXC use dynamic constant buffer indexing instead.
+                    int LightIndex = min(i, LightCount - 1);
+#               else
+                    int LightIndex = i;
+#               endif
                 ApplyPunctualLight(
                     Shading,
-                    g_Frame.Lights[i],
+                    g_Frame.Lights[LightIndex],
 #                   if ENABLE_SHEEN
                         g_PreintegratedSheen,
                         g_PreintegratedSheen_sampler,
@@ -545,7 +552,7 @@ PSOutput main(in VSOutput VSOut,
 #                   if ENABLE_SHADOWS
                         g_ShadowMap,
                         g_ShadowMap_sampler,
-                        g_Frame.ShadowMaps[max(g_Frame.Lights[i].ShadowMapIndex, 0)],
+                        g_Frame.ShadowMaps[max(g_Frame.Lights[LightIndex].ShadowMapIndex, 0)],
 #                   endif
                     SrfLighting);
             }
