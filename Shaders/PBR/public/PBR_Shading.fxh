@@ -395,27 +395,22 @@ float SamplePreintegratedSheenBRDF(in Texture2D    PreintegratedSheen,
 
 float3 GetSpecularIBL_Charlie(in float3       SheenColor,
                               in float        SheenRoughness,
+                              in float        DirectionalAlbedoV,
                               in float3       n,
-                              in float3       v,
                               in float2       EnvironmentRotation,
                               in float        PrefilteredCubeLastMip,
-                              in Texture2D    PreintegratedSheen,
-                              in SamplerState PreintegratedSheen_sampler,
                               in TextureCube  PrefilteredSheenEnvMap,
                               in SamplerState PrefilteredSheenEnvMap_sampler)
 {
     float3 SpecularIBL = float3(0.0, 0.0, 0.0);
     if (SheenRoughness > 0.0)
     {
-        float  NdotV               = dot_sat(n, v);
-        float  lod                 = SheenRoughness * PrefilteredCubeLastMip;
+        float lod = SheenRoughness * PrefilteredCubeLastMip;
         // The view-averaged Charlie map is indexed by the surface normal.
         float3 EnvironmentDirection = RotateDirectionAroundY(n, EnvironmentRotation);
 
-        float brdf = SamplePreintegratedSheenBRDF(PreintegratedSheen, PreintegratedSheen_sampler, NdotV, SheenRoughness);
-
         float3 SpecularLight = SamplePrefilteredEnvMap(PrefilteredSheenEnvMap, PrefilteredSheenEnvMap_sampler, EnvironmentDirection, lod);
-        SpecularIBL = SpecularLight * SheenColor * brdf;
+        SpecularIBL = SpecularLight * SheenColor * DirectionalAlbedoV;
     }
     return SpecularIBL;
 }
@@ -639,6 +634,7 @@ SurfaceLightingInfo GetDefaultSurfaceLightingInfo()
 void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
                         in    PBRLightAttribs        Light,
 #if ENABLE_SHEEN
+                        in    float                  SheenDirectionalAlbedoV,
                         in    Texture2D              PreintegratedSheen,
                         in    SamplerState           PreintegratedSheen_sampler,
 #endif 
@@ -702,7 +698,6 @@ void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
     
     float3 LightIntensity = float3(Light.IntensityR, Light.IntensityG, Light.IntensityB) * Attenuation;
         
-    float NdotV = Shading.BaseLayer.NdotV;
     float NdotL = dot_sat(Shading.BaseLayer.Normal, -LightDirection);
     
     float3 BasePunctual;
@@ -742,12 +737,10 @@ void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
         SrfLighting.Sheen.Punctual += ApplyDirectionalLightSheen(LightDirection, LightIntensity, Shading.Sheen.Color, Shading.Sheen.Roughness, Shading.BaseLayer.Normal, Shading.View);
     
         float MaxFactor = max(max(Shading.Sheen.Color.r, Shading.Sheen.Color.g), Shading.Sheen.Color.b);
-        float DirectionalAlbedoV = SamplePreintegratedSheenBRDF(
-            PreintegratedSheen, PreintegratedSheen_sampler, NdotV, Shading.Sheen.Roughness);
         float DirectionalAlbedoL = SamplePreintegratedSheenBRDF(
             PreintegratedSheen, PreintegratedSheen_sampler, NdotL, Shading.Sheen.Roughness);
         float AlbedoScaling =
-            min(1.0 - MaxFactor * DirectionalAlbedoV,
+            min(1.0 - MaxFactor * SheenDirectionalAlbedoV,
                 1.0 - MaxFactor * DirectionalAlbedoL);
         BasePunctual *= AlbedoScaling;
     }
@@ -773,8 +766,7 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
               in TextureCube        PrefilteredEnvMap,
               in SamplerState       PrefilteredEnvMap_sampler,
 #   if ENABLE_SHEEN
-              in Texture2D    PreintegratedSheen,
-              in SamplerState PreintegratedSheen_sampler,
+              in float        SheenDirectionalAlbedoV,
               in TextureCube  PrefilteredSheenEnvMap,
               in SamplerState PrefilteredSheenEnvMap_sampler,
 #   endif
@@ -814,9 +806,9 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
 #   if ENABLE_SHEEN
     {
         SrfLighting.Sheen.SpecularIBL =
-             GetSpecularIBL_Charlie(Shading.Sheen.Color, Shading.Sheen.Roughness, Shading.BaseLayer.Normal, Shading.View, EnvironmentRotation, PrefilteredCubeLastMip,
-                            PreintegratedSheen, PreintegratedSheen_sampler,
-                            PrefilteredSheenEnvMap, PrefilteredSheenEnvMap_sampler);
+            GetSpecularIBL_Charlie(Shading.Sheen.Color, Shading.Sheen.Roughness, SheenDirectionalAlbedoV,
+                                   Shading.BaseLayer.Normal, EnvironmentRotation, PrefilteredCubeLastMip,
+                                   PrefilteredSheenEnvMap, PrefilteredSheenEnvMap_sampler);
     }
 #   endif
 

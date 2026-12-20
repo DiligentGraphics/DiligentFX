@@ -8,13 +8,19 @@
 #   define COMPUTE_MOTION_VECTORS 0
 #endif
 
+#if defined(PBR_MAX_LIGHTS) && PBR_MAX_LIGHTS > 0
+#   define USE_PUNCTUAL_LIGHTS 1
+#else
+#   define USE_PUNCTUAL_LIGHTS 0
+#endif
+
 struct PBRFrameAttribs
 {
     CameraAttribs               Camera;
     CameraAttribs               PrevCamera; // Previous frame camera used to compute motion vectors
     PBRRendererShaderParameters Renderer;
        
-#if defined(PBR_MAX_LIGHTS) && PBR_MAX_LIGHTS > 0    
+#if USE_PUNCTUAL_LIGHTS
     PBRLightAttribs Lights[PBR_MAX_LIGHTS];
 #endif
     
