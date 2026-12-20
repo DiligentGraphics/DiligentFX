@@ -76,7 +76,7 @@ void main(in  FullScreenTriangleVSOutput VSOut,
 
     const float Roughness = saturate(Material.x);
     const float Metallic  = saturate(Material.y);
-    const SurfaceReflectanceInfo SrfInfo = GetSurfaceReflectanceMR(BaseColor.rgb, Metallic, Roughness);
+    const SurfaceReflectanceInfo SrfInfo = ReconstructSurfaceReflectance(BaseColor.rgb, Metallic, Roughness);
 
     const float4 WorldPos = mul(float4(VSOut.f2NormalizedXY, DepthToNormalizedDeviceZ(0.5), 1.0),
                                 g_Frame.Camera.mViewProjInv);

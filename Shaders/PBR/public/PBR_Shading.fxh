@@ -398,70 +398,23 @@ float3 GetSpecularIBL_Charlie(in float3       SheenColor,
 }
 
 
-/// Calculates surface reflectance info
-
-/// \param [in]  Workflow     - PBR workflow (PBR_WORKFLOW_SPECULAR_GLOSSINESS or PBR_WORKFLOW_METALLIC_ROUGHNESS).
-/// \param [in]  BaseColor    - Material base color.
-/// \param [in]  PhysicalDesc - Physical material description. For Metallic-roughness workflow,
-///                             'g' channel stores roughness, 'b' channel stores metallic.
-/// \param [in]  DielectricSpecularColor  - Dielectric specular color multiplier.
-/// \param [in]  DielectricSpecularWeight - Dielectric specular weight.
-/// \param [out] Metallic     - Metallic value used for shading.
-SurfaceReflectanceInfo GetSurfaceReflectance(int        Workflow,
-                                             float4     BaseColor,
-                                             float4     PhysicalDesc,
-                                             float3     DielectricSpecularColor,
-                                             float      DielectricSpecularWeight,
-                                             out float Metallic)
+/// Calculates surface reflectance for the specular-glossiness workflow.
+SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
+                                               float3    SpecularColor,
+                                               float     Glossiness,
+                                               out float Metallic)
 {
+    float MaxR0                    = max(max(SpecularColor.r, SpecularColor.g), SpecularColor.b);
+    float OneMinusSpecularStrength = 1.0 - MaxR0;
+    float R90                      = clamp(MaxR0 * 50.0, 0.0, 1.0);
+
+    Metallic = SolveMetallic(DiffuseColor, SpecularColor, OneMinusSpecularStrength);
+
     SurfaceReflectanceInfo SrfInfo;
-
-    float3 SpecularColor;
-    float3 Reflectance90;
-
-    float3 f0 = float3(0.04, 0.04, 0.04);
-
-    // Metallic and Roughness material properties are packed together
-    // In glTF, these factors can be specified by fixed scalar values
-    // or from a metallic-roughness map
-    if (Workflow == PBR_WORKFLOW_SPECULAR_GLOSSINESS)
-    {
-        SrfInfo.PerceptualRoughness = 1.0 - PhysicalDesc.a; // glossiness to roughness
-        f0 = PhysicalDesc.rgb;
-
-        // f0 = specular
-        SpecularColor = f0;
-        float oneMinusSpecularStrength = 1.0 - max(max(f0.r, f0.g), f0.b);
-        SrfInfo.DiffuseColor = BaseColor.rgb * oneMinusSpecularStrength;
-
-        // do conversion between metallic M-R and S-G metallic
-        Metallic = SolveMetallic(BaseColor.rgb, SpecularColor, oneMinusSpecularStrength);
-
-        float MaxR0 = max(max(SpecularColor.r, SpecularColor.g), SpecularColor.b);
-        float R90   = clamp(MaxR0 * 50.0, 0.0, 1.0);
-        Reflectance90 = float3(R90, R90, R90);
-    }
-    else // if (Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS)
-    {
-        // Roughness is stored in the 'g' channel, metallic is stored in the 'b' channel.
-        // This layout intentionally reserves the 'r' channel for (optional) occlusion map data
-        SrfInfo.PerceptualRoughness = PhysicalDesc.g;
-        Metallic                    = PhysicalDesc.b;
-
-        float3 DielectricF0    = min(f0 * DielectricSpecularColor, float3(1.0, 1.0, 1.0)) * DielectricSpecularWeight;
-        float  MaxDielectricF0 = max(max(DielectricF0.r, DielectricF0.g), DielectricF0.b);
-
-        SrfInfo.DiffuseColor = BaseColor.rgb * (1.0 - MaxDielectricF0) * (1.0 - Metallic);
-        SpecularColor        = lerp(DielectricF0, BaseColor.rgb, Metallic);
-        Reflectance90        = lerp(float3(DielectricSpecularWeight, DielectricSpecularWeight, DielectricSpecularWeight),
-                                   float3(1.0, 1.0, 1.0), Metallic);
-    }
-
-    SrfInfo.PerceptualRoughness = clamp(SrfInfo.PerceptualRoughness, 0.0, 1.0);
-
-    // Compute reflectance.
-    SrfInfo.Reflectance0  = SpecularColor;
-    SrfInfo.Reflectance90 = Reflectance90;
+    SrfInfo.PerceptualRoughness = saturate(1.0 - Glossiness);
+    SrfInfo.DiffuseColor        = DiffuseColor * OneMinusSpecularStrength;
+    SrfInfo.Reflectance0        = SpecularColor;
+    SrfInfo.Reflectance90       = float3(R90, R90, R90);
 #if ENABLE_IRIDESCENCE
     SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
     SrfInfo.IridescenceFactor  = 0.0;
@@ -470,16 +423,7 @@ SurfaceReflectanceInfo GetSurfaceReflectance(int        Workflow,
     return SrfInfo;
 }
 
-SurfaceReflectanceInfo GetSurfaceReflectance(int       Workflow,
-                                             float4    BaseColor,
-                                             float4    PhysicalDesc,
-                                             out float Metallic)
-{
-    return GetSurfaceReflectance(Workflow, BaseColor, PhysicalDesc,
-                                 float3(1.0, 1.0, 1.0), 1.0, Metallic);
-}
-
-/// Calculates surface reflectance info for Metallic-roughness workflow
+/// Calculates surface reflectance for the metallic-roughness workflow.
 SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
                                                float  Metallic,
                                                float  Roughness,
@@ -506,28 +450,16 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
     return SrfInfo;
 }
 
-SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
-                                               float  Metallic,
-                                               float  Roughness)
+/// Reconstructs surface reflectance assuming a dielectric F0 of 0.04
+/// and estimating grazing reflectance from the resulting F0.
+SurfaceReflectanceInfo ReconstructSurfaceReflectance(float3 BaseColor, float Metallic, float Roughness)
 {
-    SurfaceReflectanceInfo SrfInfo;
+    SurfaceReflectanceInfo SrfInfo = GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, float3(1.0, 1.0, 1.0), 1.0);
 
-    float f0 = 0.04;
-
-    SrfInfo.PerceptualRoughness = Roughness;
-    SrfInfo.DiffuseColor        = BaseColor * ((1.0 - f0) * (1.0 - Metallic));
-
-    float3 Reflectance0 = lerp(float3(f0, f0, f0), BaseColor, Metallic);
-    float  MaxR0        = max(max(Reflectance0.r, Reflectance0.g), Reflectance0.b);
-    // Anything less than 2% is physically impossible and is instead considered to be shadowing. Compare to "Real-Time-Rendering" 4th editon on page 325.
-    float R90 = min(MaxR0 * 50.0, 1.0);
-
-    SrfInfo.Reflectance0  = Reflectance0;
+    // Treat reflectance below 2% as shadowing (Real-Time Rendering, 4th edition, p. 325).
+    float MaxR0 = max(max(SrfInfo.Reflectance0.r, SrfInfo.Reflectance0.g), SrfInfo.Reflectance0.b);
+    float R90   = min(MaxR0 * 50.0, 1.0);
     SrfInfo.Reflectance90 = float3(R90, R90, R90);
-#if ENABLE_IRIDESCENCE
-    SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
-    SrfInfo.IridescenceFactor  = 0.0;
-#endif
 
     return SrfInfo;
 }

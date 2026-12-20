@@ -162,16 +162,21 @@ BaseLayerShadingInfo ReadBaseLayerProperties(in VSOutput              VSOut,
         PhysicalDesc.b *= BasicAttribs.SpecularFactorB;
 
         PhysicalDesc.a *= BasicAttribs.RoughnessFactor_or_GlossinessFactor;
+
+        Base.Srf = GetSurfaceReflectanceSG(BaseColor.rgb, PhysicalDesc.rgb, PhysicalDesc.a, Base.Metallic);
     }
-    else if (BasicAttribs.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS)
+    else
     {
-        // PhysicalDesc should already be in linear space
-        PhysicalDesc.g = saturate(PhysicalDesc.g * BasicAttribs.RoughnessFactor_or_GlossinessFactor);
-        PhysicalDesc.b = saturate(PhysicalDesc.b * BasicAttribs.MetallicFactor);
+        // Unlit materials use the unscaled physical description.
+        if (BasicAttribs.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS)
+        {
+            PhysicalDesc.g *= BasicAttribs.RoughnessFactor_or_GlossinessFactor;
+            PhysicalDesc.b = saturate(PhysicalDesc.b * BasicAttribs.MetallicFactor);
+        }
+
+        Base.Metallic = PhysicalDesc.b;
+        Base.Srf      = GetSurfaceReflectanceMR(BaseColor.rgb, Base.Metallic, saturate(PhysicalDesc.g), Specular.rgb, Specular.a);
     }
-    Base.Metallic = 0.0;
-    Base.Srf = GetSurfaceReflectance(BasicAttribs.Workflow, BaseColor, PhysicalDesc,
-                                     Specular.rgb, Specular.a, Base.Metallic);
 #if ENABLE_SPECULAR
     Base.SpecularColorFactor = Specular.rgb;
     Base.SpecularFactor      = Specular.a;

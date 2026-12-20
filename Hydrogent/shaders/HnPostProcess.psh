@@ -155,7 +155,7 @@ void main(in  FullScreenTriangleVSOutput VSOut,
 
         float Roughness = saturate(Material.x);
         float Metallic  = saturate(Material.y);
-        SurfaceReflectanceInfo SrfInfo = GetSurfaceReflectanceMR(BaseColor.rgb, Metallic, Roughness);
+        SurfaceReflectanceInfo SrfInfo = ReconstructSurfaceReflectance(BaseColor.rgb, Metallic, Roughness);
 
         float4 WorldPos = mul(float4(VSOut.f2NormalizedXY, DepthToNormalizedDeviceZ(0.5), 1.0), g_Frame.Camera.mViewProjInv);
         float3 ViewDir = normalize(g_Frame.Camera.f4Position.xyz - WorldPos.xyz / WorldPos.w);
