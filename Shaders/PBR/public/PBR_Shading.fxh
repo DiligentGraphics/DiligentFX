@@ -802,8 +802,17 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
     }
 #   if ENABLE_SHEEN
     {
+        // The Charlie LUT can exceed one at grazing angles and low roughness.
+        float SheenIBLAlbedo = saturate(SheenDirectionalAlbedoV);
+
+        // IBL has no single light direction, so use the view term to attenuate the base layer.
+        float MaxSheenColor = max(max(Shading.Sheen.Color.r, Shading.Sheen.Color.g), Shading.Sheen.Color.b);
+        float AlbedoScaling = 1.0 - MaxSheenColor * SheenIBLAlbedo;
+        SrfLighting.Base.DiffuseIBL  *= AlbedoScaling;
+        SrfLighting.Base.SpecularIBL *= AlbedoScaling;
+
         SrfLighting.Sheen.SpecularIBL =
-            GetSpecularIBL_Charlie(Shading.Sheen.Color, Shading.Sheen.Roughness, SheenDirectionalAlbedoV,
+            GetSpecularIBL_Charlie(Shading.Sheen.Color, Shading.Sheen.Roughness, SheenIBLAlbedo,
                                    Shading.BaseLayer.Normal, EnvironmentRotation, PrefilteredCubeLastMip,
                                    PrefilteredSheenEnvMap, PrefilteredSheenEnvMap_sampler);
     }
