@@ -463,8 +463,11 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
     SrfInfo.PerceptualRoughness = Roughness;
     SrfInfo.DiffuseColor        = BaseColor * ((1.0 - MaxDielectricF0) * (1.0 - Metallic));
 
+    // Matching the exterior IOR eliminates dielectric reflection even at grazing angles.
+    float DielectricF90 = BaseDielectricF0 == 0.0 ? 0.0 : DielectricSpecularWeight;
+
     SrfInfo.Reflectance0  = lerp(DielectricF0, BaseColor, Metallic);
-    SrfInfo.Reflectance90 = lerp(float3(DielectricSpecularWeight, DielectricSpecularWeight, DielectricSpecularWeight),
+    SrfInfo.Reflectance90 = lerp(float3(DielectricF90, DielectricF90, DielectricF90),
                                  float3(1.0, 1.0, 1.0), Metallic);
 #if ENABLE_IRIDESCENCE
     SrfInfo.DielectricF0       = DielectricF0;
