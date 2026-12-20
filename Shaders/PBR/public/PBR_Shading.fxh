@@ -235,6 +235,9 @@ struct IBLSamplingInfo
     float2 PreIntBRDF;
 #if USE_IBL_MULTIPLE_SCATTERING
     float3 k_S;
+
+    // IBL uses the material's F90 for the non-iridescent fraction and 1 for the thin-film fraction.
+    float3 EffectiveReflectance90;
 #endif
 };
 
@@ -259,11 +262,14 @@ IBLSamplingInfo GetIBLSamplingInfo(in SurfaceReflectanceInfo SrfInfo,
         // https://bruop.github.io/ibl/#single_scattering_results
         // Roughness-dependent fresnel, from Fdez-Aguera
         float OneMinusRoughness = 1.0 - SrfInfo.PerceptualRoughness;
-        float3 Reflectance90 = max(float3(OneMinusRoughness, OneMinusRoughness, OneMinusRoughness), SrfInfo.Reflectance0);
-        Info.k_S = SchlickReflection(Info.NdotV, SrfInfo.Reflectance0, Reflectance90);
+        float3 RoughnessAdjustedF90 = max(SrfInfo.Reflectance90 * OneMinusRoughness, SrfInfo.Reflectance0);
+        Info.k_S                    = SchlickReflection(Info.NdotV, SrfInfo.Reflectance0, RoughnessAdjustedF90);
+        Info.EffectiveReflectance90 = SrfInfo.Reflectance90;
 #       if ENABLE_IRIDESCENCE
         {
-            Info.k_S = lerp(Info.k_S, SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
+            // The thin-film Fresnel already accounts for the base specular weight.
+            Info.k_S                    = lerp(Info.k_S, SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
+            Info.EffectiveReflectance90 = lerp(SrfInfo.Reflectance90, float3(1.0, 1.0, 1.0), SrfInfo.IridescenceFactor);
         }
 #       endif
     }
@@ -289,7 +295,10 @@ IBLSamplingInfo GetClearcoatIBLSamplingInfo(in SurfaceReflectanceInfo SrfInfo,
     Info.NdotV = max(dot(N, V), 0.1);
     
     Info.PreIntBRDF = PreintegratedBRDF.Sample(PreintegratedBRDF_sampler, float2(Info.NdotV, SrfInfo.PerceptualRoughness)).rg;    
-    Info.k_S        = SrfInfo.Reflectance0;
+#if USE_IBL_MULTIPLE_SCATTERING
+    Info.k_S                    = SrfInfo.Reflectance0;
+    Info.EffectiveReflectance90 = SrfInfo.Reflectance90;
+#endif
 
     return Info;
 }
@@ -301,7 +310,7 @@ float3 GetSpecularIBL_GGX(in SurfaceReflectanceInfo SrfInfo,
 {    
 #if USE_IBL_MULTIPLE_SCATTERING
     // https://bruop.github.io/ibl/#single_scattering_results
-    return SpecularLight * (IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y);
+    return SpecularLight * (IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.EffectiveReflectance90 * IBLInfo.PreIntBRDF.y);
 #else
     float3 SpecularIBL = SpecularLight * (SrfInfo.Reflectance0 * IBLInfo.PreIntBRDF.x + SrfInfo.Reflectance90 * IBLInfo.PreIntBRDF.y);
 #   if ENABLE_IRIDESCENCE
@@ -342,11 +351,13 @@ float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
     // https://www.jcgt.org/published/0008/01/03/paper.pdf
     // Also: https://bruop.github.io/ibl/
         
-    float3 FssEss = IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y;
+    float3 FssEss = IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.EffectiveReflectance90 * IBLInfo.PreIntBRDF.y;
     float  Ess    = IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y;
     float  Ems    = 1.0 - Ess;
-    float3 Favg   = SrfInfo.Reflectance0 + (float3(1.0, 1.0, 1.0) - SrfInfo.Reflectance0) / 21.0;
-    float3 Fms    = FssEss * Favg / (float3(1.0, 1.0, 1.0) - Ems * Favg);
+
+    // The cosine-weighted average of Schlick's (1 - cos(theta))^5 over the hemisphere is 1/21.
+    float3 Favg = lerp(SrfInfo.Reflectance0, IBLInfo.EffectiveReflectance90, 1.0 / 21.0);
+    float3 Fms  = FssEss * Favg / (float3(1.0, 1.0, 1.0) - Ems * Favg);
     
     float3 Edss = float3(1.0, 1.0, 1.0) - (FssEss + Fms * Ems);
     float3 kD   = SrfInfo.DiffuseColor * Edss;
@@ -464,19 +475,12 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
     return SrfInfo;
 }
 
-/// Reconstructs surface reflectance assuming a dielectric F0 of 0.04
-/// and estimating grazing reflectance from the resulting F0.
+/// Reconstructs metallic-roughness reflectance assuming the default dielectric F0,
+/// white specular color, and unit specular weight.
 SurfaceReflectanceInfo ReconstructSurfaceReflectance(float3 BaseColor, float Metallic, float Roughness)
 {
-    SurfaceReflectanceInfo SrfInfo = GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, PBR_DEFAULT_DIELECTRIC_F0,
-                                                            float3(1.0, 1.0, 1.0), 1.0);
-
-    // Treat reflectance below 2% as shadowing (Real-Time Rendering, 4th edition, p. 325).
-    float MaxR0 = max(max(SrfInfo.Reflectance0.r, SrfInfo.Reflectance0.g), SrfInfo.Reflectance0.b);
-    float R90   = min(MaxR0 * 50.0, 1.0);
-    SrfInfo.Reflectance90 = float3(R90, R90, R90);
-
-    return SrfInfo;
+    return GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, PBR_DEFAULT_DIELECTRIC_F0,
+                                   float3(1.0, 1.0, 1.0), 1.0);
 }
 
 /// Gets surface reflectance for the clear coat layer
