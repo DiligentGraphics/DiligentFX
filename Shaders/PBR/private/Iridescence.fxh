@@ -48,10 +48,60 @@ float3 EvalSensitivity(float OPD, float3 shift)
     return srgb;
 }
 
-float3 EvalIridescence(float outsideIOR, float eta2, float cosTheta1, float thinFilmThickness, float3 baseF0)
+// The outer interface and the optical path through the film are common to both base materials.
+struct IridescenceFilm
 {
-    float3 I;
+    float IOR;
+    float cosTheta2;
+    float R12;
+    float T121;
+    float phi21;
+    float OPD;
+};
 
+float3 EvalIridescenceForBase(in IridescenceFilm film, float3 baseF0)
+{
+    // Second interface
+    float3 baseIOR = Fresnel0ToIor(clamp(baseF0, 0.0, 0.9999)); // guard against 1.0
+    float3 R1 = IorToFresnel0(baseIOR, film.IOR);
+    float3 R23 = SchlickReflection(film.cosTheta2, R1, float3(1.0, 1.0, 1.0));
+    float3 phi23 = float3(0.0, 0.0, 0.0);
+    if (baseIOR[0] < film.IOR) phi23[0] = PI;
+    if (baseIOR[1] < film.IOR) phi23[1] = PI;
+    if (baseIOR[2] < film.IOR) phi23[2] = PI;
+
+    // Phase shift
+    float3 phi = float3(film.phi21, film.phi21, film.phi21) + phi23;
+
+    // Compound terms
+    float3 R123 = clamp(film.R12 * R23, 1e-5, 0.9999);
+    float3 r123 = sqrt(R123);
+    float3 Rs = Sqr(film.T121) * R23 / (float3(1.0, 1.0, 1.0) - R123);
+
+    // Reflectance term for m = 0 (DC term amplitude)
+    float3 I = film.R12 + Rs;
+
+    // Reflectance term for m > 0 (pairs of diracs)
+    float3 Cm = Rs - float3(film.T121, film.T121, film.T121);
+    for (int m = 1; m <= 2; ++m)
+    {
+        Cm *= r123;
+        float3 Sm = 2.0 * EvalSensitivity(float(m) * film.OPD, float(m) * phi);
+        I += Cm * Sm;
+    }
+
+    // Since out of gamut colors might be produced, negative color values are clamped to 0.
+    return max(I, float3(0.0, 0.0, 0.0));
+}
+
+float3 EvalIridescence(float  outsideIOR,
+                       float  eta2,
+                       float  cosTheta1,
+                       float  thinFilmThickness,
+                       float3 baseF0,
+                       float3 metallicF0,
+                       float  metallic)
+{
     // Force iridescenceIor -> outsideIOR when thinFilmThickness -> 0.0
     float iridescenceIor = lerp(outsideIOR, eta2, smoothstep(0.0, 0.03, thinFilmThickness));
     // Evaluate the cosTheta on the base layer (Snell law)
@@ -64,50 +114,26 @@ float3 EvalIridescence(float outsideIOR, float eta2, float cosTheta1, float thin
         return float3(1.0, 1.0, 1.0);
     }
 
-    float cosTheta2 = sqrt(cosTheta2Sq);
-
     // First interface
     float R0 = IorToFresnel0(iridescenceIor, outsideIOR);
-    float R12 = SchlickReflection(cosTheta1, R0, 1.0);
-    float R21 = R12;
-    float T121 = 1.0 - R12;
-    float phi12 = 0.0;
-    if (iridescenceIor < outsideIOR) phi12 = PI;
-    float phi21 = PI - phi12;
+    float phi12 = iridescenceIor < outsideIOR ? PI : 0.0;
 
-    // Second interface
-    float3 baseIOR = Fresnel0ToIor(clamp(baseF0, 0.0, 0.9999)); // guard against 1.0
-    float3 R1 = IorToFresnel0(baseIOR, iridescenceIor);
-    float3 R23 = SchlickReflection(cosTheta2, R1, float3(1.0, 1.0, 1.0));
-    float3 phi23 = float3(0.0, 0.0, 0.0);
-    if (baseIOR[0] < iridescenceIor) phi23[0] = PI;
-    if (baseIOR[1] < iridescenceIor) phi23[1] = PI;
-    if (baseIOR[2] < iridescenceIor) phi23[2] = PI;
+    IridescenceFilm film;
+    film.IOR       = iridescenceIor;
+    film.cosTheta2 = sqrt(cosTheta2Sq);
+    film.R12       = SchlickReflection(cosTheta1, R0, 1.0);
+    film.T121      = 1.0 - film.R12;
+    film.phi21     = PI - phi12;
+    film.OPD       = 2.0 * iridescenceIor * thinFilmThickness * film.cosTheta2;
 
-    // Phase shift
-    float OPD = 2.0 * iridescenceIor * thinFilmThickness * cosTheta2;
-    float3 phi = float3(phi21, phi21, phi21) + phi23;
-
-    // Compound terms
-    float3 R123 = clamp(R12 * R23, 1e-5, 0.9999);
-    float3 r123 = sqrt(R123);
-    float3 Rs = Sqr(T121) * R23 / (float3(1.0, 1.0, 1.0) - R123);
-
-    // Reflectance term for m = 0 (DC term amplitude)
-    float3 C0 = R12 + Rs;
-    I = C0;
-
-    // Reflectance term for m > 0 (pairs of diracs)
-    float3 Cm = Rs - float3(T121, T121, T121);
-    for (int m = 1; m <= 2; ++m)
+    // Only partially metallic surfaces need both thin-film responses.
+    float3 F = EvalIridescenceForBase(film, metallic == 1.0 ? metallicF0 : baseF0);
+    if (metallic > 0.0 && metallic < 1.0)
     {
-        Cm *= r123;
-        float3 Sm = 2.0 * EvalSensitivity(float(m) * OPD, float(m) * phi);
-        I += Cm * Sm;
+        float3 metallicFresnel = EvalIridescenceForBase(film, metallicF0);
+        F = lerp(F, metallicFresnel, metallic);
     }
-
-    // Since out of gamut colors might be produced, negative color values are clamped to 0.
-    return max(I, float3(0.0, 0.0, 0.0));
+    return F;
 }
 
 #endif // _IRIDESCENCE_FXH_
