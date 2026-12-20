@@ -70,7 +70,8 @@ PSOutput main(in VSOutput VSOut,
         D = 1.0 - D;
     }
  
-    float4 BaseColor = GetBaseColor(VSOut, g_Material, g_Frame.Renderer.MipBias, PRIMITIVE.FallbackColor);
+    TextureMipBias MipBias   = GetTextureMipBias(g_Frame.Renderer.MipBias);
+    float4         BaseColor = GetBaseColor(VSOut, g_Material, MipBias, PRIMITIVE.FallbackColor);
     
     float A = BaseColor.a;
     uint Layer = 0xFFFFFFFFu;

@@ -137,6 +137,7 @@ NormalMapUVInfo GetNormalMapUVInfo(in VSOutput VSOut, in PBRMaterialTextureAttri
 
 BaseLayerShadingInfo ReadBaseLayerProperties(in VSOutput              VSOut,
                                              in PBRMaterialShaderInfo Material,
+                                             in TextureMipBias        MipBias,
                                              in float4                BaseColor,
                                              in PerturbNormalInfo     NormalInfo,
                                              in NormalMapUVInfo       NMUVInfo,
@@ -144,9 +145,9 @@ BaseLayerShadingInfo ReadBaseLayerProperties(in VSOutput              VSOut,
 {
     BaseLayerShadingInfo Base;
     
-    float3 TSNormal     = GetMicroNormal(Material, NMUVInfo.UV, NMUVInfo.SmoothUV, NMUVInfo.dUV_dx, NMUVInfo.dUV_dy, g_Frame.Renderer.MipBias);
-    float4 PhysicalDesc = GetPhysicalDesc(VSOut, Material, g_Frame.Renderer.MipBias);
-    float4 Specular     = GetSpecular(VSOut, Material, g_Frame.Renderer.MipBias);
+    float3 TSNormal     = GetMicroNormal(Material, NMUVInfo.UV, NMUVInfo.SmoothUV, NMUVInfo.dUV_dx, NMUVInfo.dUV_dy, MipBias);
+    float4 PhysicalDesc = GetPhysicalDesc(VSOut, Material, MipBias);
+    float4 Specular     = GetSpecular(VSOut, Material, MipBias);
     
     PBRMaterialBasicAttribs BasicAttribs = Material.Basic;
     if (BasicAttribs.Workflow == PBR_WORKFLOW_SPECULAR_GLOSSINESS)
@@ -199,15 +200,16 @@ BaseLayerShadingInfo ReadBaseLayerProperties(in VSOutput              VSOut,
 #if ENABLE_CLEAR_COAT
 ClearcoatShadingInfo ReadClearcoatLayerProperties(in VSOutput              VSOut,
                                                   in PBRMaterialShaderInfo Material,
+                                                  in TextureMipBias        MipBias,
                                                   in PerturbNormalInfo     NormalInfo,
                                                   in NormalMapUVInfo       NMUVInfo)
 {
     ClearcoatShadingInfo Clearcoat;
 
-    Clearcoat.Factor  = GetClearcoatFactor(VSOut, Material, g_Frame.Renderer.MipBias);
+    Clearcoat.Factor  = GetClearcoatFactor(VSOut, Material, MipBias);
 
-    float  ClearCoatRoughness = GetClearcoatRoughness(VSOut, Material, g_Frame.Renderer.MipBias);
-    float3 ClearCoatNormal    = GetClearcoatNormal(Material, NMUVInfo.UV, NMUVInfo.SmoothUV, NMUVInfo.dUV_dx, NMUVInfo.dUV_dy, g_Frame.Renderer.MipBias);
+    float  ClearCoatRoughness = GetClearcoatRoughness(VSOut, Material, MipBias);
+    float3 ClearCoatNormal    = GetClearcoatNormal(Material, NMUVInfo.UV, NMUVInfo.SmoothUV, NMUVInfo.dUV_dx, NMUVInfo.dUV_dy, MipBias);
     
     float IOR = 1.5;
     Clearcoat.Srf = GetSurfaceReflectanceClearCoat(ClearCoatRoughness, IOR);
@@ -234,12 +236,13 @@ ClearcoatShadingInfo ReadClearcoatLayerProperties(in VSOutput              VSOut
 
 #if ENABLE_SHEEN
 SheenShadingInfo ReadSheenLayerProperties(in VSOutput              VSOut, 
-                                          in PBRMaterialShaderInfo Material)
+                                          in PBRMaterialShaderInfo Material,
+                                          in TextureMipBias        MipBias)
 {
     SheenShadingInfo Sheen;
     
-    Sheen.Color     = GetSheenColor(VSOut, Material, g_Frame.Renderer.MipBias);
-    Sheen.Roughness = GetSheenRoughness(VSOut, Material, g_Frame.Renderer.MipBias);
+    Sheen.Color     = GetSheenColor(VSOut, Material, MipBias);
+    Sheen.Roughness = GetSheenRoughness(VSOut, Material, MipBias);
 
     return Sheen;
 }
@@ -248,6 +251,7 @@ SheenShadingInfo ReadSheenLayerProperties(in VSOutput              VSOut,
 #if ENABLE_IRIDESCENCE
 IridescenceShadingInfo ReadIridescenceProperties(in    VSOutput              VSOut,
                                                  in    PBRMaterialShaderInfo Material,
+                                                 in    TextureMipBias        MipBias,
                                                  inout BaseLayerShadingInfo  BaseLayer,
                                                  in    float3                BaseColor)
 {
@@ -257,11 +261,11 @@ IridescenceShadingInfo ReadIridescenceProperties(in    VSOutput              VSO
     if (Material.Iridescence.Factor <= 0.0)
         return Iridescence;
 
-    float IridescenceFactor = GetIridescence(VSOut, Material, g_Frame.Renderer.MipBias);
+    float IridescenceFactor = GetIridescence(VSOut, Material, MipBias);
     if (IridescenceFactor <= 0.0)
         return Iridescence;
 
-    Iridescence.Thickness = GetIridescenceThickness(VSOut, Material, g_Frame.Renderer.MipBias);
+    Iridescence.Thickness = GetIridescenceThickness(VSOut, Material, MipBias);
     if (Iridescence.Thickness <= 0.0)
         return Iridescence;
 
@@ -286,11 +290,12 @@ IridescenceShadingInfo ReadIridescenceProperties(in    VSOutput              VSO
 #if ENABLE_ANISOTROPY
 AnisotropyShadingInfo ReadAnisotropyProperties(in VSOutput              VSOut,
                                                in PBRMaterialShaderInfo Material,
+                                               in TextureMipBias        MipBias,
                                                in BaseLayerShadingInfo  BaseLayer,
                                                in PerturbNormalInfo     NormalInfo,
                                                in NormalMapUVInfo       NMUVInfo)
 {
-    float3 PackedAnisotropy = GetAnisotropy(VSOut, Material, g_Frame.Renderer.MipBias);
+    float3 PackedAnisotropy = GetAnisotropy(VSOut, Material, MipBias);
 
     float2 RotationCS = float2(cos(Material.Anisotropy.Rotation), sin(Material.Anisotropy.Rotation));
 
@@ -350,6 +355,7 @@ AnisotropyShadingInfo ReadAnisotropyProperties(in VSOutput              VSOut,
 
 SurfaceShadingInfo GetSurfaceShadingInfo(in VSOutput              VSOut,
                                          in PBRMaterialShaderInfo Material,
+                                         in TextureMipBias        MipBias,
                                          in float4                BaseColor,
                                          in PerturbNormalInfo     NormalInfo,
                                          in NormalMapUVInfo       NMUVInfo,
@@ -365,9 +371,9 @@ SurfaceShadingInfo GetSurfaceShadingInfo(in VSOutput              VSOut,
 
     Shading.Pos       = VSOut.WorldPos.xyz;
     Shading.View      = normalize(ViewDir);
-    Shading.BaseLayer = ReadBaseLayerProperties(VSOut, Material, BaseColor, NormalInfo, NMUVInfo, Shading.View);
-    Shading.Occlusion = GetOcclusion(VSOut, Material, g_Frame.Renderer.MipBias);
-    Shading.Emissive  = GetEmissive(VSOut, Material, g_Frame.Renderer.MipBias);
+    Shading.BaseLayer = ReadBaseLayerProperties(VSOut, Material, MipBias, BaseColor, NormalInfo, NMUVInfo, Shading.View);
+    Shading.Occlusion = GetOcclusion(VSOut, Material, MipBias);
+    Shading.Emissive  = GetEmissive(VSOut, Material, MipBias);
 
     Shading.IBLScale  = g_Frame.Renderer.IBLScale.rgb;
     Shading.Occlusion = lerp(1.0, Shading.Occlusion, g_Frame.Renderer.OcclusionStrength);
@@ -375,37 +381,37 @@ SurfaceShadingInfo GetSurfaceShadingInfo(in VSOutput              VSOut,
 
 #   if ENABLE_CLEAR_COAT
     {
-        Shading.Clearcoat = ReadClearcoatLayerProperties(VSOut, Material, NormalInfo, ClearCoatNMUVInfo); 
+        Shading.Clearcoat = ReadClearcoatLayerProperties(VSOut, Material, MipBias, NormalInfo, ClearCoatNMUVInfo);
     }
 #   endif
     
 #   if ENABLE_SHEEN
     {    
-        Shading.Sheen = ReadSheenLayerProperties(VSOut, Material);
+        Shading.Sheen = ReadSheenLayerProperties(VSOut, Material, MipBias);
     }
 #   endif
     
 #   if ENABLE_ANISOTROPY
     {
-        Shading.Anisotropy = ReadAnisotropyProperties(VSOut, Material, Shading.BaseLayer, NormalInfo, NMUVInfo);
+        Shading.Anisotropy = ReadAnisotropyProperties(VSOut, Material, MipBias, Shading.BaseLayer, NormalInfo, NMUVInfo);
     }
 #   endif
     
 #   if ENABLE_IRIDESCENCE
     {
-        Shading.Iridescence = ReadIridescenceProperties(VSOut, Material, Shading.BaseLayer, BaseColor.rgb);
+        Shading.Iridescence = ReadIridescenceProperties(VSOut, Material, MipBias, Shading.BaseLayer, BaseColor.rgb);
     }
 #   endif
     
 #   if ENABLE_TRANSMISSION
     {
-        Shading.Transmission = GetTransmission(VSOut, Material, g_Frame.Renderer.MipBias);
+        Shading.Transmission = GetTransmission(VSOut, Material, MipBias);
     }
 #   endif
     
 #   if ENABLE_VOLUME
     {
-        Shading.VolumeThickness = GetVolumeThickness(VSOut, Material, g_Frame.Renderer.MipBias);
+        Shading.VolumeThickness = GetVolumeThickness(VSOut, Material, MipBias);
     }
 #   endif
     
@@ -475,7 +481,8 @@ float GetOITTransmittance(float Depth, uint2 Pos)
 PSOutput main(in VSOutput VSOut,
               in bool     IsFrontFace : SV_IsFrontFace)
 {
-    float4 BaseColor = GetBaseColor(VSOut, g_Material, g_Frame.Renderer.MipBias, PRIMITIVE.FallbackColor);
+    TextureMipBias MipBias   = GetTextureMipBias(g_Frame.Renderer.MipBias);
+    float4         BaseColor = GetBaseColor(VSOut, g_Material, MipBias, PRIMITIVE.FallbackColor);
 
 #if USE_VERTEX_NORMALS
     float3 MeshNormal = VSOut.Normal;
@@ -524,7 +531,7 @@ PSOutput main(in VSOutput VSOut,
     }
 #   endif
 
-    SurfaceShadingInfo Shading = GetSurfaceShadingInfo(VSOut, g_Material, BaseColor, NormalInfo, NMUVInfo, ClearCoatNMUVInfo);
+    SurfaceShadingInfo Shading = GetSurfaceShadingInfo(VSOut, g_Material, MipBias, BaseColor, NormalInfo, NMUVInfo, ClearCoatNMUVInfo);
     SurfaceLightingInfo SrfLighting = GetDefaultSurfaceLightingInfo();
 
     float4 OutColor;

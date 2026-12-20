@@ -423,6 +423,27 @@ SamplerState g_LinearClampSampler;
 #   define g_SpecularColorMap_sampler g_Specular_sampler
 #endif
 
+struct TextureMipBias
+{
+#if USE_TEXTURE_ATLAS
+    float GradientScale;
+#else
+    float Value;
+#endif
+};
+
+TextureMipBias GetTextureMipBias(float Value)
+{
+    TextureMipBias MipBias;
+#if USE_TEXTURE_ATLAS
+    // Atlas sampling uses explicit gradients. Convert the mip bias to a scale once for all material textures.
+    MipBias.GradientScale = exp2(Value);
+#else
+    MipBias.Value = Value;
+#endif
+    return MipBias;
+}
+
 float2 SelectUV(VSOutput VSOut, float Selector)
 {
 #if USE_TEXCOORD0 && USE_TEXCOORD1
@@ -446,7 +467,7 @@ float4 SampleTexture(Texture2DArray            Tex,
                      float                     MaxAnisotropy,
                      VSOutput                  VSOut,
                      PBRMaterialTextureAttribs TexAttribs,
-                     float                     MipBias,
+                     TextureMipBias            MipBias,
                      float4                    DefaultValue)
 {
     float4 SampledValue = DefaultValue;
@@ -471,13 +492,11 @@ float4 SampleTexture(Texture2DArray            Tex,
                 float2 WrappedUV = float2(WrapUMode == WrapModeClamp ? saturate(UV.x) : frac(UV.x),
                                           WrapVMode == WrapModeClamp ? saturate(UV.y) : frac(UV.y));
                     
-                float GradientScale = exp2(MipBias);
-
                 SampleTextureAtlasAttribs SampleAttribs;
                 SampleAttribs.f2UV                   = WrappedUV * TexAttribs.AtlasUVScaleAndBias.xy + TexAttribs.AtlasUVScaleAndBias.zw;
-                SampleAttribs.f2SmoothUV             = UV      * TexAttribs.AtlasUVScaleAndBias.xy * GradientScale;
-                SampleAttribs.f2dSmoothUV_dx         = ddx(UV) * TexAttribs.AtlasUVScaleAndBias.xy * GradientScale;
-                SampleAttribs.f2dSmoothUV_dy         = ddy(UV) * TexAttribs.AtlasUVScaleAndBias.xy * GradientScale;
+                SampleAttribs.f2SmoothUV             = UV      * TexAttribs.AtlasUVScaleAndBias.xy * MipBias.GradientScale;
+                SampleAttribs.f2dSmoothUV_dx         = ddx(UV) * TexAttribs.AtlasUVScaleAndBias.xy * MipBias.GradientScale;
+                SampleAttribs.f2dSmoothUV_dy         = ddy(UV) * TexAttribs.AtlasUVScaleAndBias.xy * MipBias.GradientScale;
                 SampleAttribs.fSlice                 = TexAttribs.TextureSlice;
                 SampleAttribs.f4UVRegion             = TexAttribs.AtlasUVScaleAndBias;
                 SampleAttribs.fSmallestValidLevelDim = 4.0;
@@ -500,7 +519,7 @@ float4 SampleTexture(Texture2DArray            Tex,
                     UV.x = (WrapUMode == WrapModeClamp) ? clamp(UV.x, 0.5 / TexDim.x, 1.0 - 0.5 / TexDim.x) : UV.x;
                     UV.y = (WrapVMode == WrapModeClamp) ? clamp(UV.y, 0.5 / TexDim.y, 1.0 - 0.5 / TexDim.y) : UV.y;
                 }    
-                SampledValue = Tex.SampleBias(Tex_sampler, float3(UV, TexAttribs.TextureSlice), MipBias);
+                SampledValue = Tex.SampleBias(Tex_sampler, float3(UV, TexAttribs.TextureSlice), MipBias.Value);
             }
 #           endif
         }
@@ -512,7 +531,7 @@ float4 SampleTexture(Texture2DArray            Tex,
 
 float4 GetBaseColor(VSOutput              VSOut,
                     PBRMaterialShaderInfo Material,
-                    float                 MipBias,
+                    TextureMipBias        MipBias,
                     float4                DefaultValue)
 {
     float4 BaseColor = DefaultValue;
@@ -547,7 +566,7 @@ float3 SampleNormalTexture(PBRMaterialTextureAttribs TexAttribs,
                            float2                    SmoothNormalMapUV,
                            float2                    dNormalMapUV_dx,
                            float2                    dNormalMapUV_dy,
-                           float                     MipBias)
+                           TextureMipBias            MipBias)
 {
     float3 SampledNormal = float3(0.5, 0.5, 1.0);
     
@@ -556,13 +575,11 @@ float3 SampleNormalTexture(PBRMaterialTextureAttribs TexAttribs,
     {
 #       if USE_TEXTURE_ATLAS
         {
-            float GradientScale = exp2(MipBias);
-    
             SampleTextureAtlasAttribs SampleAttribs;
             SampleAttribs.f2UV                   = NormalMapUV;
-            SampleAttribs.f2SmoothUV             = SmoothNormalMapUV * GradientScale;
-            SampleAttribs.f2dSmoothUV_dx         = dNormalMapUV_dx   * GradientScale;
-            SampleAttribs.f2dSmoothUV_dy         = dNormalMapUV_dy   * GradientScale;
+            SampleAttribs.f2SmoothUV             = SmoothNormalMapUV * MipBias.GradientScale;
+            SampleAttribs.f2dSmoothUV_dx         = dNormalMapUV_dx   * MipBias.GradientScale;
+            SampleAttribs.f2dSmoothUV_dy         = dNormalMapUV_dy   * MipBias.GradientScale;
             SampleAttribs.fSlice                 = TexAttribs.TextureSlice;
             SampleAttribs.f4UVRegion             = TexAttribs.AtlasUVScaleAndBias;
             SampleAttribs.fSmallestValidLevelDim = 4.0;
@@ -589,7 +606,7 @@ float3 SampleNormalTexture(PBRMaterialTextureAttribs TexAttribs,
                 NormalMapUV.x = (WrapUMode == WrapModeClamp) ? clamp(NormalMapUV.x, 0.5 / TexDim.x, 1.0 - 0.5 / TexDim.x) : NormalMapUV.x;
                 NormalMapUV.y = (WrapVMode == WrapModeClamp) ? clamp(NormalMapUV.y, 0.5 / TexDim.y, 1.0 - 0.5 / TexDim.y) : NormalMapUV.y;
             }       
-            SampledNormal = NormalMap.SampleBias(NormalMap_sampler, float3(NormalMapUV, TexAttribs.TextureSlice), MipBias).xyz;
+            SampledNormal = NormalMap.SampleBias(NormalMap_sampler, float3(NormalMapUV, TexAttribs.TextureSlice), MipBias.Value).xyz;
         }
 #endif
     }
@@ -602,7 +619,7 @@ float3 GetMicroNormal(PBRMaterialShaderInfo Material,
                       float2                SmoothNormalMapUV,
                       float2                dNormalMapUV_dx,
                       float2                dNormalMapUV_dy,
-                      float                 MipBias)
+                      TextureMipBias        MipBias)
 {
     float3 MicroNormal = float3(0.5, 0.5, 1.0);
 
@@ -632,7 +649,7 @@ float3 GetMicroNormal(PBRMaterialShaderInfo Material,
 
 float GetOcclusion(VSOutput              VSOut,
                    PBRMaterialShaderInfo Material,
-                   float                 MipBias)
+                   TextureMipBias        MipBias)
 {
     float Occlusion = 1.0;
 #   if USE_AO_MAP
@@ -651,7 +668,7 @@ float GetOcclusion(VSOutput              VSOut,
 
 float3 GetEmissive(VSOutput              VSOut,
                    PBRMaterialShaderInfo Material,
-                   float                 MipBias)
+                   TextureMipBias        MipBias)
 {
     float3 Emissive = float3(1.0, 1.0, 1.0);
 #   if USE_EMISSIVE_MAP
@@ -674,7 +691,7 @@ float3 GetEmissive(VSOutput              VSOut,
 
 float4 GetPhysicalDesc(VSOutput              VSOut,
                        PBRMaterialShaderInfo Material,
-                       float                 MipBias)
+                       TextureMipBias        MipBias)
 {
     // Set defaults to 1 so that if the textures are not available, the values
     // are controlled by the metallic/roughness scale factors.
@@ -730,7 +747,7 @@ float4 GetPhysicalDesc(VSOutput              VSOut,
 // Returns the dielectric specular color in rgb and the specular weight in alpha.
 float4 GetSpecular(VSOutput              VSOut,
                    PBRMaterialShaderInfo Material,
-                   float                 MipBias)
+                   TextureMipBias        MipBias)
 {
 #   if ENABLE_SPECULAR
     {
@@ -776,7 +793,7 @@ float4 GetSpecular(VSOutput              VSOut,
 
 float GetClearcoatFactor(VSOutput              VSOut,
                          PBRMaterialShaderInfo Material,
-                         float                 MipBias)
+                         TextureMipBias        MipBias)
 {
 #   if ENABLE_CLEAR_COAT
     {
@@ -803,7 +820,7 @@ float GetClearcoatFactor(VSOutput              VSOut,
 
 float GetClearcoatRoughness(VSOutput              VSOut,
                             PBRMaterialShaderInfo Material,
-                            float                 MipBias)
+                            TextureMipBias        MipBias)
 {
 #   if ENABLE_CLEAR_COAT
     {
@@ -833,7 +850,7 @@ float3 GetClearcoatNormal(PBRMaterialShaderInfo Material,
                           float2                SmoothNormalMapUV,
                           float2                dNormalMapUV_dx,
                           float2                dNormalMapUV_dy,
-                          float                 MipBias)
+                          TextureMipBias        MipBias)
 {
     float3 ClearcoatNormal = float3(0.5, 0.5, 1.0);
 #   if ENABLE_CLEAR_COAT
@@ -871,7 +888,7 @@ float3 GetClearcoatNormal(PBRMaterialShaderInfo Material,
 
 float3 GetSheenColor(VSOutput              VSOut,
                      PBRMaterialShaderInfo Material,
-                     float                 MipBias)
+                     TextureMipBias        MipBias)
 {
 #   if ENABLE_SHEEN
     {
@@ -899,7 +916,7 @@ float3 GetSheenColor(VSOutput              VSOut,
 
 float GetSheenRoughness(VSOutput              VSOut,
                         PBRMaterialShaderInfo Material,
-                        float                 MipBias)
+                        TextureMipBias        MipBias)
 {
 #   if ENABLE_SHEEN
     {
@@ -930,7 +947,7 @@ float GetSheenRoughness(VSOutput              VSOut,
 
 float3 GetAnisotropy(VSOutput              VSOut,
                      PBRMaterialShaderInfo Material,
-                     float                 MipBias)
+                     TextureMipBias        MipBias)
 {
 #   if ENABLE_ANISOTROPY
     {
@@ -964,7 +981,7 @@ float3 GetAnisotropy(VSOutput              VSOut,
 
 float GetIridescence(VSOutput              VSOut,
                      PBRMaterialShaderInfo Material,
-                     float                 MipBias)
+                     TextureMipBias        MipBias)
 {
 #   if ENABLE_IRIDESCENCE
     {
@@ -992,7 +1009,7 @@ float GetIridescence(VSOutput              VSOut,
 
 float GetIridescenceThickness(VSOutput              VSOut,
                               PBRMaterialShaderInfo Material,
-                              float                 MipBias)
+                              TextureMipBias        MipBias)
 {
 #   if ENABLE_IRIDESCENCE
     {
@@ -1023,7 +1040,7 @@ float GetIridescenceThickness(VSOutput              VSOut,
 
 float GetTransmission(VSOutput              VSOut,
                       PBRMaterialShaderInfo Material,
-                      float                 MipBias)
+                      TextureMipBias        MipBias)
 {
 #   if ENABLE_TRANSMISSION
     {
@@ -1054,7 +1071,7 @@ float GetTransmission(VSOutput              VSOut,
 
 float GetVolumeThickness(VSOutput              VSOut,
                          PBRMaterialShaderInfo Material,
-                         float                 MipBias)
+                         TextureMipBias        MipBias)
 {
 #   if ENABLE_VOLUME
     {
