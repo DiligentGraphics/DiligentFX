@@ -660,19 +660,16 @@ void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
             RangeAttenuation *= saturate(1.0 - (Distance2 * Distance2) / Light.Range4);
         }
         
-        if (Light.Type == PBR_LIGHT_TYPE_POINT)
-        {
-            LightDirection = LightToPoint;
-        }
-
-        float AngularAttenuation  = 1.0;        
+        float AngularAttenuation = 1.0;
         if (Light.Type == PBR_LIGHT_TYPE_SPOT)
         {
             float CosAngle     = dot(LightToPoint, LightDirection);
             AngularAttenuation = saturate(CosAngle * Light.SpotAngleScale + Light.SpotAngleOffset);
         }
 
-        Attenuation = RangeAttenuation * AngularAttenuation; 
+        // The spot light axis only determines cone attenuation.
+        LightDirection = LightToPoint;
+        Attenuation    = RangeAttenuation * AngularAttenuation;
     }
     
 #if ENABLE_SHADOWS
