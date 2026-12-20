@@ -230,7 +230,7 @@ struct PBRMaterialBasicAttribs
     float AlphaMaskCutoff;
     float MetallicFactor;
 
-    float RoughnessFactor;
+    float RoughnessFactor_or_GlossinessFactor;
     float OcclusionFactor;
     float ClearcoatFactor;
     float ClearcoatRoughnessFactor;

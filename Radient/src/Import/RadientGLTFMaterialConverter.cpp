@@ -401,7 +401,7 @@ RADIENT_STATUS PopulateMaterial(
             Material.Attribs.SpecularFactor.z,
         };
         SetMaterialParameter(RadientStandardMaterialSpecularFactorName, SpecularFactor);
-        SetMaterialParameter(RadientStandardMaterialGlossinessFactorName, Material.Attribs.RoughnessFactor);
+        SetMaterialParameter(RadientStandardMaterialGlossinessFactorName, Material.Attribs.GlossinessFactor);
     }
 
     if (RADIENT_FAILED(Status))

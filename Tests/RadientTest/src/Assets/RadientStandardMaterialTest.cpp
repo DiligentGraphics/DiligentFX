@@ -155,15 +155,15 @@ GLTF::Material MakeExtendedPBRMaterial()
 GLTF::Material MakeSpecularGlossinessMaterial()
 {
     GLTF::Material Material;
-    Material.Attribs.Workflow        = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
-    Material.Attribs.BaseColorFactor = float4{0.15f, 0.25f, 0.35f, 0.45f};
-    Material.Attribs.SpecularFactor  = float3{0.55f, 0.65f, 0.75f};
-    Material.Attribs.RoughnessFactor = 0.85f; // Carries glossiness for this workflow.
-    Material.Attribs.EmissiveFactor  = float3{0.12f, 0.23f, 0.34f};
-    Material.Attribs.NormalScale     = 0.46f;
-    Material.Attribs.OcclusionFactor = 0.57f;
-    Material.Attribs.AlphaMode       = GLTF::Material::ALPHA_MODE_MASK;
-    Material.Attribs.AlphaCutoff     = 0.68f;
+    Material.Attribs.Workflow         = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
+    Material.Attribs.BaseColorFactor  = float4{0.15f, 0.25f, 0.35f, 0.45f};
+    Material.Attribs.SpecularFactor   = float3{0.55f, 0.65f, 0.75f};
+    Material.Attribs.GlossinessFactor = 0.85f;
+    Material.Attribs.EmissiveFactor   = float3{0.12f, 0.23f, 0.34f};
+    Material.Attribs.NormalScale      = 0.46f;
+    Material.Attribs.OcclusionFactor  = 0.57f;
+    Material.Attribs.AlphaMode        = GLTF::Material::ALPHA_MODE_MASK;
+    Material.Attribs.AlphaCutoff      = 0.68f;
 
     static constexpr std::array TextureAttribIds{
         GLTF::DefaultDiffuseTextureAttribId,

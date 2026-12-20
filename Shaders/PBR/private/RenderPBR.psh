@@ -161,13 +161,12 @@ BaseLayerShadingInfo ReadBaseLayerProperties(in VSOutput              VSOut,
         PhysicalDesc.g *= BasicAttribs.SpecularFactorG;
         PhysicalDesc.b *= BasicAttribs.SpecularFactorB;
 
-        // RoughnessFactor stores glossiness factor for this workflow.
-        PhysicalDesc.a *= BasicAttribs.RoughnessFactor;
+        PhysicalDesc.a *= BasicAttribs.RoughnessFactor_or_GlossinessFactor;
     }
     else if (BasicAttribs.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS)
     {
         // PhysicalDesc should already be in linear space
-        PhysicalDesc.g = saturate(PhysicalDesc.g * BasicAttribs.RoughnessFactor);
+        PhysicalDesc.g = saturate(PhysicalDesc.g * BasicAttribs.RoughnessFactor_or_GlossinessFactor);
         PhysicalDesc.b = saturate(PhysicalDesc.b * BasicAttribs.MetallicFactor);
     }
     Base.Metallic = 0.0;

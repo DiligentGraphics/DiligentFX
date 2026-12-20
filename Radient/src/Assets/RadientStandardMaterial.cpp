@@ -542,7 +542,7 @@ StandardMaterialShaderDataLayout BuildStandardMaterialShaderDataLayout(
         AddParameterPacking(Layout, Indices.SpecularFactor,
                             offsetof(Material::ShaderAttribs, SpecularFactor));
         AddParameterPacking(Layout, Indices.GlossinessFactor,
-                            offsetof(Material::ShaderAttribs, RoughnessFactor));
+                            offsetof(Material::ShaderAttribs, GlossinessFactor));
     }
 
     Uint32 Offset = sizeof(Material::ShaderAttribs);

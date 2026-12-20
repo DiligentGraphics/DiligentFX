@@ -1106,16 +1106,16 @@ TEST(RadientGLTFConverterTest, ConvertsUnlitMaterialDefinitionAndValues)
 TEST(RadientGLTFConverterTest, ConvertsSpecularGlossinessMaterialDefinitionAndValues)
 {
     GLTF::Material Material;
-    Material.Attribs.Workflow        = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
-    Material.Attribs.BaseColorFactor = float4{0.15f, 0.25f, 0.35f, 0.45f};
-    Material.Attribs.SpecularFactor  = float3{0.55f, 0.65f, 0.75f};
-    Material.Attribs.RoughnessFactor = 0.85f; // Carries glossiness for this workflow.
-    Material.Attribs.EmissiveFactor  = float3{0.12f, 0.23f, 0.34f};
-    Material.Attribs.NormalScale     = 0.46f;
-    Material.Attribs.OcclusionFactor = 0.57f;
-    Material.Attribs.AlphaMode       = GLTF::Material::ALPHA_MODE_BLEND;
-    Material.Attribs.AlphaCutoff     = 0.68f;
-    Material.DoubleSided             = true;
+    Material.Attribs.Workflow         = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
+    Material.Attribs.BaseColorFactor  = float4{0.15f, 0.25f, 0.35f, 0.45f};
+    Material.Attribs.SpecularFactor   = float3{0.55f, 0.65f, 0.75f};
+    Material.Attribs.GlossinessFactor = 0.85f;
+    Material.Attribs.EmissiveFactor   = float3{0.12f, 0.23f, 0.34f};
+    Material.Attribs.NormalScale      = 0.46f;
+    Material.Attribs.OcclusionFactor  = 0.57f;
+    Material.Attribs.AlphaMode        = GLTF::Material::ALPHA_MODE_BLEND;
+    Material.Attribs.AlphaCutoff      = 0.68f;
+    Material.DoubleSided              = true;
 
     GLTF::MaterialBuilder Builder{Material};
     Builder.SetTextureId(GLTF::DefaultDiffuseTextureAttribId, 0);
@@ -1162,8 +1162,7 @@ TEST(RadientGLTFConverterTest, ConvertsSpecularGlossinessMaterialDefinitionAndVa
     EXPECT_FLOAT_EQ(SpecularFactor.x, Material.Attribs.SpecularFactor.x);
     EXPECT_FLOAT_EQ(SpecularFactor.y, Material.Attribs.SpecularFactor.y);
     EXPECT_FLOAT_EQ(SpecularFactor.z, Material.Attribs.SpecularFactor.z);
-    EXPECT_FLOAT_EQ(GetMaterialParameter<Float32>(*pMaterial, RadientStandardMaterialGlossinessFactorName),
-                    Material.Attribs.RoughnessFactor);
+    EXPECT_FLOAT_EQ(GetMaterialParameter<Float32>(*pMaterial, RadientStandardMaterialGlossinessFactorName), Material.Attribs.GlossinessFactor);
 
     const RadientFloat3 EmissiveFactor =
         GetMaterialParameter<RadientFloat3>(*pMaterial, RadientStandardMaterialEmissiveFactorName);
@@ -2399,7 +2398,8 @@ TEST(RadientGLTFConverterTest, ImportsStandardMaterialAnimationPointerProperties
     GLTF::Model Model;
     Model.Materials.emplace_back(MakeExtendedGLTFMaterial(true));
     Model.Materials.emplace_back();
-    Model.Materials[1].Attribs.Workflow = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
+    Model.Materials[1].Attribs.Workflow         = GLTF::Material::PBR_WORKFLOW_SPEC_GLOSS;
+    Model.Materials[1].Attribs.GlossinessFactor = 1.f;
     GLTF::MaterialBuilder Builder{Model.Materials[1]};
     Builder.SetTextureId(GLTF::DefaultDiffuseTextureAttribId, 0);
     Builder.SetTextureId(GLTF::DefaultSpecularGlossinessTextureAttibId, 0);
