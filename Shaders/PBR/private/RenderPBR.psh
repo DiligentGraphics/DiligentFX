@@ -67,6 +67,13 @@ cbuffer cbMaterialAttribs
     PBRMaterialShaderInfo g_Material;
 }
 
+#if ENABLE_TRANSMISSION
+#   include "PBR_Transmission.fxh"
+
+Texture2D g_TransmissionBuffer;
+#   define g_TransmissionBuffer_sampler g_LinearClampSampler
+#endif
+
 #if ENABLE_SHADOWS
 Texture2DArray<float>  g_ShadowMap;
 SamplerComparisonState g_ShadowMap_sampler;
@@ -401,7 +408,8 @@ SurfaceShadingInfo GetSurfaceShadingInfo(in VSOutput              VSOut,
     
 #   if ENABLE_TRANSMISSION
     {
-        Shading.Transmission = GetTransmission(VSOut, Material, MipBias);
+        Shading.Transmission = Material.Basic.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS ?
+            GetTransmission(VSOut, Material, MipBias) : 0.0;
     }
 #   endif
     
@@ -445,17 +453,35 @@ void ApplyPunctualLights(in    SurfaceShadingInfo  Shading,
 }
 #endif
 
-void AccumulateLighting(in    SurfaceShadingInfo  Shading,
+#if ENABLE_TRANSMISSION
+void ApplyTransmission(in    VSOutput            VSOut,
+                       in    float3              BaseColor,
+                       in    SurfaceShadingInfo  Shading,
+                       inout SurfaceLightingInfo SrfLighting)
+{
+    float TransmissionWeight = GetTransmissionWeight(Shading, SrfLighting);
+    if (TransmissionWeight > 0.0)
+    {
+        SrfLighting.TransmittedRadiance = TransmissionWeight *
+            GetTransmittedRadiance(Shading, BaseColor, VSOut.ClipPos.xy, PRIMITIVE.Transforms.NodeMatrix,
+                                   g_TransmissionBuffer, g_TransmissionBuffer_sampler, g_Frame.Renderer.TransmissionBufferLastMip);
+    }
+}
+#endif
+
+void AccumulateLighting(in    VSOutput            VSOut,
+                        in    float3              BaseColor,
+                        in    SurfaceShadingInfo  Shading,
                         inout SurfaceLightingInfo SrfLighting)
 {
     int LightCount = min(g_Frame.Renderer.LightCount, PBR_MAX_LIGHTS);
-#if !USE_IBL
+#if !USE_IBL && !ENABLE_TRANSMISSION
     if (LightCount <= 0)
         return;
 #endif
 
 #if ENABLE_SHEEN
-    // All punctual lights and IBL share the same view-dependent sheen albedo.
+    // Share one view-dependent lookup across punctual lights, IBL and transmission.
     Shading.Sheen.DirectionalAlbedoV = SamplePreintegratedSheenBRDF(
         g_PreintegratedSheen, g_PreintegratedSheen_sampler, Shading.BaseLayer.NdotV, Shading.Sheen.Roughness);
 #endif
@@ -473,6 +499,11 @@ void AccumulateLighting(in    SurfaceShadingInfo  Shading,
                  g_PrefilteredSheenEnvMap, g_PrefilteredSheenEnvMap_sampler,
 #            endif
              SrfLighting);
+#endif
+
+    // Only fully shaded views have an opaque scene buffer.
+#if ENABLE_TRANSMISSION && (DEBUG_VIEW == DEBUG_VIEW_NONE || DEBUG_VIEW == DEBUG_VIEW_WHITE_BASE_COLOR)
+    ApplyTransmission(VSOut, BaseColor, Shading, SrfLighting);
 #endif
 }
 
@@ -595,17 +626,8 @@ PSOutput main(in VSOutput VSOut,
     float4 OutColor;
     if (BasicAttribs.Workflow != PBR_WORKFLOW_UNLIT)
     {
-        AccumulateLighting(Shading, SrfLighting);
-        OutColor.rgb = ResolveLighting(Shading, SrfLighting);
-#       if ENABLE_TRANSMISSION
-        {
-            OutColor.a = 1.0 - Shading.Transmission;
-        }
-#       else
-        {
-            OutColor.a = BaseColor.a;
-        }
-#       endif
+        AccumulateLighting(VSOut, BaseColor.rgb, Shading, SrfLighting);
+        OutColor = float4(ResolveLighting(Shading, SrfLighting), BaseColor.a);
     }
     else
     {

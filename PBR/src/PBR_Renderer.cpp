@@ -1518,6 +1518,11 @@ void PBR_Renderer::CreateSignature()
     if (m_Settings.EnableSheen)
         AddTextureAndSampler("g_PreintegratedSheen", Sam_LinearClamp, "g_LinearClampSampler", SHADER_RESOURCE_VARIABLE_TYPE_STATIC);
 
+    if (m_Settings.EnableTransmission)
+    {
+        AddTextureAndSampler("g_TransmissionBuffer", Sam_LinearClamp, "g_LinearClampSampler");
+    }
+
     if (m_Settings.EnableShadows)
     {
         constexpr WebGPUResourceAttribs WGPUShadowMap{WEB_GPU_BINDING_TYPE_DEPTH_TEXTURE, RESOURCE_DIM_TEX_2D_ARRAY};

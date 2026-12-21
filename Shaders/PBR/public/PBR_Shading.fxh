@@ -365,6 +365,9 @@ float GetUnreflectedEnergy(float3 Reflectance, float Scale)
 
 float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
                         in IBLSamplingInfo        IBLInfo,
+#if ENABLE_TRANSMISSION
+                        out float                 TransmissionScale,
+#endif
                         in float2                 EnvironmentRotation,
                         in TextureCube            IrradianceMap,
                         in SamplerState           IrradianceMap_sampler)
@@ -379,10 +382,20 @@ float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
     float3 SingleScattering   = GetIBLSingleScattering(IBLInfo);
     float3 MultipleScattering = GetIBLMultipleScattering(SrfInfo, IBLInfo, SingleScattering);
 
-    float3 Edss = float3(1.0, 1.0, 1.0) - (SingleScattering + MultipleScattering);
+    float3 Reflectance = SingleScattering + MultipleScattering;
+#   if ENABLE_TRANSMISSION
+    // Reuse the mixed reflectance to avoid a second scattering evaluation for partial metals.
+    TransmissionScale = saturate(GetUnreflectedEnergy(Reflectance, 1.0));
+#   endif
+
+    float3 Edss = float3(1.0, 1.0, 1.0) - Reflectance;
     float3 kD   = SrfInfo.DiffuseColor * Edss;
     return (MultipleScattering + kD) * Irradiance;
 #else
+#   if ENABLE_TRANSMISSION
+    float3 Reflectance = GetSpecularIBL_GGX(SrfInfo, IBLInfo, float3(1.0, 1.0, 1.0));
+    TransmissionScale = saturate(GetUnreflectedEnergy(Reflectance, 1.0));
+#   endif
     return Irradiance * SrfInfo.DiffuseColor;
 #endif
 }
@@ -538,6 +551,13 @@ struct SheenShadingInfo
     float  DirectionalAlbedoV;
 };
 
+// IBL and transmission have no single light direction, so use the view term.
+float GetSheenAlbedoScaling(in SheenShadingInfo Sheen)
+{
+    // The Charlie LUT can exceed one at grazing angles and low roughness.
+    return GetUnreflectedEnergy(Sheen.Color, saturate(Sheen.DirectionalAlbedoV));
+}
+
 struct IridescenceShadingInfo
 {
     float Thickness;
@@ -604,6 +624,11 @@ struct SurfaceLightingInfo
 {
     LayerLightingInfo Base;
 
+#if ENABLE_TRANSMISSION
+    float3 TransmittedRadiance;
+    float  IBLTransmissionScale;
+#endif
+
 #if ENABLE_SHEEN
     LayerLightingInfo Sheen;
 #endif
@@ -626,6 +651,11 @@ SurfaceLightingInfo GetDefaultSurfaceLightingInfo()
 {
     SurfaceLightingInfo Lighting;
     Lighting.Base = GetDefaultLayerLightingInfo();
+
+#if ENABLE_TRANSMISSION
+    Lighting.TransmittedRadiance  = float3(0.0, 0.0, 0.0);
+    Lighting.IBLTransmissionScale = 1.0;
+#endif
 
 #if ENABLE_SHEEN
     Lighting.Sheen = GetDefaultLayerLightingInfo();
@@ -778,13 +808,17 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
             Shading.BaseLayer.Srf, PreintegratedGGX, PreintegratedGGX_sampler,
             Shading.BaseLayer.Normal, Shading.View);
 
-        SrfLighting.Base.DiffuseIBL =
-            GetLambertianIBL(Shading.BaseLayer.Srf, IBLInfo, EnvironmentRotation, IrradianceMap, IrradianceMap_sampler);
+        SurfaceReflectanceInfo DiffuseSrf = Shading.BaseLayer.Srf;
 #       if ENABLE_TRANSMISSION
-        {
-            SrfLighting.Base.DiffuseIBL *= 1.0 - Shading.Transmission;
-        }
+        // Attenuate only diffuse light. GetLambertianIBL also returns reflected multiple scattering.
+        DiffuseSrf.DiffuseColor *= 1.0 - Shading.Transmission;
 #       endif
+        SrfLighting.Base.DiffuseIBL =
+            GetLambertianIBL(DiffuseSrf, IBLInfo,
+#                            if ENABLE_TRANSMISSION
+                             SrfLighting.IBLTransmissionScale,
+#                            endif
+                             EnvironmentRotation, IrradianceMap, IrradianceMap_sampler);
 
 #       if ENABLE_ANISOTROPY
         {
@@ -806,16 +840,12 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
     }
 #   if ENABLE_SHEEN
     {
-        // The Charlie LUT can exceed one at grazing angles and low roughness.
-        float SheenIBLAlbedo = saturate(Shading.Sheen.DirectionalAlbedoV);
-
-        // IBL has no single light direction, so use the view term to attenuate the base layer.
-        float AlbedoScaling = GetUnreflectedEnergy(Shading.Sheen.Color, SheenIBLAlbedo);
+        float AlbedoScaling = GetSheenAlbedoScaling(Shading.Sheen);
         SrfLighting.Base.DiffuseIBL  *= AlbedoScaling;
         SrfLighting.Base.SpecularIBL *= AlbedoScaling;
 
         SrfLighting.Sheen.SpecularIBL =
-            GetSpecularIBL_Charlie(Shading.Sheen.Color, Shading.Sheen.Roughness, SheenIBLAlbedo,
+            GetSpecularIBL_Charlie(Shading.Sheen.Color, Shading.Sheen.Roughness, saturate(Shading.Sheen.DirectionalAlbedoV),
                                    Shading.BaseLayer.Normal, EnvironmentRotation, PrefilteredCubeLastMip,
                                    PrefilteredSheenEnvMap, PrefilteredSheenEnvMap_sampler);
     }
@@ -890,6 +920,10 @@ float3 ResolveLighting(in SurfaceShadingInfo  Shading,
                        in SurfaceLightingInfo SrfLighting)
 {
     float3 Color = GetBaseLayerLighting(Shading, SrfLighting) + Shading.Emissive;
+
+#if ENABLE_TRANSMISSION
+    Color += SrfLighting.TransmittedRadiance;
+#endif
 
 #if ENABLE_SHEEN
     {

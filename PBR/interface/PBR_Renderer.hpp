@@ -213,8 +213,9 @@ public:
         /// A pipeline state can use iridescence only if this flag is set to true.
         bool EnableIridescence = false;
 
-        /// Whether to enable transmission.
-        /// A pipeline state can use transmission only if this flag is set to true.
+        /// Enables screen-space transmission. Bind the opaque scene color to
+        /// g_TransmissionBuffer and set Renderer.TransmissionBufferLastMip to
+        /// the last mip generated for the frame (0 for the base level only).
         bool EnableTransmission = false;
 
         /// Whether to enable volume.

@@ -200,7 +200,7 @@ struct PBRRendererShaderParameters
     int   LightCount;
     float Time;
     int   DebugView;
-    float Padding0;
+    float TransmissionBufferLastMip; // Last mip generated for this frame, relative to the bound view
     
     float4 UnshadedColor;
     float4 HighlightColor;

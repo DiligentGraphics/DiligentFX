@@ -64,6 +64,9 @@ struct PBRRendererCreateInfoWrapper
     PBRRendererCreateInfoWrapper(const PBR_Renderer::CreateInfo& _CI) :
         CI{_CI}
     {
+        // This renderer does not capture the opaque scene for transmission.
+        CI.EnableTransmission = false;
+
         if (CI.InputLayout.NumElements == 0)
         {
             InputLayout    = GLTF::VertexAttributesToInputLayout(GLTF::DefaultVertexAttributes.data(), GLTF::DefaultVertexAttributes.size());
@@ -268,11 +271,6 @@ void GLTF_PBR_Renderer::InitMaterialSRB(GLTF::Model&            Model,
         SetTexture(TEXTURE_ATTRIB_ID_IRIDESCENCE_THICKNESS, m_pWhiteTexSRV);
     }
 
-    if (m_Settings.EnableTransmission)
-    {
-        SetTexture(TEXTURE_ATTRIB_ID_TRANSMISSION, m_pWhiteTexSRV);
-    }
-
     if (m_Settings.EnableVolume)
     {
         SetTexture(TEXTURE_ATTRIB_ID_THICKNESS, m_pWhiteTexSRV);
@@ -358,11 +356,6 @@ void GLTF_PBR_Renderer::CreateResourceCacheSRB(IRenderDevice*           pDevice,
     {
         SetTexture(TEXTURE_ATTRIB_ID_IRIDESCENCE);
         SetTexture(TEXTURE_ATTRIB_ID_IRIDESCENCE_THICKNESS);
-    }
-
-    if (m_Settings.EnableTransmission)
-    {
-        SetTexture(TEXTURE_ATTRIB_ID_TRANSMISSION);
     }
 
     if (m_Settings.EnableVolume)
