@@ -414,24 +414,11 @@ SurfaceShadingInfo GetSurfaceShadingInfo(in VSOutput              VSOut,
     return Shading;
 }
 
-void AccumulateLighting(in    SurfaceShadingInfo  Shading,
-                        inout SurfaceLightingInfo SrfLighting)
+#if USE_PUNCTUAL_LIGHTS
+void ApplyPunctualLights(in    SurfaceShadingInfo  Shading,
+                         in    int                 LightCount,
+                         inout SurfaceLightingInfo SrfLighting)
 {
-#if USE_PUNCTUAL_LIGHTS
-    int LightCount = min(g_Frame.Renderer.LightCount, PBR_MAX_LIGHTS);
-#   if !USE_IBL
-    if (LightCount <= 0)
-        return;
-#   endif
-#endif
-
-#if ENABLE_SHEEN && (USE_IBL || USE_PUNCTUAL_LIGHTS)
-    // All punctual lights and IBL share the same view-dependent sheen albedo.
-    Shading.Sheen.DirectionalAlbedoV = SamplePreintegratedSheenBRDF(
-        g_PreintegratedSheen, g_PreintegratedSheen_sampler, Shading.BaseLayer.NdotV, Shading.Sheen.Roughness);
-#endif
-
-#if USE_PUNCTUAL_LIGHTS
     for (int i = 0; i < LightCount; ++i)
     {
 #       if defined(D3DCOMPILER)
@@ -455,6 +442,26 @@ void AccumulateLighting(in    SurfaceShadingInfo  Shading,
 #           endif
             SrfLighting);
     }
+}
+#endif
+
+void AccumulateLighting(in    SurfaceShadingInfo  Shading,
+                        inout SurfaceLightingInfo SrfLighting)
+{
+    int LightCount = min(g_Frame.Renderer.LightCount, PBR_MAX_LIGHTS);
+#if !USE_IBL
+    if (LightCount <= 0)
+        return;
+#endif
+
+#if ENABLE_SHEEN
+    // All punctual lights and IBL share the same view-dependent sheen albedo.
+    Shading.Sheen.DirectionalAlbedoV = SamplePreintegratedSheenBRDF(
+        g_PreintegratedSheen, g_PreintegratedSheen_sampler, Shading.BaseLayer.NdotV, Shading.Sheen.Roughness);
+#endif
+
+#if USE_PUNCTUAL_LIGHTS
+    ApplyPunctualLights(Shading, LightCount, SrfLighting);
 #endif
 
 #if USE_IBL
