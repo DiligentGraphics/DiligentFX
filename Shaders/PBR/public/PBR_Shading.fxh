@@ -535,6 +535,7 @@ struct SheenShadingInfo
 {
     float3 Color;
     float  Roughness;
+    float  DirectionalAlbedoV;
 };
 
 struct IridescenceShadingInfo
@@ -640,7 +641,6 @@ SurfaceLightingInfo GetDefaultSurfaceLightingInfo()
 void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
                         in    PBRLightAttribs        Light,
 #if ENABLE_SHEEN
-                        in    float                  SheenDirectionalAlbedoV,
                         in    Texture2D              PreintegratedSheen,
                         in    SamplerState           PreintegratedSheen_sampler,
 #endif 
@@ -742,7 +742,7 @@ void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
         float DirectionalAlbedoL = SamplePreintegratedSheenBRDF(
             PreintegratedSheen, PreintegratedSheen_sampler, NdotL, Shading.Sheen.Roughness);
         float AlbedoScaling =
-            min(GetUnreflectedEnergy(Shading.Sheen.Color, SheenDirectionalAlbedoV),
+            min(GetUnreflectedEnergy(Shading.Sheen.Color, Shading.Sheen.DirectionalAlbedoV),
                 GetUnreflectedEnergy(Shading.Sheen.Color, DirectionalAlbedoL));
         BasePunctual *= AlbedoScaling;
     }
@@ -768,7 +768,6 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
               in TextureCube        PrefilteredEnvMap,
               in SamplerState       PrefilteredEnvMap_sampler,
 #   if ENABLE_SHEEN
-              in float        SheenDirectionalAlbedoV,
               in TextureCube  PrefilteredSheenEnvMap,
               in SamplerState PrefilteredSheenEnvMap_sampler,
 #   endif
@@ -808,7 +807,7 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
 #   if ENABLE_SHEEN
     {
         // The Charlie LUT can exceed one at grazing angles and low roughness.
-        float SheenIBLAlbedo = saturate(SheenDirectionalAlbedoV);
+        float SheenIBLAlbedo = saturate(Shading.Sheen.DirectionalAlbedoV);
 
         // IBL has no single light direction, so use the view term to attenuate the base layer.
         float AlbedoScaling = GetUnreflectedEnergy(Shading.Sheen.Color, SheenIBLAlbedo);
