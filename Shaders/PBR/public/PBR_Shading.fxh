@@ -98,7 +98,7 @@ float GetPerceivedBrightness(float3 rgb)
 // https://github.com/KhronosGroup/glTF/blob/master/extensions/2.0/Khronos/KHR_materials_pbrSpecularGlossiness/examples/convert-between-workflows/js/three.pbrUtilities.js#L34
 float SolveMetallic(float3 diffuse,
                     float3 specular,
-                    float  oneMinusSpecularStrength)
+                    float  unreflectedEnergy)
 {
     const float c_MinReflectance = 0.04;
     float specularBrightness = GetPerceivedBrightness(specular);
@@ -107,7 +107,7 @@ float SolveMetallic(float3 diffuse,
         float diffuseBrightness = GetPerceivedBrightness(diffuse);
 
         float a = c_MinReflectance;
-        float b = diffuseBrightness * oneMinusSpecularStrength / (1.0 - c_MinReflectance) + specularBrightness - 2.0 * c_MinReflectance;
+        float b = diffuseBrightness * unreflectedEnergy / (1.0 - c_MinReflectance) + specularBrightness - 2.0 * c_MinReflectance;
         float c = c_MinReflectance - specularBrightness;
         float D = b * b - 4.0 * a * c;
 
@@ -356,6 +356,13 @@ float3 GetSpecularIBL_GGX(in SurfaceReflectanceInfo SrfInfo,
     return GetSpecularIBL_GGX(SrfInfo, IBLInfo, SpecularLight);
 }
 
+/// Use the strongest reflection channel to avoid tinting the underlying layer.
+float GetUnreflectedEnergy(float3 Reflectance, float Scale)
+{
+    float MaxReflectance = max(max(Reflectance.r, Reflectance.g), Reflectance.b);
+    return 1.0 - MaxReflectance * Scale;
+}
+
 float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
                         in IBLSamplingInfo        IBLInfo,
                         in float2                 EnvironmentRotation,
@@ -451,12 +458,12 @@ SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
                                                float     Glossiness,
                                                out float Metallic)
 {
-    float MaxR0                    = max(max(SpecularColor.r, SpecularColor.g), SpecularColor.b);
-    float OneMinusSpecularStrength = 1.0 - MaxR0;
-    float R90                      = clamp(MaxR0 * 50.0, 0.0, 1.0);
+    float UnreflectedEnergy = GetUnreflectedEnergy(SpecularColor, 1.0);
+    float MaxR0             = max(max(SpecularColor.r, SpecularColor.g), SpecularColor.b);
+    float R90               = clamp(MaxR0 * 50.0, 0.0, 1.0);
 
-    Metallic = SolveMetallic(DiffuseColor, SpecularColor, OneMinusSpecularStrength);
-    return MakeSurfaceReflectance(saturate(1.0 - Glossiness), DiffuseColor * OneMinusSpecularStrength,
+    Metallic = SolveMetallic(DiffuseColor, SpecularColor, UnreflectedEnergy);
+    return MakeSurfaceReflectance(saturate(1.0 - Glossiness), DiffuseColor * UnreflectedEnergy,
                                   SpecularColor, R90);
 }
 
@@ -470,8 +477,7 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
 {
     float3 DielectricF0 = min(BaseDielectricF0 * DielectricSpecularColor,
                               float3(1.0, 1.0, 1.0)) * DielectricSpecularWeight;
-    float  MaxDielectricF0 = max(max(DielectricF0.r, DielectricF0.g), DielectricF0.b);
-    float3 DiffuseColor    = BaseColor * ((1.0 - MaxDielectricF0) * (1.0 - Metallic));
+    float3 DiffuseColor = BaseColor * (GetUnreflectedEnergy(DielectricF0, 1.0) * (1.0 - Metallic));
 
     // Matching the exterior IOR eliminates dielectric reflection even at grazing angles.
     float DielectricF90 = BaseDielectricF0 == 0.0 ? 0.0 : DielectricSpecularWeight;
@@ -733,12 +739,11 @@ void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
     {
         SrfLighting.Sheen.Punctual += ApplyDirectionalLightSheen(LightDirection, LightIntensity, Shading.Sheen.Color, Shading.Sheen.Roughness, Shading.BaseLayer.Normal, Shading.View);
     
-        float MaxFactor = max(max(Shading.Sheen.Color.r, Shading.Sheen.Color.g), Shading.Sheen.Color.b);
         float DirectionalAlbedoL = SamplePreintegratedSheenBRDF(
             PreintegratedSheen, PreintegratedSheen_sampler, NdotL, Shading.Sheen.Roughness);
         float AlbedoScaling =
-            min(1.0 - MaxFactor * SheenDirectionalAlbedoV,
-                1.0 - MaxFactor * DirectionalAlbedoL);
+            min(GetUnreflectedEnergy(Shading.Sheen.Color, SheenDirectionalAlbedoV),
+                GetUnreflectedEnergy(Shading.Sheen.Color, DirectionalAlbedoL));
         BasePunctual *= AlbedoScaling;
     }
 #endif
@@ -806,8 +811,7 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
         float SheenIBLAlbedo = saturate(SheenDirectionalAlbedoV);
 
         // IBL has no single light direction, so use the view term to attenuate the base layer.
-        float MaxSheenColor = max(max(Shading.Sheen.Color.r, Shading.Sheen.Color.g), Shading.Sheen.Color.b);
-        float AlbedoScaling = 1.0 - MaxSheenColor * SheenIBLAlbedo;
+        float AlbedoScaling = GetUnreflectedEnergy(Shading.Sheen.Color, SheenIBLAlbedo);
         SrfLighting.Base.DiffuseIBL  *= AlbedoScaling;
         SrfLighting.Base.SpecularIBL *= AlbedoScaling;
 
