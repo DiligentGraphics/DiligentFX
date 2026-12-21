@@ -22,20 +22,20 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: DiligentGraphics/github-action/checkout@v37
+      uses: DiligentGraphics/github-action/checkout@v39
 
     - name: Set up build environment
-      uses: DiligentGraphics/github-action/setup-build-env@v37
+      uses: DiligentGraphics/github-action/setup-build-env@v39
       with:
         platform: Android
 
     - name: Set up Java binding generation
-      uses: DiligentGraphics/github-action/setup-java-bindings@v37
+      uses: DiligentGraphics/github-action/setup-java-bindings@v39
       with:
         java-home: ${{env.JAVA_HOME}}
 
     - name: Configure CMake
-      uses: DiligentGraphics/github-action/configure-cmake@v37
+      uses: DiligentGraphics/github-action/configure-cmake@v39
       with:
         generator: Ninja
         build-type: ${{matrix.build_type}}
@@ -48,7 +48,7 @@ jobs:
 
     # configure-cmake enables -Werror. Reuse its build for JNI and the CPU suite.
     - name: Build
-      uses: DiligentGraphics/github-action/build@v37
+      uses: DiligentGraphics/github-action/build@v39
       with:
         target: RadientTest RadientJNI Radient-JavaClasses DiligentFX-IncludeTest
 
@@ -59,6 +59,6 @@ jobs:
 
     - name: Test Radient on Android
       if: matrix.arch == 'x86_64'
-      uses: DiligentGraphics/github-action/run-radient-android-tests@v37
+      uses: DiligentGraphics/github-action/run-radient-android-tests@v39
       with:
         artifact-name: RadientAndroid-${{matrix.arch}}-${{matrix.build_type}}

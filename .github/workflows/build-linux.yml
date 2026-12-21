@@ -74,11 +74,11 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: DiligentGraphics/github-action/checkout@v35
+      uses: DiligentGraphics/github-action/checkout@v39
 
     - name: Set up build environment
       if:   success()
-      uses: DiligentGraphics/github-action/setup-build-env@v35
+      uses: DiligentGraphics/github-action/setup-build-env@v39
       with:
         platform:        Linux
         cmake-generator: ${{ matrix.cmake_generator }}
@@ -86,11 +86,11 @@ jobs:
     # Run Java marshalling and Radient integration tests in GCC/Clang Debug and Release.
     - name: Set up Java bindings
       if: matrix.name == 'GCC' || matrix.name == 'Clang'
-      uses: DiligentGraphics/github-action/setup-java-bindings@v37
+      uses: DiligentGraphics/github-action/setup-java-bindings@v39
 
     - name: Configure CMake
       if:   success()
-      uses: DiligentGraphics/github-action/configure-cmake@v35
+      uses: DiligentGraphics/github-action/configure-cmake@v39
       with:
         cc:         ${{ matrix.cc }}
         cxx:        ${{ matrix.cxx }}
@@ -102,14 +102,14 @@ jobs:
     - name: Build
       id:   build
       if: success()
-      uses: DiligentGraphics/github-action/build@v35
+      uses: DiligentGraphics/github-action/build@v39
 
     - name: DiligentFXShaderTest
       run: '"$DILIGENT_BUILD_DIR/DiligentFX/Tests/DiligentFXShaderTest/DiligentFXShaderTest"'
 
     - name: Build Java marshalling tests
       if: matrix.name == 'GCC' || matrix.name == 'Clang'
-      uses: DiligentGraphics/github-action/build-java-binding-tests@v37
+      uses: DiligentGraphics/github-action/build-java-binding-tests@v39
       with:
         configuration: ${{ matrix.build_type }}
         cc: ${{ matrix.cc }}
@@ -118,21 +118,21 @@ jobs:
     # Reuse the JNI library and Java classes produced by the main build.
     - name: Test Java bindings
       if: matrix.name == 'GCC' || matrix.name == 'Clang'
-      uses: DiligentGraphics/github-action/run-java-binding-tests@v37
+      uses: DiligentGraphics/github-action/run-java-binding-tests@v39
 
     - name: RadientTest
       if:   success()
-      uses: DiligentGraphics/github-action/run-radient-tests@v35
+      uses: DiligentGraphics/github-action/run-radient-tests@v39
 
     - name: DiligentFXGPUTest VK
       if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v35
+      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v39
       with:
         mode: vk_sw
 
     - name: DiligentFXGPUTest GL
       if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v35
+      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v39
       with:
         mode: gl
 
@@ -140,13 +140,13 @@ jobs:
       # NB: it is essential to include failure() to override the default status check of success()
       #     that is automatically applied to if conditions that don't contain a status check function.
       if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v35
+      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v39
       with:
         mode: vk_sw
 
     - name: RadientGPUTest GL
       if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v35
+      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v39
       with:
         mode: gl
 
@@ -170,7 +170,7 @@ jobs:
 
     - name: RadientRenderTest VK
       if: ${{ (success() || failure()) && steps.build.outcome == 'success' && steps.radient_test_data.outcome == 'success' && steps.gltf_sample_assets.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-radient-render-tests@v35
+      uses: DiligentGraphics/github-action/run-radient-render-tests@v39
       with:
         mode:                 vk_sw
         models-path:          ${{github.workspace}}/glTF-Sample-Assets
