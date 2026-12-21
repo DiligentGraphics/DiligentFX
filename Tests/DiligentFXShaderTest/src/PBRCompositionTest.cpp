@@ -1,0 +1,183 @@
+/*
+ *  Copyright 2026 Diligent Graphics LLC
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ *  In no event and under no legal theory, whether in tort (including negligence),
+ *  contract, or otherwise, unless required by applicable law (such as deliberate
+ *  and grossly negligent acts) or agreed to in writing, shall any Contributor be
+ *  liable for any damages, including any direct, indirect, special, incidental,
+ *  or consequential damages of any character arising as a result of this License or
+ *  out of the use or inability to use the software (including but not limited to damages
+ *  for loss of goodwill, work stoppage, computer failure or malfunction, or any and
+ *  all other commercial damages or losses), even if such Contributor has been advised
+ *  of the possibility of such damages.
+ */
+
+#include "ShaderTest.hpp"
+
+namespace
+{
+
+using namespace ShaderTest;
+
+namespace WithIBL
+{
+#include <PBRCompositionIBL.inc>
+}
+
+namespace WithoutIBL
+{
+#include <PBRCompositionNoIBL.inc>
+}
+
+using PixelShader = decltype(&WithIBL::ShadePixel);
+
+struct Pixel
+{
+    float3 BaseColor        = {1, 1, 1};
+    float  IOR              = 1;
+    float  Transmission     = 1;
+    float  Thickness        = 0;
+    float  RedSheen         = 0;
+    float  Clearcoat        = 0;
+    int    LightCount       = 0;
+    float  LastMip          = 0;
+    float2 PreintegratedGGX = {1, 0};
+    float3 Position         = {0, 0, 1};
+    bool   Orthographic     = false;
+
+    float3 Shade(PixelShader Shader, ITexture& Background) const
+    {
+        ConstantTexture GGX{SLANG_TEXTURE_2D, {PreintegratedGGX.x, PreintegratedGGX.y, 0, 0}};
+        ConstantTexture Sheen{SLANG_TEXTURE_2D, {0.5f, 0, 0, 0}};
+        ConstantTexture Environment{SLANG_TEXTURE_CUBE, {1, 1, 1, 1}};
+        return Shader(BaseColor, IOR, Transmission, Thickness, RedSheen, Clearcoat, LightCount, LastMip,
+                      Position, Orthographic, {&Background}, {&GGX}, {&Sheen}, {&Environment}, {});
+    }
+};
+
+// Without lights or IBL, glass still transmits the tinted background at its material weight.
+TEST(PBRComposition, TransmissionWithoutLights)
+{
+    ConstantTexture Background{SLANG_TEXTURE_2D, {0.25f, 0.6f, 0.75f, 1}};
+    Pixel           Glass;
+    Glass.BaseColor = {0.8f, 0.5f, 0.2f};
+    ExpectNear(Glass.Shade(WithoutIBL::ShadePixel, Background), {0.2f, 0.3f, 0.15f});
+    Glass.Transmission = 0.5f;
+    ExpectNear(Glass.Shade(WithoutIBL::ShadePixel, Background), {0.1f, 0.15f, 0.075f});
+
+    // Two attenuation distances multiply each channel by its squared attenuation color.
+    Glass.Thickness = 2;
+    ExpectNear(Glass.Shade(WithoutIBL::ShadePixel, Background), {0.025f, 0.15f, 0.0046875f});
+}
+
+// Even when no reflected lighting is evaluated, the sheen lookup must run
+// to attenuate transmission by 1 - 0.8 * 0.5.
+TEST(PBRComposition, SheenWithoutLights)
+{
+    ConstantTexture White{SLANG_TEXTURE_2D, {1, 1, 1, 1}};
+    Pixel           Glass;
+    Glass.RedSheen = 0.8f;
+    ExpectNear(Glass.Shade(WithoutIBL::ShadePixel, White), {0.6f, 0.6f, 0.6f});
+}
+
+// The frame exposes four of the nine mips. At IOR 4/3, the shader samples
+// halfway to the last available mip and reflects 1/49 at normal incidence.
+TEST(PBRComposition, TransmissionLastMip)
+{
+    SampleLocationTexture Background;
+    Pixel                 Glass;
+    Glass.LastMip = 3;
+    Glass.IOR     = 4.0f / 3;
+    ExpectNear(Glass.Shade(WithoutIBL::ShadePixel, Background), {24.0f / 49, 24.0f / 49, 72.0f / 49});
+}
+
+// The black channel isolates reflected IBL, while the white channel must
+// recover all remaining energy from the transmission buffer.
+TEST(PBRComposition, TransmissionWithIBL)
+{
+    ConstantTexture Background{SLANG_TEXTURE_2D, {0, 0.5f, 1, 1}};
+    Pixel           Glass;
+    Glass.IOR              = 1.5f;
+    Glass.PreintegratedGGX = {0.4f, 0.1f};
+
+    // The first bounce reflects 0.04 * 0.4 + 0.1. Each subsequent bounce
+    // retains half the average Fresnel (3/35).
+    constexpr float Reflected = 0.116f / (1.0f - 3.0f / 70);
+    ExpectNear(Glass.Shade(WithIBL::ShadePixel, Background), {Reflected, (1 + Reflected) / 2, 1});
+}
+
+// Black glass isolates specular reflection. A unit-roughness surface reflects
+// F0/4 under the normal light and another F0 from the white environment.
+TEST(PBRComposition, SpecularReflection)
+{
+    ConstantTexture Background{SLANG_TEXTURE_2D, {1, 1, 1, 1}};
+    Pixel           Glass;
+    Glass.BaseColor  = {0, 0, 0};
+    Glass.LightCount = 1;
+    Glass.IOR        = 1.5f;
+    for (float Transmission : {0.0f, 0.5f, 1.0f})
+    {
+        SCOPED_TRACE(Transmission);
+        Glass.Transmission = Transmission;
+        ExpectNear(Glass.Shade(WithoutIBL::ShadePixel, Background), {0.01f, 0.01f, 0.01f});
+        ExpectNear(Glass.Shade(WithIBL::ShadePixel, Background), {0.05f, 0.05f, 0.05f});
+    }
+}
+
+// Red sheen leaves 60% of the underlying light. The half-strength coat passes
+// 98% of that, including the background, and contributes its own reflection.
+TEST(PBRComposition, LayeredTransmission)
+{
+    ConstantTexture Black{SLANG_TEXTURE_2D, {0, 0, 0, 1}};
+    ConstantTexture White{SLANG_TEXTURE_2D, {1, 1, 1, 1}};
+    Pixel           Glass;
+    Glass.Transmission = 0.5f;
+    Glass.RedSheen     = 0.8f;
+    Glass.Clearcoat    = 0.5f;
+    Glass.LightCount   = 1;
+    for (PixelShader Shader : {WithoutIBL::ShadePixel, WithIBL::ShadePixel})
+    {
+        const bool IBL = Shader == WithIBL::ShadePixel;
+        SCOPED_TRACE(IBL);
+        const float3 Reflected = Glass.Shade(Shader, Black);
+        // Green and blue have no sheen reflection. Each light source contributes
+        // 0.5 * 0.6 * 0.98 in diffuse plus its clearcoat specular term.
+        constexpr float Fraction = 0.5f * 0.6f * 0.98f;
+        const float     Expected = Fraction + 0.005f + (IBL ? Fraction + 0.02f : 0);
+        EXPECT_NEAR(Reflected.y, Expected, 1e-6f);
+        EXPECT_NEAR(Reflected.z, Expected, 1e-6f);
+        ExpectNear(Glass.Shade(Shader, White), {Reflected.x + Fraction, Expected + Fraction, Expected + Fraction});
+    }
+}
+
+// Moving across a flat surface changes the view-dependent highlight only in perspective.
+TEST(PBRComposition, OrthographicReflection)
+{
+    ConstantTexture Background{SLANG_TEXTURE_2D, {0, 0, 0, 1}};
+    Pixel           Surface;
+    Surface.BaseColor    = {0, 0, 0};
+    Surface.IOR          = 1.5f;
+    Surface.Transmission = 0;
+    Surface.LightCount   = 1;
+    Surface.Orthographic = true;
+    const float3 Center  = Surface.Shade(WithoutIBL::ShadePixel, Background);
+    ExpectNear(Center, {0.01f, 0.01f, 0.01f});
+    Surface.Position = {4.0f / 3, 0, 1};
+    ExpectNear(Surface.Shade(WithoutIBL::ShadePixel, Background), Center);
+    Surface.Orthographic = false;
+    EXPECT_GT(Surface.Shade(WithoutIBL::ShadePixel, Background).x, Center.x);
+}
+
+} // namespace

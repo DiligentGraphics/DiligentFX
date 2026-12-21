@@ -145,8 +145,28 @@ TEST(PBRGGX, VisibleNormals)
     }
 }
 
-// At normal incidence and unit roughness, reflected directions are uniform
-// over the sphere. The shader discards directions below the surface.
+// Stretching the view (2, 2, 1) by (0.75, 0.25, 1) gives the direction (3, 1, 2).
+// Each sampled slope then scales by its own axis roughness.
+TEST(PBRGGX, AnisotropicVisibleNormals)
+{
+    const float3 View{2.0f / 3, 2.0f / 3, 1.0f / 3};
+    const float  Length = std::sqrt(14.0f);
+    const float3 StretchedView{3 / Length, 1 / Length, 2 / Length};
+    const float2 Alpha{0.75f, 0.25f};
+    const float2 UV{0.125f, 0.375f};
+    using Sampler = decltype(&GGX::SampleVisibleNormal);
+    for (Sampler Sample : {GGX::SampleVisibleNormal, GGX::SampleVisibleNormalSC})
+    {
+        SCOPED_TRACE(Sample == GGX::SampleVisibleNormal ? "Projected disk" : "Spherical cap");
+        const float3 Isotropic   = Sample(StretchedView, {1, 1}, UV);
+        const float3 Anisotropic = Sample(View, Alpha, UV);
+        EXPECT_NEAR(Anisotropic.x / Anisotropic.z, Alpha.x * Isotropic.x / Isotropic.z, Epsilon);
+        EXPECT_NEAR(Anisotropic.y / Anisotropic.z, Alpha.y * Isotropic.y / Isotropic.z, Epsilon);
+    }
+}
+
+// Reflected directions are uniform at normal incidence and unit roughness.
+// At intermediate roughness the density depends on the half-vector.
 TEST(PBRGGX, DirectionPDF)
 {
     const float3 N{0, 0, 1};
@@ -156,6 +176,8 @@ TEST(PBRGGX, DirectionPDF)
     EXPECT_NEAR(GGX::DirectionPDF(N, N, 1), 1 / (4 * Pi), Epsilon);
     EXPECT_NEAR(GGX::DirectionPDF(N, Above, 1), 1 / (4 * Pi), Epsilon);
     EXPECT_NEAR(GGX::DirectionPDF(Above, N, 1), 1 / (3.2f * Pi), Epsilon);
+    // With V = N and NdotL = 0.6, NdotH squared is 0.8 and the PDF is D(H) / 4.
+    EXPECT_NEAR(GGX::DirectionPDF(N, Above, 0.5f), 25 / (64 * Pi), Epsilon);
     EXPECT_EQ(GGX::DirectionPDF(N, Below, 1), 0);
     EXPECT_EQ(GGX::DirectionPDF(Below, N, 1), 0);
 }

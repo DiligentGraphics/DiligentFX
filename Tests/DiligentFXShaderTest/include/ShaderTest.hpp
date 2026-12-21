@@ -54,6 +54,16 @@ inline void ExpectNear(const float3& Actual, const float3& Expected, float Toler
     EXPECT_NEAR(Actual.z, Expected.z, Tolerance);
 }
 
+inline void WriteTexel(const float4& Value, void* pData, size_t Size)
+{
+    if (Size != sizeof(Value))
+    {
+        std::memset(pData, 0, Size);
+        FAIL() << "Expected a float4 texture";
+    }
+    std::memcpy(pData, &Value, Size);
+}
+
 // A single float4 texel for every coordinate, cube face and mip level.
 class ConstantTexture final : public ITexture
 {
@@ -70,12 +80,7 @@ public:
 
     void Load(const int32_t*, void* pData, size_t Size) override
     {
-        if (Size != sizeof(m_Value))
-        {
-            std::memset(pData, 0, Size);
-            FAIL() << "ConstantTexture requires a float4 texture";
-        }
-        std::memcpy(pData, &m_Value, Size);
+        WriteTexel(m_Value, pData, Size);
     }
 
     void Sample(SamplerState, const float*, void* pData, size_t Size) override
@@ -91,6 +96,40 @@ public:
 private:
     const uint32_t m_Shape;
     const float4   m_Value;
+};
+
+// Return the first two texture coordinates and the requested mip level in RGB.
+// Use -1 for implicit sampling so it is distinguishable from explicit mip zero.
+class SampleLocationTexture final : public ITexture
+{
+public:
+    explicit SampleLocationTexture(uint32_t Shape = SLANG_TEXTURE_2D) :
+        m_Shape{Shape}
+    {}
+
+    TextureDimensions GetDimensions(int) override
+    {
+        return {m_Shape, 256, 256, 1, 9, 0};
+    }
+
+    void Load(const int32_t*, void* pData, size_t Size) override
+    {
+        std::memset(pData, 0, Size);
+        FAIL() << "Expected Sample or SampleLevel";
+    }
+
+    void Sample(SamplerState Sampler, const float* Coords, void* pData, size_t Size) override
+    {
+        SampleLevel(Sampler, Coords, -1, pData, Size);
+    }
+
+    void SampleLevel(SamplerState, const float* Coords, float Level, void* pData, size_t Size) override
+    {
+        WriteTexel({Coords[0], Coords[1], Level, 1}, pData, Size);
+    }
+
+private:
+    const uint32_t m_Shape;
 };
 
 } // namespace ShaderTest

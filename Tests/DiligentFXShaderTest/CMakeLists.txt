@@ -13,12 +13,17 @@ find_path(SLANG_PRELUDE_DIR slang-cpp-prelude.h
 
 set(TEST_SOURCES
     src/PBRCommonTest.cpp
+    src/PBRCompositionTest.cpp
     src/PBRExtensionsTest.cpp
     src/PBRGGXTest.cpp
     src/PBRLightingTest.cpp
     src/PBRMaterialTest.cpp
     src/PBRShadingTest.cpp
+    src/PBRTexturesTest.cpp
     include/ShaderTest.hpp
+    shaders/RenderPBR/VSOutputStruct.generated
+    shaders/RenderPBR/PSOutputStruct.generated
+    shaders/RenderPBR/PSMainFooter.generated
 )
 add_executable(DiligentFXShaderTest ${TEST_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${TEST_SOURCES})
@@ -80,6 +85,9 @@ add_cpu_shader(PBRMultipleScattering shaders/PBRShading.slang
     INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
     DEFINES USE_IBL_MULTIPLE_SCATTERING=1
 )
+add_cpu_shader(PBRTextures shaders/PBRTextures.slang
+    INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}" "${PBR_SHADER_PRIVATE_DIR}"
+)
 
 set(PBR_EXTENSION_DEFINES
     ENABLE_ANISOTROPY=1
@@ -96,4 +104,25 @@ add_cpu_shader(PBRExtensionsIBL shaders/PBRExtensions.slang
 add_cpu_shader(PBRExtensionsNoIBL shaders/PBRExtensions.slang
     INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}" "${PBR_SHADER_PRIVATE_DIR}"
     DEFINES ${PBR_EXTENSION_DEFINES} USE_IBL=0
+)
+
+set(PBR_COMPOSITION_INCLUDE_DIRS
+    "${PBR_SHADER_INCLUDE_DIR}"
+    "${PBR_SHADER_PRIVATE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/RenderPBR"
+)
+set(PBR_COMPOSITION_DEFINES
+    PBR_MAX_LIGHTS=1
+    ENABLE_SHEEN=1
+    ENABLE_CLEAR_COAT=1
+    ENABLE_TRANSMISSION=1
+    ENABLE_VOLUME=1
+)
+add_cpu_shader(PBRCompositionIBL shaders/PBRComposition.slang
+    INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
+    DEFINES ${PBR_COMPOSITION_DEFINES} USE_IBL=1
+)
+add_cpu_shader(PBRCompositionNoIBL shaders/PBRComposition.slang
+    INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
+    DEFINES ${PBR_COMPOSITION_DEFINES} USE_IBL=0
 )

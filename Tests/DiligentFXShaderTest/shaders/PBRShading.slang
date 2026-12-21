@@ -14,8 +14,10 @@ export __extern_cpp float3 EvaluateIBL(float3       BaseColor,
                                       float        Metallic,
                                       float        Roughness,
                                       float        IOR,
+                                      float        SpecularWeight,
                                       bool         SpecularGlossiness,
                                       float3       View,
+                                      float        PrefilteredEnvMapLastMip,
                                       Texture2D    PreintegratedGGX,
                                       TextureCube  Environment,
                                       SamplerState Sampler)
@@ -35,10 +37,10 @@ export __extern_cpp float3 EvaluateIBL(float3       BaseColor,
     else
     {
         Shading.BaseLayer.Metallic = Metallic;
-        Shading.BaseLayer.Srf      = GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, GetBaseDielectricF0(IOR), White, 1.0);
+        Shading.BaseLayer.Srf      = GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, GetBaseDielectricF0(IOR), White, SpecularWeight);
     }
 
     SurfaceLightingInfo Lighting = GetDefaultSurfaceLightingInfo();
-    ApplyIBL(Shading, 0.0, float2(1.0, 0.0), PreintegratedGGX, Sampler, Environment, Sampler, Environment, Sampler, Lighting);
+    ApplyIBL(Shading, PrefilteredEnvMapLastMip, float2(1.0, 0.0), PreintegratedGGX, Sampler, Environment, Sampler, Environment, Sampler, Lighting);
     return GetBaseLayerIBL(Shading, Lighting);
 }

@@ -1,0 +1,4 @@
+struct PSOutput
+{
+    float4 Color;
+};

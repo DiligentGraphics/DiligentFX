@@ -1,0 +1,3 @@
+PSOutput Result;
+Result.Color = OutColor;
+return Result;

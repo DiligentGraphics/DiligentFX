@@ -25,7 +25,6 @@
  */
 
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include "ShaderTest.hpp"
 
@@ -143,6 +142,20 @@ TEST(PBRTransmission, DielectricFraction)
     }
 }
 
+// With transmission enabled, only the nontransmitted fraction reflects diffuse IBL.
+TEST(PBRTransmission, DiffuseIBL)
+{
+    Glass Material;
+    Material.IOR          = 1;
+    Material.BaseColor    = {0.8f, 0.5f, 0.2f};
+    Material.Transmission = 0;
+    ExpectNear(Material.Evaluate(WithIBL::TransmissionWeight).Reflected, Material.BaseColor);
+    Material.Transmission = 0.5f;
+    ExpectNear(Material.Evaluate(WithIBL::TransmissionWeight).Reflected, {0.4f, 0.25f, 0.1f});
+    Material.Transmission = 1;
+    ExpectNear(Material.Evaluate(WithIBL::TransmissionWeight).Reflected, {0, 0, 0});
+}
+
 // An index-matched dielectric under a normal light of intensity pi returns
 // its diffuse albedo scaled by the fraction that does not transmit.
 TEST(PBRTransmission, PunctualDiffuse)
@@ -230,6 +243,17 @@ TEST(PBRSheen, BaseLayerIBL)
     }
 }
 
+// A Charlie LUT value above one must not make red sheen reflect more than
+// the energy it removes from the white mirror underneath.
+TEST(PBRSheen, ReflectedAlbedoClamping)
+{
+    Glass Material;
+    Material.Metallic    = 1;
+    Material.SheenColor  = {0.8f, 0, 0};
+    Material.SheenAlbedo = 1.2f;
+    ExpectNear(Material.Evaluate(WithIBL::TransmissionWeight).Reflected, {1, 0.2f, 0.2f});
+}
+
 // Equal effective F0 must give the same thin-film response even when the
 // underlying specular weights (and hence grazing reflectances) differ.
 TEST(PBRIridescence, EquivalentDielectrics)
@@ -306,38 +330,6 @@ TEST(PBRVolume, Absorption)
     ExpectNear(WithIBL::Transmitted(1, 4, 2, Normal, 0, 0, {&Background}, {}), {0.25f, 0.0625f, 1});
     ExpectNear(WithIBL::Transmitted(1, 4, std::numeric_limits<float>::max(), Normal, 0, 0, {&Background}, {}), White);
 }
-
-// Encode the requested texture coordinates and explicit mip level in RGB.
-class SampleLocationTexture final : public ITexture
-{
-public:
-    TextureDimensions GetDimensions(int) override
-    {
-        return {SLANG_TEXTURE_2D, 256, 256, 1, 9, 0};
-    }
-
-    void Load(const int32_t*, void* pData, size_t Size) override
-    {
-        std::memset(pData, 0, Size);
-        FAIL() << "Expected SampleLevel";
-    }
-
-    void Sample(SamplerState, const float*, void* pData, size_t Size) override
-    {
-        Load(nullptr, pData, Size);
-    }
-
-    void SampleLevel(SamplerState, const float* UV, float Level, void* pData, size_t Size) override
-    {
-        const float4 Value{UV[0], UV[1], Level, 1};
-        if (Size != sizeof(Value))
-        {
-            std::memset(pData, 0, Size);
-            FAIL() << "SampleLocationTexture requires a float4 texture";
-        }
-        std::memcpy(pData, &Value, Size);
-    }
-};
 
 // Check refraction and the fallback to the entry pixel when the exit is outside
 // the clip volume. Only four of the texture's nine mip levels are precomputed.

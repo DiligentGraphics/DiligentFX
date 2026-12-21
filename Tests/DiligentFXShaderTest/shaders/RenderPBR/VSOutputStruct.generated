@@ -1,0 +1,5 @@
+struct VSOutput
+{
+    float4 ClipPos;
+    float3 WorldPos;
+};

@@ -47,20 +47,28 @@ constexpr float Epsilon = 1e-6f;
 
 struct IBLParameters
 {
-    float3 BaseColor          = {1, 1, 1};
-    float  Metallic           = 0;
-    float  Roughness          = 1;
-    float  IOR                = 1.5f;
-    bool   SpecularGlossiness = false;
-    float3 View               = {0, 0, 1};
-    float2 PreintegratedGGX   = {0.30f, 0.01f};
-    float3 Environment        = {1, 1, 1};
+    float3 BaseColor                = {1, 1, 1};
+    float  Metallic                 = 0;
+    float  Roughness                = 1;
+    float  IOR                      = 1.5f;
+    float  SpecularWeight           = 1;
+    bool   SpecularGlossiness       = false;
+    float3 View                     = {0, 0, 1};
+    float  PrefilteredEnvMapLastMip = 0;
+    float2 PreintegratedGGX         = {0.30f, 0.01f};
+    float3 Environment              = {1, 1, 1};
+
+    float3 Evaluate(IBLShader Shader, ITexture& BRDF, ITexture& Env) const
+    {
+        return Shader(BaseColor, Metallic, Roughness, IOR, SpecularWeight, SpecularGlossiness, View,
+                      PrefilteredEnvMapLastMip, {&BRDF}, {&Env}, {});
+    }
 
     float3 Evaluate(IBLShader Shader) const
     {
         ConstantTexture BRDF{SLANG_TEXTURE_2D, {PreintegratedGGX.x, PreintegratedGGX.y, 0, 0}};
         ConstantTexture Env{SLANG_TEXTURE_CUBE, {Environment.x, Environment.y, Environment.z, 1}};
-        return Shader(BaseColor, Metallic, Roughness, IOR, SpecularGlossiness, View, {&BRDF}, {&Env}, {});
+        return Evaluate(Shader, BRDF, Env);
     }
 };
 
@@ -146,6 +154,48 @@ TEST(PBRShading, SplitSumFresnel)
             EXPECT_NEAR(Color[i], Reflectance * Params.Environment[i], Epsilon);
         }
     }
+}
+
+// The LUT returns its coordinates as (A, B). The black and white metal channels
+// isolate B and A + B, respectively.
+TEST(PBRShading, GGXLookupCoordinates)
+{
+    SampleLocationTexture BRDF;
+    ConstantTexture       Env{SLANG_TEXTURE_CUBE, {1, 1, 1, 1}};
+    IBLParameters         Params;
+    Params.Metallic  = 1;
+    Params.BaseColor = {0, 0.5f, 1};
+    Params.View      = {0.8f, 0, 0.6f};
+    Params.Roughness = 0.25f;
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL, BRDF, Env), {0.25f, 0.55f, 0.85f});
+}
+
+// A white mirror reads the reflected direction and roughness-scaled mip directly.
+TEST(PBRShading, PrefilteredEnvironmentSample)
+{
+    ConstantTexture       BRDF{SLANG_TEXTURE_2D, {1, 0, 0, 0}};
+    SampleLocationTexture Env{SLANG_TEXTURE_CUBE};
+    IBLParameters         Params;
+    Params.Metallic                 = 1;
+    Params.View                     = {-0.8f, 0, 0.6f};
+    Params.Roughness                = 0.25f;
+    Params.PrefilteredEnvMapLastMip = 6;
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL, BRDF, Env), {0.8f, 0, 1.5f});
+}
+
+// At half specular weight, F0 = 0.02 and F90 = 0.5. The first bounce returns
+// 0.058 and each subsequent bounce retains half the average Fresnel (3/70).
+TEST(PBRShading, SpecularWeightMultipleScattering)
+{
+    IBLParameters Params;
+    Params.BaseColor        = {0, 0, 0};
+    Params.SpecularWeight   = 0.5f;
+    Params.PreintegratedGGX = {0.4f, 0.1f};
+
+    constexpr float First = 0.058f;
+    constexpr float Total = First / (1.0f - 3.0f / 140);
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL), {First, First, First});
+    ExpectNear(Params.Evaluate(MultipleScattering::EvaluateIBL), {Total, Total, Total});
 }
 
 // Half the energy misses the first bounce. The cosine-averaged Schlick reflectances
