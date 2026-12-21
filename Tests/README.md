@@ -1,3 +1,30 @@
+# CPU shader tests
+
+`DiligentFXShaderTest` calls production shader functions from GoogleTest without
+creating a graphics device. It requires CMake 3.21 or newer, `slangc` and the
+matching Slang C++ headers. CMake looks in the Vulkan SDK and on `PATH`.
+
+Run these commands from the root of a DiligentEngine checkout on Linux.
+
+```sh
+cmake -S . -B build -DDILIGENT_BUILD_FX_TESTS=ON -DDILIGENT_BUILD_FX_SHADER_TESTS=ON
+cmake --build build --target DiligentFXShaderTest
+build/DiligentFX/Tests/DiligentFXShaderTest/DiligentFXShaderTest
+```
+
+For a multi-configuration generator, pass `--config Debug` to the build and
+look for the executable in the `Debug` subdirectory.
+
+To add coverage, include the production shader headers in a small `.slang` file
+and expose the functions to test with `export __extern_cpp`. Register each set
+of compile-time defines with `add_cpu_shader` in `DiligentFXShaderTest/CMakeLists.txt`.
+Include `ShaderTest.hpp` in the C++ test, then include each generated `.inc` in
+its own namespace. Pass material and lighting values directly from the test.
+
+The PBR tests use constant textures for the BRDF lookup and environment.
+Keep checks for texture filtering, derivatives and backend-specific shader
+compilation in the GPU suites.
+
 # Radient native suites in Chrome
 
 `RadientTest` runs CPU tests without a graphics device. `RadientGPUTest` runs GPU

@@ -1,0 +1,156 @@
+/*
+ *  Copyright 2026 Diligent Graphics LLC
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ *  In no event and under no legal theory, whether in tort (including negligence),
+ *  contract, or otherwise, unless required by applicable law (such as deliberate
+ *  and grossly negligent acts) or agreed to in writing, shall any Contributor be
+ *  liable for any damages, including any direct, indirect, special, incidental,
+ *  or consequential damages of any character arising as a result of this License or
+ *  out of the use or inability to use the software (including but not limited to damages
+ *  for loss of goodwill, work stoppage, computer failure or malfunction, or any and
+ *  all other commercial damages or losses), even if such Contributor has been advised
+ *  of the possibility of such damages.
+ */
+
+#include "ShaderTest.hpp"
+
+namespace
+{
+
+using namespace ShaderTest;
+
+namespace SingleScattering
+{
+#include <PBRSingleScattering.inc>
+}
+
+namespace MultipleScattering
+{
+#include <PBRMultipleScattering.inc>
+}
+
+using IBLShader = decltype(&SingleScattering::EvaluateIBL);
+
+constexpr float Epsilon = 1e-6f;
+
+struct IBLParameters
+{
+    float3 BaseColor          = {1, 1, 1};
+    float  Metallic           = 0;
+    float  Roughness          = 1;
+    float  IOR                = 1.5f;
+    bool   SpecularGlossiness = false;
+    float3 View               = {0, 0, 1};
+    float2 PreintegratedGGX   = {0.30f, 0.01f};
+    float3 Environment        = {1, 1, 1};
+
+    float3 Evaluate(IBLShader Shader) const
+    {
+        ConstantTexture BRDF{SLANG_TEXTURE_2D, {PreintegratedGGX.x, PreintegratedGGX.y, 0, 0}};
+        ConstantTexture Env{SLANG_TEXTURE_CUBE, {Environment.x, Environment.y, Environment.z, 1}};
+        return Shader(BaseColor, Metallic, Roughness, IOR, SpecularGlossiness, View, {&BRDF}, {&Env}, {});
+    }
+};
+
+// An index-matched black dielectric has no reflection, even at grazing angles.
+TEST(PBRShading, MatchedIOR)
+{
+    const float3 View{0.96f, 0, 0.28f};
+    const float3 Light{-0.96f, 0, 0.28f};
+    const float3 Black{0, 0, 0};
+
+    EXPECT_NEAR(SingleScattering::EvaluateDirect(Black, 0, 1, View, Light).x, 0, Epsilon);
+    EXPECT_GT(SingleScattering::EvaluateDirect(Black, 0, 1.5f, View, Light).x, 0);
+}
+
+// Varying the red metallic component must leave green and blue unchanged.
+TEST(PBRShading, PartialMetalDirectLighting)
+{
+    const float3 Normal{0, 0, 1};
+    const float3 Gray = SingleScattering::EvaluateDirect({0.2f, 0.2f, 0.2f}, 0.5f, 1.5f, Normal, Normal);
+    const float3 Red  = SingleScattering::EvaluateDirect({1.0f, 0.2f, 0.2f}, 0.5f, 1.5f, Normal, Normal);
+
+    EXPECT_GT(Red.x, Gray.x);
+    EXPECT_NEAR(Red.y, Gray.y, Epsilon);
+    EXPECT_NEAR(Red.z, Gray.z, Epsilon);
+}
+
+// Check the same channel independence for both IBL scattering modes.
+TEST(PBRShading, PartialMetalIBL)
+{
+    for (IBLShader Shader : {SingleScattering::EvaluateIBL, MultipleScattering::EvaluateIBL})
+    {
+        SCOPED_TRACE(Shader == SingleScattering::EvaluateIBL ? "Single scattering" : "Multiple scattering");
+        IBLParameters Params;
+        Params.Metallic         = 0.5f;
+        Params.Roughness        = 0;
+        Params.PreintegratedGGX = {1, 0};
+        Params.BaseColor        = {0.2f, 0.2f, 0.2f};
+        const float3 Gray       = Params.Evaluate(Shader);
+        Params.BaseColor.x      = 1;
+        const float3 Red        = Params.Evaluate(Shader);
+
+        EXPECT_GT(Red.x, Gray.x);
+        EXPECT_NEAR(Red.y, Gray.y, Epsilon);
+        EXPECT_NEAR(Red.z, Gray.z, Epsilon);
+    }
+}
+
+// The LUT already integrates angular Fresnel. With A + B = 1, multiple scattering
+// contributes nothing and both variants must return the same reflection.
+TEST(PBRShading, SplitSumFresnel)
+{
+    IBLParameters Params;
+    Params.BaseColor        = {0, 0, 0};
+    Params.Roughness        = 0;
+    Params.View             = {0.96f, 0, 0.28f};
+    Params.PreintegratedGGX = {0.8f, 0.2f};
+    Params.Environment      = {1, 0.5f, 0.25f};
+
+    const float Reflectance = 0.04f * Params.PreintegratedGGX.x + Params.PreintegratedGGX.y;
+    for (IBLShader Shader : {SingleScattering::EvaluateIBL, MultipleScattering::EvaluateIBL})
+    {
+        SCOPED_TRACE(Shader == SingleScattering::EvaluateIBL ? "Single scattering" : "Multiple scattering");
+        const float3 Color = Params.Evaluate(Shader);
+        for (size_t i = 0; i < 3; ++i)
+        {
+            EXPECT_NEAR(Color[i], Reflectance * Params.Environment[i], Epsilon);
+        }
+    }
+}
+
+// A perfect reflector hides its colored substrate. Multiple scattering restores
+// the energy lost to masking, while single scattering reflects only A + B.
+TEST(PBRShading, RoughPerfectReflector)
+{
+    for (bool SpecularGlossiness : {false, true})
+    {
+        SCOPED_TRACE(SpecularGlossiness ? "Specular-glossiness" : "Metallic-roughness");
+        IBLParameters Params;
+        Params.SpecularGlossiness = SpecularGlossiness;
+        Params.IOR                = 0;
+        Params.BaseColor          = {1, 0.2f, 0.2f};
+
+        const float3 Single   = Params.Evaluate(SingleScattering::EvaluateIBL);
+        const float3 Multiple = Params.Evaluate(MultipleScattering::EvaluateIBL);
+        for (size_t i = 0; i < 3; ++i)
+        {
+            EXPECT_NEAR(Single[i], Params.PreintegratedGGX.x + Params.PreintegratedGGX.y, Epsilon);
+            EXPECT_NEAR(Multiple[i], 1.0f, Epsilon);
+        }
+    }
+}
+
+} // namespace

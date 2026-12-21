@@ -96,13 +96,16 @@ jobs:
         cxx:        ${{ matrix.cxx }}
         generator:  ${{ matrix.cmake_generator }}
         build-type: ${{ matrix.build_type }}
-        cmake-args: ${{ matrix.cmake_args }} ${{ env.RADIENT_JAVA_CMAKE_ARGS }}
+        cmake-args: ${{ matrix.cmake_args }} -DDILIGENT_BUILD_FX_SHADER_TESTS=ON ${{ env.RADIENT_JAVA_CMAKE_ARGS }}
         sanitizer:  ${{ matrix.sanitizer }}
 
     - name: Build
       id:   build
       if: success()
       uses: DiligentGraphics/github-action/build@v35
+
+    - name: DiligentFXShaderTest
+      run: '"$DILIGENT_BUILD_DIR/DiligentFX/Tests/DiligentFXShaderTest/DiligentFXShaderTest"'
 
     - name: Build Java marshalling tests
       if: matrix.name == 'GCC' || matrix.name == 'Clang'

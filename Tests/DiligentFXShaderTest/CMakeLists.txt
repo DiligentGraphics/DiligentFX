@@ -1,0 +1,62 @@
+# DEPFILE support for Visual Studio and Xcode requires CMake 3.21.
+cmake_minimum_required(VERSION 3.21)
+
+project(DiligentFXShaderTest CXX)
+
+find_program(SLANGC_EXECUTABLE NAMES slangc HINTS "$ENV{VULKAN_SDK}/bin" REQUIRED)
+get_filename_component(SLANG_BIN_DIR "${SLANGC_EXECUTABLE}" DIRECTORY)
+find_path(SLANG_PRELUDE_DIR slang-cpp-prelude.h
+    HINTS "${SLANG_BIN_DIR}/../include"
+    PATH_SUFFIXES slang
+    REQUIRED
+)
+
+set(TEST_SOURCES
+    src/PBRShadingTest.cpp
+    include/ShaderTest.hpp
+)
+add_executable(DiligentFXShaderTest ${TEST_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${TEST_SOURCES})
+set_common_target_properties(DiligentFXShaderTest)
+target_link_libraries(DiligentFXShaderTest PRIVATE gtest_main Diligent-BuildSettings)
+target_include_directories(DiligentFXShaderTest PRIVATE include)
+target_include_directories(DiligentFXShaderTest SYSTEM PRIVATE "${SLANG_PRELUDE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+set_target_properties(DiligentFXShaderTest PROPERTIES FOLDER "DiligentFX/Tests")
+
+# Compile one set of shader defines. Slang's depfile tracks transitive shader includes.
+function(add_cpu_shader NAME SOURCE)
+    cmake_parse_arguments(SHADER "" "" "DEFINES;INCLUDE_DIRS" ${ARGN})
+    set(ARGS
+        "-I${DILIGENT_CORE_SOURCE_DIR}/Graphics/ShaderTools/include"
+        "-I${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/Common/public"
+    )
+    foreach(DIR IN LISTS SHADER_INCLUDE_DIRS)
+        list(APPEND ARGS "-I${DIR}")
+    endforeach()
+    foreach(DEFINE IN LISTS SHADER_DEFINES)
+        list(APPEND ARGS "-D${DEFINE}")
+    endforeach()
+
+    set(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${NAME}.inc")
+    add_custom_command(
+        OUTPUT "${OUTPUT}"
+        COMMAND "${SLANGC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE}"
+                -target cpp ${ARGS} -o "${OUTPUT}" -depfile "${OUTPUT}.d"
+        DEPENDS "${SOURCE}" "${SLANGC_EXECUTABLE}"
+        DEPFILE "${OUTPUT}.d"
+        VERBATIM
+    )
+    target_sources(DiligentFXShaderTest PRIVATE "${OUTPUT}" "${SOURCE}")
+    source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES "${SOURCE}")
+    source_group("generated" FILES "${OUTPUT}")
+endfunction()
+
+set(PBR_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/public")
+add_cpu_shader(PBRSingleScattering shaders/PBRShading.slang
+    INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
+    DEFINES USE_IBL_MULTIPLE_SCATTERING=0
+)
+add_cpu_shader(PBRMultipleScattering shaders/PBRShading.slang
+    INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
+    DEFINES USE_IBL_MULTIPLE_SCATTERING=1
+)
