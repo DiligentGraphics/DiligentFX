@@ -47,6 +47,13 @@
 namespace ShaderTest
 {
 
+inline void ExpectNear(const float3& Actual, const float3& Expected, float Tolerance = 1e-6f)
+{
+    EXPECT_NEAR(Actual.x, Expected.x, Tolerance);
+    EXPECT_NEAR(Actual.y, Expected.y, Tolerance);
+    EXPECT_NEAR(Actual.z, Expected.z, Tolerance);
+}
+
 // A single float4 texel for every coordinate, cube face and mip level.
 class ConstantTexture final : public ITexture
 {
