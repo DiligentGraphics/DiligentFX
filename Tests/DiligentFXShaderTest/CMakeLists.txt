@@ -13,6 +13,7 @@ find_path(SLANG_PRELUDE_DIR slang-cpp-prelude.h
 
 set(TEST_SOURCES
     src/PBRCommonTest.cpp
+    src/PBRGGXTest.cpp
     src/PBRShadingTest.cpp
     include/ShaderTest.hpp
 )
@@ -56,6 +57,7 @@ set(PBR_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/public
 add_cpu_shader(PBRCommon shaders/PBRCommon.slang
     INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
 )
+add_cpu_shader(PBRGGX shaders/PBRGGX.slang)
 add_cpu_shader(PBRSingleScattering shaders/PBRShading.slang
     INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
     DEFINES USE_IBL_MULTIPLE_SCATTERING=0

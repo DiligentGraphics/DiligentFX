@@ -1,0 +1,163 @@
+/*
+ *  Copyright 2026 Diligent Graphics LLC
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ *  In no event and under no legal theory, whether in tort (including negligence),
+ *  contract, or otherwise, unless required by applicable law (such as deliberate
+ *  and grossly negligent acts) or agreed to in writing, shall any Contributor be
+ *  liable for any damages, including any direct, indirect, special, incidental,
+ *  or consequential damages of any character arising as a result of this License or
+ *  out of the use or inability to use the software (including but not limited to damages
+ *  for loss of goodwill, work stoppage, computer failure or malfunction, or any and
+ *  all other commercial damages or losses), even if such Contributor has been advised
+ *  of the possibility of such damages.
+ */
+
+#include <cmath>
+#include "ShaderTest.hpp"
+
+namespace
+{
+
+using namespace ShaderTest;
+
+namespace GGX
+{
+#include <PBRGGX.inc>
+}
+
+constexpr float Pi      = 3.14159265f;
+constexpr float Epsilon = 1e-6f;
+
+// Check the peak and tail of the GGX lobe, including the smooth limit.
+TEST(PBRGGX, NormalDistribution)
+{
+    EXPECT_NEAR(GGX::Distribution(1, 0.5f), 4 / Pi, Epsilon);
+    EXPECT_NEAR(GGX::Distribution(0, 0.5f), 0.25f / Pi, Epsilon);
+    EXPECT_NEAR(GGX::Distribution(0.6f, 1), 1 / Pi, Epsilon);
+    EXPECT_TRUE(std::isfinite(GGX::Distribution(1, 0)));
+    EXPECT_GT(GGX::Distribution(1, 0), GGX::Distribution(1, 0.5f));
+}
+
+// The projected area of all microfacets must integrate to one.
+// Integrate 2 pi D(mu) mu over mu = cos(theta) using midpoint quadrature.
+TEST(PBRGGX, ProjectedArea)
+{
+    constexpr int Steps = 2048;
+    for (float Alpha : {0.25f, 0.5f, 1.0f})
+    {
+        SCOPED_TRACE(Alpha);
+        float Sum = 0;
+        for (int i = 0; i < Steps; ++i)
+        {
+            const float Mu = (static_cast<float>(i) + 0.5f) / Steps;
+            Sum += GGX::Distribution(Mu, Alpha) * Mu;
+        }
+        EXPECT_NEAR(2 * Pi * Sum / Steps, 1, 1e-4f);
+    }
+}
+
+// At unit roughness and equal angles, height-correlated G2 equals the cosine.
+TEST(PBRGGX, CorrelatedVisibility)
+{
+    EXPECT_NEAR(GGX::Masking(0.5f, 1), 2.0f / 3.0f, Epsilon);
+    EXPECT_NEAR(GGX::ShadowMasking(0.5f, 0.5f, 1), 0.5f, Epsilon);
+    EXPECT_NEAR(GGX::ShadowMasking(0.2f, 0.8f, 0), 1, Epsilon);
+    EXPECT_NEAR(GGX::Visibility(0, 0.5f, 0.25f), 4, Epsilon);
+
+    for (float Alpha : {0.0f, 0.4f, 1.0f})
+    {
+        SCOPED_TRACE(Alpha);
+        EXPECT_NEAR(GGX::Visibility(1, 1, Alpha), 0.25f, Epsilon);
+        EXPECT_NEAR(GGX::Visibility(0.3f, 0.8f, Alpha), GGX::Visibility(0.8f, 0.3f, Alpha), Epsilon);
+        EXPECT_NEAR(GGX::Masking(0, Alpha), 0, Epsilon);
+        // A light at the zenith introduces no additional shadowing.
+        EXPECT_NEAR(GGX::ShadowMasking(1, 0.3f, Alpha), GGX::Masking(0.3f, Alpha), Epsilon);
+    }
+}
+
+// Equal roughness along both tangent axes recovers isotropic GGX.
+TEST(PBRGGX, IsotropicLimit)
+{
+    const float3 L{0.48f, 0.64f, 0.6f};
+    const float3 V{-0.6f, 0, 0.8f};
+    for (float Alpha : {0.25f, 0.5f, 1.0f})
+    {
+        SCOPED_TRACE(Alpha);
+        EXPECT_NEAR(GGX::DistributionAnisotropic(L, {Alpha, Alpha}), GGX::Distribution(L.z, Alpha), Epsilon);
+        EXPECT_NEAR(GGX::VisibilityAnisotropic(L, V, {Alpha, Alpha}), GGX::Visibility(L.z, V.z, Alpha), Epsilon);
+    }
+}
+
+// The rougher axis has a broader lobe and greater masking off normal.
+TEST(PBRGGX, AnisotropicAxes)
+{
+    const float3 X{0.8f, 0, 0.6f};
+    const float3 Y{0, 0.8f, 0.6f};
+    const float3 N{0, 0, 1};
+    const float2 Alpha{0.75f, 0.25f};
+    const float2 Swapped{Alpha.y, Alpha.x};
+
+    EXPECT_GT(GGX::DistributionAnisotropic(X, Alpha), GGX::DistributionAnisotropic(Y, Alpha));
+    EXPECT_NEAR(GGX::DistributionAnisotropic(X, Alpha), GGX::DistributionAnisotropic(Y, Swapped), Epsilon);
+    EXPECT_LT(GGX::VisibilityAnisotropic(X, N, Alpha), GGX::VisibilityAnisotropic(Y, N, Alpha));
+    EXPECT_NEAR(GGX::VisibilityAnisotropic(X, N, Alpha), GGX::VisibilityAnisotropic(N, Y, Swapped), Epsilon);
+}
+
+// Both sampling methods must generate unit normals visible from the given view.
+TEST(PBRGGX, VisibleNormals)
+{
+    using Sampler = decltype(&GGX::SampleVisibleNormal);
+    for (Sampler Sample : {GGX::SampleVisibleNormal, GGX::SampleVisibleNormalSC})
+    {
+        SCOPED_TRACE(Sample == GGX::SampleVisibleNormal ? "Projected disk" : "Spherical cap");
+        const float3    View{0.96f, 0, 0.28f};
+        constexpr float Coordinates[]    = {0.125f, 0.375f, 0.625f, 0.875f};
+        float           SumSquaredCosine = 0;
+        int             SampleCount      = 0;
+        for (float U : Coordinates)
+        {
+            for (float V : Coordinates)
+            {
+                const float3 H = Sample(View, {0.7f, 0.3f}, {U, V});
+                EXPECT_NEAR(H.x * H.x + H.y * H.y + H.z * H.z, 1, Epsilon);
+                EXPECT_GE(H.z, 0);
+                EXPECT_GT(H.x * View.x + H.z * View.z, 0);
+
+                // At normal incidence and unit roughness, cos^2(theta) is uniform.
+                const float3 Isotropic = Sample({0, 0, 1}, {1, 1}, {U, V});
+                SumSquaredCosine += Isotropic.z * Isotropic.z;
+                ++SampleCount;
+            }
+        }
+        EXPECT_NEAR(SumSquaredCosine / static_cast<float>(SampleCount), 0.5f, Epsilon);
+    }
+}
+
+// At normal incidence and unit roughness, reflected directions are uniform
+// over the sphere. The shader discards directions below the surface.
+TEST(PBRGGX, DirectionPDF)
+{
+    const float3 N{0, 0, 1};
+    const float3 Above{0.8f, 0, 0.6f};
+    const float3 Below{0.8f, 0, -0.6f};
+
+    EXPECT_NEAR(GGX::DirectionPDF(N, N, 1), 1 / (4 * Pi), Epsilon);
+    EXPECT_NEAR(GGX::DirectionPDF(N, Above, 1), 1 / (4 * Pi), Epsilon);
+    EXPECT_NEAR(GGX::DirectionPDF(Above, N, 1), 1 / (3.2f * Pi), Epsilon);
+    EXPECT_EQ(GGX::DirectionPDF(N, Below, 1), 0);
+    EXPECT_EQ(GGX::DirectionPDF(Below, N, 1), 0);
+}
+
+} // namespace
