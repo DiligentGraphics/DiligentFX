@@ -21,7 +21,10 @@ of compile-time defines with `add_cpu_shader` in `DiligentFXShaderTest/CMakeList
 Include `ShaderTest.hpp` in the C++ test, then include each generated `.inc` in
 its own namespace. Pass material and lighting values directly from the test.
 
-The PBR tests use constant textures for the BRDF lookup and environment.
+The PBR tests use constant textures to control BRDF lookup values and environment
+radiance. The lighting tests also run the production BRDF precomputation and
+compare it with direct lighting integrated over the hemisphere. The transmission
+tests use a texture that returns the requested UV coordinates and mip level in RGB.
 Keep checks for texture filtering, derivatives and backend-specific shader
 compilation in the GPU suites.
 

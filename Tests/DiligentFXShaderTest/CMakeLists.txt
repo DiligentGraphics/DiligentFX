@@ -13,6 +13,7 @@ find_path(SLANG_PRELUDE_DIR slang-cpp-prelude.h
 
 set(TEST_SOURCES
     src/PBRCommonTest.cpp
+    src/PBRExtensionsTest.cpp
     src/PBRGGXTest.cpp
     src/PBRLightingTest.cpp
     src/PBRMaterialTest.cpp
@@ -78,4 +79,21 @@ add_cpu_shader(PBRSingleScattering shaders/PBRShading.slang
 add_cpu_shader(PBRMultipleScattering shaders/PBRShading.slang
     INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
     DEFINES USE_IBL_MULTIPLE_SCATTERING=1
+)
+
+set(PBR_EXTENSION_DEFINES
+    ENABLE_ANISOTROPY=1
+    ENABLE_SHEEN=1
+    ENABLE_CLEAR_COAT=1
+    ENABLE_IRIDESCENCE=1
+    ENABLE_TRANSMISSION=1
+    ENABLE_VOLUME=1
+)
+add_cpu_shader(PBRExtensionsIBL shaders/PBRExtensions.slang
+    INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}" "${PBR_SHADER_PRIVATE_DIR}"
+    DEFINES ${PBR_EXTENSION_DEFINES} USE_IBL=1
+)
+add_cpu_shader(PBRExtensionsNoIBL shaders/PBRExtensions.slang
+    INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}" "${PBR_SHADER_PRIVATE_DIR}"
+    DEFINES ${PBR_EXTENSION_DEFINES} USE_IBL=0
 )
