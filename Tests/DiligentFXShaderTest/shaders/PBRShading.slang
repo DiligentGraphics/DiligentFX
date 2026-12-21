@@ -9,7 +9,6 @@ export __extern_cpp float3 EvaluateDirect(float3 BaseColor, float Metallic, floa
     return ApplyDirectionalLightGGX(-Light, float3(1.0, 1.0, 1.0), Srf, float3(0.0, 0.0, 1.0), View);
 }
 
-// Use the same environment for diffuse irradiance and prefiltered specular radiance.
 export __extern_cpp float3 EvaluateIBL(float3       BaseColor,
                                       float        Metallic,
                                       float        Roughness,
@@ -17,9 +16,11 @@ export __extern_cpp float3 EvaluateIBL(float3       BaseColor,
                                       float        SpecularWeight,
                                       bool         SpecularGlossiness,
                                       float3       View,
+                                      float2       EnvironmentRotation,
                                       float        PrefilteredEnvMapLastMip,
                                       Texture2D    PreintegratedGGX,
-                                      TextureCube  Environment,
+                                      TextureCube  IrradianceMap,
+                                      TextureCube  PrefilteredEnvMap,
                                       SamplerState Sampler)
 {
     SurfaceShadingInfo Shading = (SurfaceShadingInfo)0;
@@ -41,6 +42,7 @@ export __extern_cpp float3 EvaluateIBL(float3       BaseColor,
     }
 
     SurfaceLightingInfo Lighting = GetDefaultSurfaceLightingInfo();
-    ApplyIBL(Shading, PrefilteredEnvMapLastMip, float2(1.0, 0.0), PreintegratedGGX, Sampler, Environment, Sampler, Environment, Sampler, Lighting);
+    ApplyIBL(Shading, PrefilteredEnvMapLastMip, EnvironmentRotation, PreintegratedGGX, Sampler,
+             IrradianceMap, Sampler, PrefilteredEnvMap, Sampler, Lighting);
     return GetBaseLayerIBL(Shading, Lighting);
 }

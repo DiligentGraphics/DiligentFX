@@ -54,21 +54,22 @@ struct IBLParameters
     float  SpecularWeight           = 1;
     bool   SpecularGlossiness       = false;
     float3 View                     = {0, 0, 1};
+    float2 EnvironmentRotation      = {1, 0};
     float  PrefilteredEnvMapLastMip = 0;
     float2 PreintegratedGGX         = {0.30f, 0.01f};
     float3 Environment              = {1, 1, 1};
 
-    float3 Evaluate(IBLShader Shader, ITexture& BRDF, ITexture& Env) const
+    float3 Evaluate(IBLShader Shader, ITexture& BRDF, ITexture& IrradianceMap, ITexture& PrefilteredEnvMap) const
     {
         return Shader(BaseColor, Metallic, Roughness, IOR, SpecularWeight, SpecularGlossiness, View,
-                      PrefilteredEnvMapLastMip, {&BRDF}, {&Env}, {});
+                      EnvironmentRotation, PrefilteredEnvMapLastMip, {&BRDF}, {&IrradianceMap}, {&PrefilteredEnvMap}, {});
     }
 
     float3 Evaluate(IBLShader Shader) const
     {
         ConstantTexture BRDF{SLANG_TEXTURE_2D, {PreintegratedGGX.x, PreintegratedGGX.y, 0, 0}};
         ConstantTexture Env{SLANG_TEXTURE_CUBE, {Environment.x, Environment.y, Environment.z, 1}};
-        return Evaluate(Shader, BRDF, Env);
+        return Evaluate(Shader, BRDF, Env, Env);
     }
 };
 
@@ -167,7 +168,25 @@ TEST(PBRShading, GGXLookupCoordinates)
     Params.BaseColor = {0, 0.5f, 1};
     Params.View      = {0.8f, 0, 0.6f};
     Params.Roughness = 0.25f;
-    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL, BRDF, Env), {0.25f, 0.55f, 0.85f});
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL, BRDF, Env, Env), {0.25f, 0.55f, 0.85f});
+}
+
+// An index-matched white dielectric reads only irradiance. A white mirror
+// with a unit single-scattering response reads only the prefiltered map.
+TEST(PBRShading, EnvironmentMaps)
+{
+    ConstantTexture BRDF{SLANG_TEXTURE_2D, {1, 0, 0, 0}};
+    ConstantTexture Irradiance{SLANG_TEXTURE_CUBE, {1, 0.5f, 0, 1}};
+    ConstantTexture Prefiltered{SLANG_TEXTURE_CUBE, {0, 0.25f, 1, 1}};
+    for (IBLShader Shader : {SingleScattering::EvaluateIBL, MultipleScattering::EvaluateIBL})
+    {
+        SCOPED_TRACE(Shader == SingleScattering::EvaluateIBL ? "Single scattering" : "Multiple scattering");
+        IBLParameters Params;
+        Params.IOR = 1;
+        ExpectNear(Params.Evaluate(Shader, BRDF, Irradiance, Prefiltered), {1, 0.5f, 0});
+        Params.Metallic = 1;
+        ExpectNear(Params.Evaluate(Shader, BRDF, Irradiance, Prefiltered), {0, 0.25f, 1});
+    }
 }
 
 // A white mirror reads the reflected direction and roughness-scaled mip directly.
@@ -180,7 +199,11 @@ TEST(PBRShading, PrefilteredEnvironmentSample)
     Params.View                     = {-0.8f, 0, 0.6f};
     Params.Roughness                = 0.25f;
     Params.PrefilteredEnvMapLastMip = 6;
-    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL, BRDF, Env), {0.8f, 0, 1.5f});
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL, BRDF, Env, Env), {0.8f, 0, 1.5f});
+
+    // A quarter turn about Y exposes the reflected Z component in the sampled X coordinate.
+    Params.EnvironmentRotation = {0, 1};
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL, BRDF, Env, Env), {0.6f, 0, 1.5f});
 }
 
 // At half specular weight, F0 = 0.02 and F90 = 0.5. The first bounce returns

@@ -54,6 +54,7 @@ struct Pixel
     int    LightCount       = 0;
     float  LastMip          = 0;
     float2 PreintegratedGGX = {1, 0};
+    float3 PrefilteredEnv   = {1, 1, 1};
     float3 Position         = {0, 0, 1};
     bool   Orthographic     = false;
 
@@ -61,11 +62,26 @@ struct Pixel
     {
         ConstantTexture GGX{SLANG_TEXTURE_2D, {PreintegratedGGX.x, PreintegratedGGX.y, 0, 0}};
         ConstantTexture Sheen{SLANG_TEXTURE_2D, {0.5f, 0, 0, 0}};
-        ConstantTexture Environment{SLANG_TEXTURE_CUBE, {1, 1, 1, 1}};
+        ConstantTexture Irradiance{SLANG_TEXTURE_CUBE, {1, 1, 1, 1}};
+        ConstantTexture Prefiltered{SLANG_TEXTURE_CUBE, {PrefilteredEnv.x, PrefilteredEnv.y, PrefilteredEnv.z, 1}};
         return Shader(BaseColor, IOR, Transmission, Thickness, RedSheen, Clearcoat, LightCount, LastMip,
-                      Position, Orthographic, {&Background}, {&GGX}, {&Sheen}, {&Environment}, {});
+                      Position, Orthographic, {&Background}, {&GGX}, {&Sheen}, {&Irradiance}, {&Prefiltered}, {});
     }
 };
+
+// A white diffuse surface receives the white light first, then an additional red light.
+TEST(PBRComposition, PunctualLightAccumulation)
+{
+    ConstantTexture Background{SLANG_TEXTURE_2D, {0, 0, 0, 1}};
+    Pixel           Surface;
+    Surface.Transmission = 0;
+    Surface.LightCount   = 0;
+    ExpectNear(Surface.Shade(WithoutIBL::ShadePixel, Background), {0, 0, 0});
+    Surface.LightCount = 1;
+    ExpectNear(Surface.Shade(WithoutIBL::ShadePixel, Background), {1, 1, 1});
+    Surface.LightCount = 2;
+    ExpectNear(Surface.Shade(WithoutIBL::ShadePixel, Background), {2, 1, 1});
+}
 
 // Without lights or IBL, glass still transmits the tinted background at its material weight.
 TEST(PBRComposition, TransmissionWithoutLights)
@@ -119,20 +135,21 @@ TEST(PBRComposition, TransmissionWithIBL)
 }
 
 // Black glass isolates specular reflection. A unit-roughness surface reflects
-// F0/4 under the normal light and another F0 from the white environment.
+// F0/4 under the normal light plus F0 times the colored prefiltered radiance.
 TEST(PBRComposition, SpecularReflection)
 {
     ConstantTexture Background{SLANG_TEXTURE_2D, {1, 1, 1, 1}};
     Pixel           Glass;
-    Glass.BaseColor  = {0, 0, 0};
-    Glass.LightCount = 1;
-    Glass.IOR        = 1.5f;
+    Glass.BaseColor      = {0, 0, 0};
+    Glass.LightCount     = 1;
+    Glass.IOR            = 1.5f;
+    Glass.PrefilteredEnv = {0.25f, 0.5f, 1};
     for (float Transmission : {0.0f, 0.5f, 1.0f})
     {
         SCOPED_TRACE(Transmission);
         Glass.Transmission = Transmission;
         ExpectNear(Glass.Shade(WithoutIBL::ShadePixel, Background), {0.01f, 0.01f, 0.01f});
-        ExpectNear(Glass.Shade(WithIBL::ShadePixel, Background), {0.05f, 0.05f, 0.05f});
+        ExpectNear(Glass.Shade(WithIBL::ShadePixel, Background), {0.02f, 0.03f, 0.05f});
     }
 }
 

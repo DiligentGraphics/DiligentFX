@@ -31,7 +31,8 @@ struct LightingContext
 export __extern_cpp float3 ShadePixel(float3 BaseColor, float IOR, float Transmission, float Thickness,
                                      float RedSheen, float Clearcoat, int LightCount, float LastMip,
                                      float3 Position, bool Orthographic, Texture2D Background,
-                                     Texture2D GGX, Texture2D Sheen, TextureCube Environment, SamplerState Sampler)
+                                     Texture2D GGX, Texture2D Sheen, TextureCube Irradiance,
+                                     TextureCube PrefilteredEnv, SamplerState Sampler)
 {
     LightingContext Context;
     Context.g_LinearClampSampler = Sampler;
@@ -39,9 +40,9 @@ export __extern_cpp float3 ShadePixel(float3 BaseColor, float IOR, float Transmi
     Context.g_PreintegratedSheen = Sheen;
 #if USE_IBL
     Context.g_PreintegratedGGX       = GGX;
-    Context.g_IrradianceMap          = Environment;
-    Context.g_PrefilteredEnvMap      = Environment;
-    Context.g_PrefilteredSheenEnvMap = Environment;
+    Context.g_IrradianceMap          = Irradiance;
+    Context.g_PrefilteredEnvMap      = PrefilteredEnv;
+    Context.g_PrefilteredSheenEnvMap = PrefilteredEnv;
 #endif
 
     float4x4 Identity = float4x4(1, 0, 0, 0,
@@ -65,6 +66,9 @@ export __extern_cpp float3 ShadePixel(float3 BaseColor, float IOR, float Transmi
     Frame.Lights[0].IntensityR               = PI;
     Frame.Lights[0].IntensityG               = PI;
     Frame.Lights[0].IntensityB               = PI;
+    Frame.Lights[1].Type                     = PBR_LIGHT_TYPE_DIRECTIONAL;
+    Frame.Lights[1].DirectionZ               = 1;
+    Frame.Lights[1].IntensityR               = PI;
     Context.g_Frame = Frame;
 
     PBRMaterialShaderInfo Material = (PBRMaterialShaderInfo)0;
