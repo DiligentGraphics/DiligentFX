@@ -233,12 +233,6 @@ struct IBLSamplingInfo
     float3 L;
     float  NdotV;
     float2 PreIntBRDF;
-#if USE_IBL_MULTIPLE_SCATTERING
-    float3 k_S;
-
-    // IBL uses the material's F90 for the non-iridescent fraction and 1 for the thin-film fraction.
-    float3 EffectiveReflectance90;
-#endif
 };
 
 IBLSamplingInfo GetIBLSamplingInfo(in SurfaceReflectanceInfo SrfInfo,
@@ -256,24 +250,6 @@ IBLSamplingInfo GetIBLSamplingInfo(in SurfaceReflectanceInfo SrfInfo,
     Info.NdotV = dot_sat(N, V);
     
     Info.PreIntBRDF = PreintegratedBRDF.Sample(PreintegratedBRDF_sampler, float2(Info.NdotV, SrfInfo.PerceptualRoughness)).rg;
-
-#   if USE_IBL_MULTIPLE_SCATTERING
-    {
-        // https://bruop.github.io/ibl/#single_scattering_results
-        // Roughness-dependent fresnel, from Fdez-Aguera
-        float OneMinusRoughness = 1.0 - SrfInfo.PerceptualRoughness;
-        float3 RoughnessAdjustedF90 = max(SrfInfo.Reflectance90 * OneMinusRoughness, SrfInfo.Reflectance0);
-        Info.k_S                    = SchlickReflection(Info.NdotV, SrfInfo.Reflectance0, RoughnessAdjustedF90);
-        Info.EffectiveReflectance90 = SrfInfo.Reflectance90;
-#       if ENABLE_IRIDESCENCE
-        {
-            // The thin-film Fresnel already accounts for the base specular weight.
-            Info.k_S                    = lerp(Info.k_S, SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
-            Info.EffectiveReflectance90 = lerp(SrfInfo.Reflectance90, float3(1.0, 1.0, 1.0), SrfInfo.IridescenceFactor);
-        }
-#       endif
-    }
-#   endif
 
     return Info;
 }
@@ -294,22 +270,29 @@ IBLSamplingInfo GetClearcoatIBLSamplingInfo(in SurfaceReflectanceInfo SrfInfo,
     // produces artifacts (see https://github.com/DiligentGraphics/DiligentFX/issues/27).
     Info.NdotV = max(dot(N, V), 0.1);
     
-    Info.PreIntBRDF = PreintegratedBRDF.Sample(PreintegratedBRDF_sampler, float2(Info.NdotV, SrfInfo.PerceptualRoughness)).rg;    
-#if USE_IBL_MULTIPLE_SCATTERING
-    Info.k_S                    = SrfInfo.Reflectance0;
-    Info.EffectiveReflectance90 = SrfInfo.Reflectance90;
-#endif
+    Info.PreIntBRDF = PreintegratedBRDF.Sample(PreintegratedBRDF_sampler, float2(Info.NdotV, SrfInfo.PerceptualRoughness)).rg;
 
     return Info;
 }
 
-#if USE_IBL_MULTIPLE_SCATTERING
-// https://bruop.github.io/ibl/#single_scattering_results
-float3 GetIBLSingleScattering(in IBLSamplingInfo IBLInfo)
+float3 GetIBLSingleScattering(in SurfaceReflectanceInfo SrfInfo,
+                              in IBLSamplingInfo        IBLInfo)
 {
-    return IBLInfo.k_S * IBLInfo.PreIntBRDF.x + IBLInfo.EffectiveReflectance90 * IBLInfo.PreIntBRDF.y;
+    // The LUT already integrates Schlick's angular dependence into the weights of F0 and F90.
+    float3 SingleScattering = SrfInfo.Reflectance0 * IBLInfo.PreIntBRDF.x + SrfInfo.Reflectance90 * IBLInfo.PreIntBRDF.y;
+#if ENABLE_IRIDESCENCE
+    float3 FilmScattering = SrfInfo.IridescenceFresnel;
+#   if USE_IBL_MULTIPLE_SCATTERING
+    // Thin-film Fresnel is already evaluated at NdotV. Treat it as constant over
+    // the GGX lobe and apply only the single-scattering albedo (A + B).
+    FilmScattering *= IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y;
+#   endif
+    SingleScattering = lerp(SingleScattering, FilmScattering, SrfInfo.IridescenceFactor);
+#endif
+    return SingleScattering;
 }
 
+#if USE_IBL_MULTIPLE_SCATTERING
 // A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting by Fdez-Aguera.
 // https://www.jcgt.org/published/0008/01/03/paper.pdf
 float3 GetIBLMultipleScattering(in SurfaceReflectanceInfo SrfInfo,
@@ -319,8 +302,13 @@ float3 GetIBLMultipleScattering(in SurfaceReflectanceInfo SrfInfo,
     float Ess = IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y;
     float Ems = 1.0 - Ess;
 
+    float3 EffectiveF90 = SrfInfo.Reflectance90;
+#   if ENABLE_IRIDESCENCE
+    // The thin-film fraction approaches unit reflectance at grazing angles.
+    EffectiveF90 = lerp(EffectiveF90, float3(1.0, 1.0, 1.0), SrfInfo.IridescenceFactor);
+#   endif
     // The cosine-weighted average of Schlick's (1 - cos(theta))^5 over the hemisphere is 1/21.
-    float3 Favg = lerp(SrfInfo.Reflectance0, IBLInfo.EffectiveReflectance90, 1.0 / 21.0);
+    float3 Favg = lerp(SrfInfo.Reflectance0, EffectiveF90, 1.0 / 21.0);
     float3 Fms  = SingleScattering * Favg / (float3(1.0, 1.0, 1.0) - Ems * Favg);
     return Fms * Ems;
 }
@@ -330,16 +318,8 @@ float3 GetIBLMultipleScattering(in SurfaceReflectanceInfo SrfInfo,
 float3 GetSpecularIBL_GGX(in SurfaceReflectanceInfo SrfInfo,
                           in IBLSamplingInfo        IBLInfo,
                           in float3                 SpecularLight)
-{    
-#if USE_IBL_MULTIPLE_SCATTERING
-    return SpecularLight * GetIBLSingleScattering(IBLInfo);
-#else
-    float3 SpecularIBL = SpecularLight * (SrfInfo.Reflectance0 * IBLInfo.PreIntBRDF.x + SrfInfo.Reflectance90 * IBLInfo.PreIntBRDF.y);
-#   if ENABLE_IRIDESCENCE
-    SpecularIBL = lerp(SpecularIBL, SpecularLight * SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
-#   endif
-    return SpecularIBL;
-#endif
+{
+    return SpecularLight * GetIBLSingleScattering(SrfInfo, IBLInfo);
 }
 
 // Specular component of the image-based light (IBL) using the split-sum approximation.
@@ -379,7 +359,7 @@ float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
 #endif
 
 #if USE_IBL_MULTIPLE_SCATTERING
-    float3 SingleScattering   = GetIBLSingleScattering(IBLInfo);
+    float3 SingleScattering   = GetIBLSingleScattering(SrfInfo, IBLInfo);
     float3 MultipleScattering = GetIBLMultipleScattering(SrfInfo, IBLInfo, SingleScattering);
 
     float3 Reflectance = SingleScattering + MultipleScattering;
@@ -393,7 +373,7 @@ float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
     return (MultipleScattering + kD) * Irradiance;
 #else
 #   if ENABLE_TRANSMISSION
-    float3 Reflectance = GetSpecularIBL_GGX(SrfInfo, IBLInfo, float3(1.0, 1.0, 1.0));
+    float3 Reflectance = GetIBLSingleScattering(SrfInfo, IBLInfo);
     TransmissionScale = saturate(GetUnreflectedEnergy(Reflectance, 1.0));
 #   endif
     return Irradiance * SrfInfo.DiffuseColor;
