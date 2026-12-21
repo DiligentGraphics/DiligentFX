@@ -25,29 +25,47 @@
  */
 
 #include <cmath>
+#include "BasicMath.hpp"
 #include "ShaderTest.hpp"
 
 namespace
 {
 
 using namespace ShaderTest;
+using Diligent::PI_F;
 
 namespace GGX
 {
 #include <PBRGGX.inc>
 }
 
-constexpr float Pi      = 3.14159265f;
 constexpr float Epsilon = 1e-6f;
 
-// Check the peak and tail of the GGX lobe, including the smooth limit.
+// Check the peak and tail of the GGX lobe at moderate and unit roughness.
 TEST(PBRGGX, NormalDistribution)
 {
-    EXPECT_NEAR(GGX::Distribution(1, 0.5f), 4 / Pi, Epsilon);
-    EXPECT_NEAR(GGX::Distribution(0, 0.5f), 0.25f / Pi, Epsilon);
-    EXPECT_NEAR(GGX::Distribution(0.6f, 1), 1 / Pi, Epsilon);
-    EXPECT_TRUE(std::isfinite(GGX::Distribution(1, 0)));
-    EXPECT_GT(GGX::Distribution(1, 0), GGX::Distribution(1, 0.5f));
+    EXPECT_NEAR(GGX::Distribution(1, 0.5f), 4 / PI_F, Epsilon);
+    EXPECT_NEAR(GGX::Distribution(0, 0.5f), 0.25f / PI_F, Epsilon);
+    EXPECT_NEAR(GGX::Distribution(0.6f, 1), 1 / PI_F, Epsilon);
+}
+
+// The peak grows as 1 / (pi * alphaT * alphaB) until each axis reaches the roughness floor.
+TEST(PBRGGX, SmoothPeak)
+{
+    constexpr float MinAlpha = 0.001f;
+    const float3    N{0, 0, 1};
+    for (float Alpha : {0.01f, 0.004f, 0.002f, MinAlpha})
+    {
+        SCOPED_TRACE(Alpha);
+        const float Peak = 1 / (PI_F * Alpha * Alpha);
+        EXPECT_NEAR(GGX::Distribution(1, Alpha), Peak, Epsilon * Peak);
+
+        const float AnisotropicPeak = 1 / (PI_F * Alpha * MinAlpha);
+        EXPECT_NEAR(GGX::DistributionAnisotropic(N, {Alpha, 0}), AnisotropicPeak, Epsilon * AnisotropicPeak);
+        EXPECT_NEAR(GGX::DistributionAnisotropic(N, {0, Alpha}), AnisotropicPeak, Epsilon * AnisotropicPeak);
+    }
+    EXPECT_FLOAT_EQ(GGX::Distribution(1, 0), GGX::Distribution(1, MinAlpha));
+    EXPECT_FLOAT_EQ(GGX::Distribution(1 + Epsilon, MinAlpha), GGX::Distribution(1, MinAlpha));
 }
 
 // The projected area of all microfacets must integrate to one.
@@ -64,7 +82,7 @@ TEST(PBRGGX, ProjectedArea)
             const float Mu = (static_cast<float>(i) + 0.5f) / Steps;
             Sum += GGX::Distribution(Mu, Alpha) * Mu;
         }
-        EXPECT_NEAR(2 * Pi * Sum / Steps, 1, 1e-4f);
+        EXPECT_NEAR(2 * PI_F * Sum / Steps, 1, 1e-4f);
     }
 }
 
@@ -87,15 +105,24 @@ TEST(PBRGGX, CorrelatedVisibility)
     }
 }
 
-// Equal roughness along both tangent axes recovers isotropic GGX.
+// Equal roughness along both tangent axes recovers isotropic GGX, including
+// the narrow peak of a smooth surface and the finite limit at zero roughness.
 TEST(PBRGGX, IsotropicLimit)
 {
-    const float3 L{0.48f, 0.64f, 0.6f};
-    const float3 V{-0.6f, 0, 0.8f};
-    for (float Alpha : {0.25f, 0.5f, 1.0f})
+    constexpr float NearNormalZ = 0.99999f;
+    const float3    N{0, 0, 1};
+    const float3    NearNormal{std::sqrt(1.0f - NearNormalZ * NearNormalZ), 0, NearNormalZ};
+    const float3    L{0.48f, 0.64f, 0.6f};
+    const float3    V{-0.6f, 0, 0.8f};
+    for (float Alpha : {0.0f, 0.001f, 0.004f, 0.01f, 0.02f, 0.04f, 0.25f, 0.5f, 1.0f})
     {
         SCOPED_TRACE(Alpha);
-        EXPECT_NEAR(GGX::DistributionAnisotropic(L, {Alpha, Alpha}), GGX::Distribution(L.z, Alpha), Epsilon);
+        for (const float3& H : {N, NearNormal, L})
+        {
+            SCOPED_TRACE(H.z);
+            const float Isotropic = GGX::Distribution(H.z, Alpha);
+            EXPECT_NEAR(GGX::DistributionAnisotropic(H, {Alpha, Alpha}), Isotropic, 2e-5f * Isotropic);
+        }
         EXPECT_NEAR(GGX::VisibilityAnisotropic(L, V, {Alpha, Alpha}), GGX::Visibility(L.z, V.z, Alpha), Epsilon);
     }
 }
@@ -173,11 +200,11 @@ TEST(PBRGGX, DirectionPDF)
     const float3 Above{0.8f, 0, 0.6f};
     const float3 Below{0.8f, 0, -0.6f};
 
-    EXPECT_NEAR(GGX::DirectionPDF(N, N, 1), 1 / (4 * Pi), Epsilon);
-    EXPECT_NEAR(GGX::DirectionPDF(N, Above, 1), 1 / (4 * Pi), Epsilon);
-    EXPECT_NEAR(GGX::DirectionPDF(Above, N, 1), 1 / (3.2f * Pi), Epsilon);
+    EXPECT_NEAR(GGX::DirectionPDF(N, N, 1), 1 / (4 * PI_F), Epsilon);
+    EXPECT_NEAR(GGX::DirectionPDF(N, Above, 1), 1 / (4 * PI_F), Epsilon);
+    EXPECT_NEAR(GGX::DirectionPDF(Above, N, 1), 1 / (3.2f * PI_F), Epsilon);
     // With V = N and NdotL = 0.6, NdotH squared is 0.8 and the PDF is D(H) / 4.
-    EXPECT_NEAR(GGX::DirectionPDF(N, Above, 0.5f), 25 / (64 * Pi), Epsilon);
+    EXPECT_NEAR(GGX::DirectionPDF(N, Above, 0.5f), 25 / (64 * PI_F), Epsilon);
     EXPECT_EQ(GGX::DirectionPDF(N, Below, 1), 0);
     EXPECT_EQ(GGX::DirectionPDF(Below, N, 1), 0);
 }

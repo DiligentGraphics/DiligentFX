@@ -30,7 +30,11 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${TEST_SOURCES})
 set_common_target_properties(DiligentFXShaderTest)
 target_link_libraries(DiligentFXShaderTest PRIVATE gtest_main Diligent-BuildSettings)
 target_include_directories(DiligentFXShaderTest PRIVATE include)
-target_include_directories(DiligentFXShaderTest SYSTEM PRIVATE "${SLANG_PRELUDE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(DiligentFXShaderTest SYSTEM PRIVATE
+    "${DILIGENT_CORE_SOURCE_DIR}/Common/interface"
+    "${SLANG_PRELUDE_DIR}"
+    "${CMAKE_CURRENT_BINARY_DIR}"
+)
 set_target_properties(DiligentFXShaderTest PROPERTIES FOLDER "DiligentFX/Tests")
 
 # Compile one set of shader defines. Slang's depfile tracks transitive shader includes.

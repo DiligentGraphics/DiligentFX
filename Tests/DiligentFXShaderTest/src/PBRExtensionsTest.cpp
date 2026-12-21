@@ -26,6 +26,7 @@
 
 #include <cmath>
 #include <limits>
+#include "BasicMath.hpp"
 #include "ShaderTest.hpp"
 
 namespace
@@ -174,6 +175,21 @@ TEST(PBRTransmission, IridescentReflection)
     EXPECT_FLOAT_EQ(WithoutIBL::IridescentTransmission(Film, 1), 0);
 }
 
+// At normal incidence a white metal under unit illumination reflects D / 4.
+// Check the smooth highlight for equal and unequal axis roughness.
+TEST(PBRAnisotropy, SmoothHighlight)
+{
+    ConstantTexture LUT{SLANG_TEXTURE_2D, {0, 0, 0, 0}};
+    float3          Sheen;
+    constexpr float AlphaB = 0.01f;
+    for (float AlphaT : {0.01f, 0.04f})
+    {
+        SCOPED_TRACE(AlphaT);
+        const float Peak = 1.0f / (4 * Diligent::PI_F * AlphaT * AlphaB);
+        ExpectNear(WithIBL::Punctual(Normal, {AlphaT, AlphaB}, 0, 0, {&LUT}, {}, &Sheen), {Peak, Peak, Peak}, Epsilon * Peak);
+    }
+}
+
 // Exchanging the tangent and bitangent roughness rotates the specular highlight.
 TEST(PBRAnisotropy, Punctual)
 {
@@ -185,6 +201,9 @@ TEST(PBRAnisotropy, Punctual)
     const float3    AlongY = WithIBL::Punctual(Y, {0.75f, 0.25f}, 0, 0, {&LUT}, {}, &Sheen);
     EXPECT_GT(AlongX.x, AlongY.x);
     ExpectNear(WithIBL::Punctual(Y, {0.25f, 0.75f}, 0, 0, {&LUT}, {}, &Sheen), AlongX);
+
+    // With L = -V the half-vector is undefined and the light contributes nothing.
+    ExpectNear(WithIBL::Punctual({0, 0, -1}, {0, 0}, 0, 0, {&LUT}, {}, &Sheen), {0, 0, 0});
 }
 
 // For direct lighting the larger of the light and view albedos controls the loss.

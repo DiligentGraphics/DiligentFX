@@ -25,12 +25,14 @@
  */
 
 #include <cmath>
+#include "BasicMath.hpp"
 #include "ShaderTest.hpp"
 
 namespace
 {
 
 using namespace ShaderTest;
+using Diligent::PI_F;
 
 namespace Lighting
 {
@@ -39,9 +41,8 @@ namespace Lighting
 
 using Lighting::BRDF;
 
-constexpr float Pi = 3.14159265f;
-const float3    Normal{0, 0, 1};
-const float3    White{1, 1, 1};
+const float3 Normal{0, 0, 1};
+const float3 White{1, 1, 1};
 
 // At normal incidence a matched dielectric is purely Lambertian, and a metal
 // has a specular peak of F0 / (4 pi roughness^4).
@@ -49,12 +50,12 @@ TEST(PBRLighting, NormalIncidence)
 {
     const float3 Color{1, 0.5f, 0.25f};
     const BRDF   Diffuse = Lighting::EvaluateBRDF(Color, 0, 0.5f, 1, Normal, Normal);
-    ExpectNear(Diffuse.Diffuse, {1 / Pi, 0.5f / Pi, 0.25f / Pi});
+    ExpectNear(Diffuse.Diffuse, {1 / PI_F, 0.5f / PI_F, 0.25f / PI_F});
     ExpectNear(Diffuse.Specular, {0, 0, 0});
 
     const BRDF Metal = Lighting::EvaluateBRDF(Color, 1, 0.5f, 1.5f, Normal, Normal);
     ExpectNear(Metal.Diffuse, {0, 0, 0});
-    ExpectNear(Metal.Specular, {4 / Pi, 2 / Pi, 1 / Pi});
+    ExpectNear(Metal.Specular, {4 / PI_F, 2 / PI_F, 1 / PI_F});
 }
 
 // Swapping the two directions preserves the BRDF but changes the light cosine.
@@ -96,7 +97,7 @@ float3 IntegrateDirectSpecular(float3 Color, float Roughness, float3 View)
         const float Radius = std::sqrt(1 - Z * Z);
         for (int j = 0; j < AzimuthSteps; ++j)
         {
-            const float  Phi = 2 * Pi * (static_cast<float>(j) + 0.5f) / AzimuthSteps;
+            const float  Phi = 2 * PI_F * (static_cast<float>(j) + 0.5f) / AzimuthSteps;
             const float3 Light{Radius * std::cos(Phi), Radius * std::sin(Phi), Z};
             const BRDF   Value = Lighting::EvaluateBRDF(Color, 1, Roughness, 1.5f, View, Light);
             for (size_t c = 0; c < 3; ++c)
@@ -105,7 +106,7 @@ float3 IntegrateDirectSpecular(float3 Color, float Roughness, float3 View)
             }
         }
     }
-    constexpr double SolidAngle = 2.0 * static_cast<double>(Pi) / (CosineSteps * AzimuthSteps);
+    constexpr double SolidAngle = 2.0 * Diligent::PI / (CosineSteps * AzimuthSteps);
     return {static_cast<float>(Sum[0] * SolidAngle),
             static_cast<float>(Sum[1] * SolidAngle),
             static_cast<float>(Sum[2] * SolidAngle)};

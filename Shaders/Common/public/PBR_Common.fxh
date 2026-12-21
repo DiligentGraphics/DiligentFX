@@ -165,6 +165,10 @@ float SmithGGXMasking(float NdotV, float AlphaRoughness)
 }
 
 
+// Approximate the delta distribution at zero roughness with a finite GGX lobe.
+// Clamping each axis keeps both NDF denominators positive without clipping the peak.
+#define GGX_MIN_ALPHA_ROUGHNESS 1e-3
+
 // The following equation(s) model the distribution of microfacet normals across the area being drawn (aka D())
 // Implementation from "Average Irregularity Representation of a Roughened Surface for Ray Reflection" by T. S. Trowbridge, and K. P. Reitz
 // Follows the distribution function recommended in the SIGGRAPH 2013 course notes from EPIC Games, Equation 3.
@@ -173,14 +177,13 @@ float NormalDistribution_GGX(float NdotH, float AlphaRoughness)
     // "Sampling the GGX Distribution of Visible Normals" (2018) by Eric Heitz - eq. (1)
     // https://jcgt.org/published/0007/04/01/
 
-    // Make sure we reasonably handle AlphaRoughness == 0
-    // (which corresponds to delta function)
-    AlphaRoughness = max(AlphaRoughness, 1e-3);
+    AlphaRoughness = max(AlphaRoughness, GGX_MIN_ALPHA_ROUGHNESS);
 
     float a2  = AlphaRoughness * AlphaRoughness;
     float nh2 = NdotH * NdotH;
-    float f   = nh2 * a2 + (1.0 - nh2);
-    return a2 / max(PI * f * f, 1e-9);
+    // FXC can regroup nh2 * a2 + (1 - nh2) as (nh2 * a2 - nh2) + 1, losing precision near the peak.
+    float f = lerp(a2, 1.0, saturate(1.0 - nh2));
+    return a2 / (PI * f * f);
 }
 
 // https://google.github.io/filament/Filament.md.html#materialsystem/anisotropicmodel
@@ -190,10 +193,12 @@ float NormalDistribution_GGX_Anisotropic(float  NdotH,
                                          float  AlphaRoughnessT,
                                          float  AlphaRoughnessB)
 {
+    AlphaRoughnessT = max(AlphaRoughnessT, GGX_MIN_ALPHA_ROUGHNESS);
+    AlphaRoughnessB = max(AlphaRoughnessB, GGX_MIN_ALPHA_ROUGHNESS);
+
     float  a2 = AlphaRoughnessT * AlphaRoughnessB;
     float3 v  = float3(AlphaRoughnessB * TdotH, AlphaRoughnessT * BdotH, a2 * NdotH);
-    float  v2 = dot(v, v);
-    float  w2 = a2 / max(v2, 1e-6);
+    float  w2 = a2 / dot(v, v);
     return a2 * w2 * w2 * (1.0 / PI);
 }
 
@@ -432,7 +437,8 @@ void SmithGGX_BRDF_Anisotropic(in float3                 PointToLight,
     DiffuseContrib = float3(0.0, 0.0, 0.0);
     SpecContrib    = float3(0.0, 0.0, 0.0);
     NdotL          = angularInfo.NdotL;
-    if (angularInfo.NdotL > 0.0 || angularInfo.NdotV > 0.0)
+    // A back-facing light contributes nothing and can have an undefined half-vector (L = -V).
+    if (NdotL > 0.0)
     {
         float TdotH = dot(Tangent, angularInfo.H);
         float BdotH = dot(Bitangent, angularInfo.H);
