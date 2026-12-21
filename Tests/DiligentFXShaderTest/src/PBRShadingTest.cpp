@@ -75,6 +75,23 @@ TEST(PBRShading, MatchedIOR)
     EXPECT_GT(SingleScattering::EvaluateDirect(Black, 0, 1.5f, View, Light).x, 0);
 }
 
+// An opaque index-matched dielectric reflects only the diffuse irradiance times albedo.
+TEST(PBRShading, MatchedDielectricIBL)
+{
+    for (IBLShader Shader : {SingleScattering::EvaluateIBL, MultipleScattering::EvaluateIBL})
+    {
+        SCOPED_TRACE(Shader == SingleScattering::EvaluateIBL ? "Single scattering" : "Multiple scattering");
+        IBLParameters Params;
+        Params.IOR       = 1;
+        Params.BaseColor = {0.8f, 0.5f, 0.1f};
+        Params.View      = {0.8f, 0, 0.6f};
+        ExpectNear(Params.Evaluate(Shader), Params.BaseColor);
+
+        Params.Environment = {0.25f, 0.5f, 1};
+        ExpectNear(Params.Evaluate(Shader), {0.2f, 0.25f, 0.1f});
+    }
+}
+
 // Varying the red metallic component must leave green and blue unchanged.
 TEST(PBRShading, PartialMetalDirectLighting)
 {
@@ -129,6 +146,20 @@ TEST(PBRShading, SplitSumFresnel)
             EXPECT_NEAR(Color[i], Reflectance * Params.Environment[i], Epsilon);
         }
     }
+}
+
+// Half the energy misses the first bounce. The cosine-averaged Schlick reflectances
+// are 6/21, 11/21 and 16/21, so successive bounces retain 6/42, 11/42 and 16/42.
+TEST(PBRShading, ColoredMetalMultipleScattering)
+{
+    IBLParameters Params;
+    Params.Metallic         = 1;
+    Params.BaseColor        = {0.25f, 0.5f, 0.75f};
+    Params.PreintegratedGGX = {0.4f, 0.1f};
+
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL), {0.2f, 0.3f, 0.4f});
+    // Sum each geometric series from its first bounce.
+    ExpectNear(Params.Evaluate(MultipleScattering::EvaluateIBL), {7.0f / 30, 63.0f / 155, 42.0f / 65});
 }
 
 // A perfect reflector hides its colored substrate. Multiple scattering restores

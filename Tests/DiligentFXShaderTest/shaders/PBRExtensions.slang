@@ -64,38 +64,54 @@ export __extern_cpp float IridescentTransmission(float3 Film, float Factor)
 
 // Compile the remaining entry points only once, in the IBL variant.
 
-// View a white metal head-on so rotating the tangent frame only changes the light's local direction.
-export __extern_cpp float3 Punctual(float3 L, float2 Alpha, float SheenRoughness, float AlbedoV,
-                                   Texture2D Sheen, SamplerState Sampler, out float3 SheenLight)
+// View the surface head-on so rotating the tangent frame only changes the light's local direction.
+SurfaceLightingInfo EvaluatePunctual(SurfaceShadingInfo Shading, float3 L, float Intensity, float2 Alpha,
+                                     Texture2D Sheen, SamplerState Sampler)
 {
-    SurfaceShadingInfo Shading = (SurfaceShadingInfo)0;
     Shading.View                       = float3(0, 0, 1);
     Shading.BaseLayer.Normal           = Shading.View;
     Shading.BaseLayer.NdotV            = 1.0;
-    Shading.BaseLayer.Metallic         = 1.0;
-    Shading.BaseLayer.Srf              = ReconstructSurfaceReflectance(float3(1, 1, 1), 1.0, 0.5);
     Shading.Clearcoat.Normal           = Shading.View;
     Shading.Anisotropy.Tangent         = float3(1, 0, 0);
     Shading.Anisotropy.Bitangent       = float3(0, 1, 0);
     Shading.Anisotropy.AlphaRoughnessT = Alpha.x;
     Shading.Anisotropy.AlphaRoughnessB = Alpha.y;
-    Shading.Sheen.Color                = float3(0.8, 0, 0);
-    Shading.Sheen.Roughness            = SheenRoughness;
-    Shading.Sheen.DirectionalAlbedoV   = AlbedoV;
 
     PBRLightAttribs Light = (PBRLightAttribs)0;
     Light.Type       = PBR_LIGHT_TYPE_DIRECTIONAL;
     Light.DirectionX = -L.x;
     Light.DirectionY = -L.y;
     Light.DirectionZ = -L.z;
-    Light.IntensityR = 1.0;
-    Light.IntensityG = 1.0;
-    Light.IntensityB = 1.0;
+    Light.IntensityR = Intensity;
+    Light.IntensityG = Intensity;
+    Light.IntensityB = Intensity;
 
     SurfaceLightingInfo Lighting = GetDefaultSurfaceLightingInfo();
     ApplyPunctualLight(Shading, Light, Sheen, Sampler, Lighting);
+    return Lighting;
+}
+
+export __extern_cpp float3 Punctual(float3 L, float2 Alpha, float SheenRoughness, float AlbedoV,
+                                   Texture2D Sheen, SamplerState Sampler, out float3 SheenLight)
+{
+    SurfaceShadingInfo Shading = (SurfaceShadingInfo)0;
+    Shading.BaseLayer.Metallic       = 1.0;
+    Shading.BaseLayer.Srf            = ReconstructSurfaceReflectance(float3(1, 1, 1), 1.0, 0.5);
+    Shading.Sheen.Color              = float3(0.8, 0, 0);
+    Shading.Sheen.Roughness          = SheenRoughness;
+    Shading.Sheen.DirectionalAlbedoV = AlbedoV;
+
+    SurfaceLightingInfo Lighting = EvaluatePunctual(Shading, L, 1.0, Alpha, Sheen, Sampler);
     SheenLight = Lighting.Sheen.Punctual;
     return Lighting.Base.Punctual;
+}
+
+export __extern_cpp float3 PunctualDiffuse(float Transmission, Texture2D Sheen, SamplerState Sampler)
+{
+    SurfaceShadingInfo Shading = (SurfaceShadingInfo)0;
+    Shading.BaseLayer.Srf = GetSurfaceReflectanceMR(float3(0.8, 0.5, 0.2), 0.0, 1.0, 0.0, float3(1, 1, 1), 1.0);
+    Shading.Transmission  = Transmission;
+    return EvaluatePunctual(Shading, float3(0, 0, 1), PI, float2(1, 1), Sheen, Sampler).Base.Punctual;
 }
 
 // Use an asymmetric transform so row/column errors change the ray length.

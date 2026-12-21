@@ -155,6 +155,14 @@ TEST(PBRLighting, RoughMirror)
     }
 }
 
+// Scale the diffuse response by the light cosine and reject light from behind the surface.
+TEST(PBRLighting, DirectionalLightCosine)
+{
+    constexpr int Directional = 1;
+    ExpectNear(Lighting::Punctual(Directional, {}, {-0.8f, 0, -0.6f}, 0), {0.6f, 0.3f, 0.15f});
+    ExpectNear(Lighting::Punctual(Directional, {}, {-0.8f, 0, 0.6f}, 0), {0, 0, 0});
+}
+
 // Directional lights are independent of position. Point lights obey inverse square and range falloff.
 TEST(PBRLighting, DistanceAndRange)
 {

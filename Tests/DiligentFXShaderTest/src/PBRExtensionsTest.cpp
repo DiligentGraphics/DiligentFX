@@ -143,6 +143,16 @@ TEST(PBRTransmission, DielectricFraction)
     }
 }
 
+// An index-matched dielectric under a normal light of intensity pi returns
+// its diffuse albedo scaled by the fraction that does not transmit.
+TEST(PBRTransmission, PunctualDiffuse)
+{
+    ConstantTexture LUT{SLANG_TEXTURE_2D, {0, 0, 0, 0}};
+    ExpectNear(WithIBL::PunctualDiffuse(0, {&LUT}, {}), {0.8f, 0.5f, 0.2f});
+    ExpectNear(WithIBL::PunctualDiffuse(0.5f, {&LUT}, {}), {0.4f, 0.25f, 0.1f});
+    ExpectNear(WithIBL::PunctualDiffuse(1, {&LUT}, {}), {0, 0, 0});
+}
+
 // The analytical path must clamp excess thin-film reflection before transmission.
 TEST(PBRTransmission, IridescentReflection)
 {
@@ -230,7 +240,18 @@ TEST(PBRIridescence, EquivalentDielectrics)
     const float3 B = WithIBL::IridescentIBL(0, 1, 0.36f, 400, &FilmB);
     ExpectNear(FilmA, FilmB);
     ExpectNear(A, B);
-    EXPECT_GT(std::abs(A.x - A.y), 1e-4f);
+
+    // Double-precision reference for the shader's two-order spectral fit at NdotV = 0.6.
+    // The 400 nm film has IOR 1.3 and the substrate has effective IOR 1.5.
+    ExpectNear(FilmA, {0.02044045f, 0.00912706f, 0.04331618f});
+
+    // The LUT passes 70% of the film response on the first bounce. For F0 = 0.04
+    // the average Fresnel is 3/35, so each later bounce retains 0.3 * 3/35.
+    constexpr float FilmScale = 0.7f / (1.0f - 0.3f * (3.0f / 35.0f));
+    for (size_t c = 0; c < 3; ++c)
+    {
+        EXPECT_NEAR(A[c], FilmScale * FilmA[c], Epsilon);
+    }
 
     float3 Thinner;
     WithIBL::IridescentIBL(0, 0.36f, 1, 200, &Thinner);
