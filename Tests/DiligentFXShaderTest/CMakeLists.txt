@@ -14,6 +14,7 @@ find_path(SLANG_PRELUDE_DIR slang-cpp-prelude.h
 set(TEST_SOURCES
     src/PBRCommonTest.cpp
     src/PBRGGXTest.cpp
+    src/PBRLightingTest.cpp
     src/PBRMaterialTest.cpp
     src/PBRShadingTest.cpp
     include/ShaderTest.hpp
@@ -55,10 +56,17 @@ function(add_cpu_shader NAME SOURCE)
 endfunction()
 
 set(PBR_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/public")
+set(PBR_SHADER_PRIVATE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/private")
 add_cpu_shader(PBRCommon shaders/PBRCommon.slang
     INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
 )
 add_cpu_shader(PBRGGX shaders/PBRGGX.slang)
+add_cpu_shader(PBRLighting shaders/PBRLighting.slang
+    INCLUDE_DIRS
+        "${PBR_SHADER_INCLUDE_DIR}"
+        "${PBR_SHADER_PRIVATE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/Common/private"
+)
 add_cpu_shader(PBRMaterial shaders/PBRMaterial.slang
     INCLUDE_DIRS "${PBR_SHADER_INCLUDE_DIR}"
     DEFINES ENABLE_IRIDESCENCE=1
