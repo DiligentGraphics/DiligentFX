@@ -289,7 +289,7 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
 
     float2 ScreenCoordUV = Position * g_Camera.f4ViewportSize.zw;
     float3 NormalWS = LoadNormalWS(int2(Position));
-    float3 NormalVS = mul(float4(NormalWS, 0.0), g_Camera.mView).xyz;
+    float3 NormalVS = normalize(mul(float4(NormalWS, 0.0), g_Camera.mView).xyz);
     float Roughness = LoadRoughness(int2(Position));
 
     bool IsMirror = IsMirrorReflection(Roughness);
@@ -317,9 +317,13 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
     float3 ReflectionRadiance = Confidence > 0.0f ? LoadRadiance(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSS.xy)) : float3(0.0, 0.0, 0.0);
 #endif
 
+    // The GGX PDF can exceed FP16 range. Store 1 / sqrt(PDF) so reconstruction
+    // can recover the inverse PDF with a single multiplication.
+    float InvSqrtPDF = rsqrt(max(RayDirectionVS.w, 1e-5));
+
     //TODO: Try to store inverse RayDirectionWS for more accuracy.
     PSOutput Output;
     Output.Specular = float4(ReflectionRadiance, Confidence);
-    Output.DirectionPDF = float4(RayDirectionWS * distance(SurfaceHitVS, RayOriginVS), RayDirectionVS.w);
+    Output.DirectionPDF = float4(RayDirectionWS * distance(SurfaceHitVS, RayOriginVS), InvSqrtPDF);
     return Output;
 }

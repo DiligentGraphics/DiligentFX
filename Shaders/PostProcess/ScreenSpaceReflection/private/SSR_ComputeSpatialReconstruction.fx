@@ -68,7 +68,8 @@ float2 ComputeWeightRayLength(int2 PixelCoord, float3 V, float3 N, float Roughne
     else
     {
         float3 RayDirection = RayDirectionPDF.xyz / RayLength;
-        float PDF = RayDirectionPDF.w;
+        // The intersection pass stores the inverse square root of the PDF in FP16.
+        float InvPDF = RayDirectionPDF.w * RayDirectionPDF.w;
         float AlphaRoughness = Roughness * Roughness;
 
         float3 L = RayDirection;
@@ -81,7 +82,7 @@ float2 ComputeWeightRayLength(int2 PixelCoord, float3 V, float3 N, float Roughne
         float D = NormalDistribution_GGX(NdotH, AlphaRoughness);
         float LocalBRDF = Vis * D * NdotL;
         LocalBRDF *= Weight;
-        return float2(max(LocalBRDF / max(PDF, 1e-5), 1e-6), RayLength);
+        return float2(max(LocalBRDF * InvPDF, 1e-6), RayLength);
     }
 }
 
@@ -129,7 +130,8 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     
     float2 ScreenCoordUV = Position.xy * g_Camera.f4ViewportSize.zw;
     float3 PositionWS = ScreenSpaceToWorldSpace(float3(ScreenCoordUV, LoadDepth(PixelCoord)));
-    float3 NormalWS = LoadNormalWS(PixelCoord);
+    // Small length errors in FP16 normals can suppress the GGX peak on smooth surfaces.
+    float3 NormalWS = normalize(LoadNormalWS(PixelCoord));
     float3 ViewWS = normalize(g_Camera.f4Position.xyz - PositionWS);
     float NdotV = saturate(dot(NormalWS, ViewWS));
 
