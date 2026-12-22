@@ -12,6 +12,60 @@ sys.path.insert(0, str(ROOT / "BuildTools/Bindings/javascript/tests"))
 from run_browser_tests import run
 
 
+class CaptureWriter:
+    """Write the selected image list before rendering, then account for every upload."""
+
+    def __init__(self, mode, output, golden_root, prefix):
+        self.mode = mode
+        self.output = output
+        self.golden_root = golden_root
+        self.prefix = prefix
+        self.pending = None
+
+    def write_manifest(self, plan):
+        if self.pending is not None or not plan:
+            raise ValueError("Duplicate or empty capture manifest")
+        images = []
+        pending = set()
+        seen = set()
+        for image in plan:
+            name = image["path"]
+            # Paths must be unique on case-insensitive filesystems. Uploads use the original spelling.
+            if not re.fullmatch(r"[A-Za-z0-9_]+/[A-Za-z0-9_]+_wgpu\.png", name) or name.casefold() in seen:
+                raise ValueError(f"Invalid or duplicate capture name: {name}")
+            seen.add(name.casefold())
+            images.append({**image, "path": (self.prefix / name).as_posix()})
+            pending.add(name)
+        directory = self.output if self.mode == "compare" else self.golden_root
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / "manifest_chrome_wgpu.json").open("w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "images": images}, stream, indent=2, allow_nan=False)
+            stream.write("\n")
+        self.pending = pending
+
+    def write_image(self, name, data):
+        difference = re.fullmatch(r"[A-Za-z0-9_]+/[A-Za-z0-9_]+_wgpu_diff\.png", name)
+        if self.pending is None or not (difference or name in self.pending):
+            raise ValueError(f"Unexpected capture: {name}")
+        if self.mode != "update":
+            output = self.output / name
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(data)
+        if not difference:
+            if self.mode != "compare":
+                reference = self.golden_root / self.prefix / name
+                reference.parent.mkdir(parents=True, exist_ok=True)
+                reference.write_bytes(data)
+            # An old PNG on disk is no evidence this invocation captured it.
+            self.pending.remove(name)
+
+    def verify(self):
+        if self.pending is None:
+            raise RuntimeError("Missing capture manifest")
+        if self.pending:
+            raise RuntimeError(f"Missing captures: {', '.join(self.pending)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--module", type=Path, required=True)
@@ -29,8 +83,13 @@ def main():
     parser.add_argument("--case-timeout", type=float, default=180)
     parser.add_argument("--max-channel-error", type=int, default=2)
     parser.add_argument("--max-bad-pixel-ratio", type=float, default=0.0001)
-    parser.add_argument("--update-golden-images", action="store_true")
+    modes = ("compare", "update", "compare_update")
+    parser.add_argument("--golden-image-mode", "--golden_image_mode", choices=modes,
+                        default=os.environ.get("RADIENT_BROWSER_TEST_GOLDEN_IMAGE_MODE", "compare"),
+                        help="Compare (default), update references, or compare before updating")
     args = parser.parse_args()
+    if args.golden_image_mode not in modes:
+        parser.error("Invalid RADIENT_BROWSER_TEST_GOLDEN_IMAGE_MODE")
     if not args.models or not args.assets:
         parser.error("Set --models/--assets or RADIENT_BROWSER_TEST_MODELS/RADIENT_BROWSER_TEST_ASSETS")
     if min(args.width, args.height, args.timeout, args.case_timeout) <= 0:
@@ -39,36 +98,46 @@ def main():
         parser.error("Invalid comparison tolerance")
     args.models = args.models.resolve(strict=True)
     args.assets = args.assets.resolve(strict=True)
-    references = (args.reference_directory or args.assets / "GoldenImages/Chrome/GLTF").resolve()
     args.output = args.output.resolve()
+    golden_root = (args.reference_directory or args.assets / "GoldenImages").resolve()
+    prefix = Path() if args.reference_directory else Path("Chrome/GLTF")
+    references = (golden_root / prefix).resolve()
+    if args.output == references:
+        parser.error("--output and the reference directory must be different")
+    captures = CaptureWriter(args.golden_image_mode, args.output, golden_root, prefix)
+    compare = args.golden_image_mode != "update"
+    roots = {"models": args.models, "assets": args.assets}
+    if compare:
+        roots["references"] = references
     args.output.mkdir(parents=True, exist_ok=True)
     args.suite = Path(__file__).with_name("run.mjs")
     args.shared_memory = True
     config = {"manifest": json.loads(args.manifest.read_text(encoding="utf-8")),
               "filter": args.filter, "width": args.width, "height": args.height,
-              "caseTimeout": args.case_timeout,
+              "caseTimeout": args.case_timeout, "compare": compare,
               "maxChannelError": args.max_channel_error, "maxBadPixelRatio": args.max_bad_pixel_ratio}
 
     def handle_post(handler):
-        if handler.path not in ("/progress", "/artifact", "/render-report"):
+        if handler.path not in ("/progress", "/artifact", "/render-report", "/capture-manifest"):
             return False
         size = int(handler.headers.get("Content-Length", "0"))
         if not 0 < size <= 32 * 1024 * 1024:
             handler.send_error(400, "Invalid report size")
             return True
         data = handler.rfile.read(size)
-        if handler.path == "/artifact":
-            name = handler.headers.get("X-Artifact-Name", "")
-            if not re.fullmatch(r"[A-Za-z0-9_]+/[A-Za-z0-9_]+\.png", name):
-                handler.send_error(400, "Invalid artifact name")
+        if len(data) != size:
+            handler.send_error(400, "Incomplete report")
+            return True
+        if handler.path in ("/capture-manifest", "/artifact"):
+            try:
+                if handler.path == "/capture-manifest":
+                    captures.write_manifest(json.loads(data))
+                else:
+                    captures.write_image(handler.headers.get("X-Artifact-Name", ""), data)
+            except (OSError, ValueError) as error:
+                print(f"Failed to save capture: {error}", file=sys.stderr)
+                handler.send_error(400, "Failed to save capture")
                 return True
-            output = args.output / name
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_bytes(data)
-            if args.update_golden_images and not name.endswith("_diff.png"):
-                destination = references / name
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(data)
         elif handler.path == "/progress":
             print(json.loads(data)["message"], flush=True)
         else:
@@ -78,8 +147,10 @@ def main():
         handler.end_headers()
         return True
 
-    return run(args, extra_roots={"models": args.models, "assets": args.assets, "references": references},
-               test_config=config, entry_point="/tests/run.mjs", handle_post=handle_post)
+    status = run(args, extra_roots=roots, test_config=config, entry_point="/tests/run.mjs", handle_post=handle_post)
+    if status == 0:
+        captures.verify()
+    return status
 
 
 if __name__ == "__main__":

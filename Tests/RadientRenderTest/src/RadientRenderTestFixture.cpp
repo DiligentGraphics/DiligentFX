@@ -28,10 +28,12 @@
 #include "RadientTypesX.hpp"
 
 #include "RadientRenderTestOptions.hpp"
+#include "RadientRenderTests.hpp"
 
 #include "BasicMath.hpp"
 #include "FileSystem.hpp"
 #include "GPUTestingEnvironment.hpp"
+#include "GraphicsAccessories.hpp"
 #include "RadientEngine.h"
 #include "RefCntAutoPtr.hpp"
 
@@ -181,7 +183,10 @@ void RadientRenderTestFixture::SetUpTestSuite()
     ASSERT_NE(pSwapChain, nullptr);
 
     const RadientRenderTestOptions& Options = GetRadientRenderTestOptions();
-    const std::string               EnvironmentMapPath =
+    // Google Test has applied its filter and sharding, but no test has rendered yet.
+    ASSERT_NO_FATAL_FAILURE(WriteCaptureManifest(GetRenderDeviceTypeShortString(pDevice->GetDeviceInfo().Type)));
+
+    const std::string EnvironmentMapPath =
         FileSystem::JoinPath(FileSystem::JoinPath(Options.AssetsDirectory, "Environments"),
                              EnvironmentMapFileName);
     ASSERT_TRUE(FileSystem::FileExists(EnvironmentMapPath.c_str()))

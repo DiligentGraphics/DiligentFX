@@ -136,13 +136,12 @@ function evaluate(registry, animation, time) {
     if (!found) throw new Error(`Animation not found: ${animation.name}`);
 }
 
-async function runCase(test) {
+async function runCase(test, caseCaptures) {
     const started = performance.now();
     const firstResult = results.length;
     const owned = [];
     const keep = object => { if (object) owned.push(object); return object; };
     let files;
-    const caseCaptures = captures(test);
     await progress(`RUN ${test.name} (${caseCaptures.length} captures)`);
     try {
         files = await loadModel(test.model);
@@ -181,18 +180,20 @@ async function runCase(test) {
             const actual = `/output/${capture.name}.png`;
             const reference = `/references/${capture.name}.png`;
             const difference = `/output/${capture.name}_diff.png`;
-            const png = await bytes(`/references/${test.name}/${capture.name}.png`, true);
+            const png = options.compare ? await bytes(`/references/${capture.image.path}`, true) : null;
             if (png) write(reference, png);
             await render(importer, writer, asset, actual, deadline());
-            const comparison = value(browser.api.CompareBrowserImages(actual, reference, difference,
-                test.comparison?.maxChannelError ?? options.maxChannelError,
-                test.comparison?.maxBadPixelRatio ?? options.maxBadPixelRatio), "Compare images");
             const errors = [];
-            if (!comparison.HasReference) errors.push("Missing reference image; rendered candidate saved");
-            else if (!comparison.SameDimensions) errors.push("Reference dimensions do not match capture dimensions");
-            else if (!comparison.Passed) errors.push(`${comparison.BadPixels} bad pixels; maximum channel difference ${comparison.MaxDifference}`);
-            await artifact(`${test.name}/${capture.name}.png`, actual);
-            if (wasm.FS.analyzePath(difference).exists) {
+            let comparison;
+            if (options.compare) {
+                comparison = value(browser.api.CompareBrowserImages(actual, reference, difference,
+                    capture.image.maxChannelError, capture.image.maxBadPixelRatio), "Compare images");
+                if (!comparison.HasReference) errors.push("Missing reference image; rendered candidate saved");
+                else if (!comparison.SameDimensions) errors.push("Reference dimensions do not match capture dimensions");
+                else if (!comparison.Passed) errors.push(`${comparison.BadPixels} bad pixels; maximum channel difference ${comparison.MaxDifference}`);
+            }
+            await artifact(capture.image.path, actual);
+            if (options.compare && wasm.FS.analyzePath(difference).exists) {
                 await artifact(`${test.name}/${capture.name}_diff.png`, difference);
                 wasm.FS.unlink(difference);
             }
@@ -233,8 +234,10 @@ window.addEventListener("error", event => { void report(event.error ?? event.mes
 window.addEventListener("unhandledrejection", event => { void report(event.reason); });
 
 try {
-    const selected = selectCases(options.manifest, options.filter);
-    await progress(`Rendering ${selected.length} cases / ${selected.flatMap(captures).length} images at ${options.width}x${options.height} in one browser session`);
+    const selected = selectCases(options.manifest, options.filter).map(test => ({test, caseCaptures: captures(test, options)}));
+    const expected = selected.flatMap(({caseCaptures}) => caseCaptures.map(capture => capture.image));
+    await post("/capture-manifest", expected);
+    await progress(`Rendering ${selected.length} cases / ${expected.length} images at ${options.width}x${options.height} in one browser session`);
     const {default: createBrowser} = await import("/generated/RadientBrowser.mjs");
     const canvas = document.createElement("canvas");
     canvas.width = options.width;
@@ -247,7 +250,7 @@ try {
     browser.device.addEventListener("uncapturederror", event => gpuErrors.push(event.error.message));
     browser.device.lost.then(info => { if (info.reason !== "destroyed") void report(new Error(`WebGPU device lost: ${info.message}`)); });
     wasm.FS.mkdirTree("/output");
-    wasm.FS.mkdirTree("/references");
+    if (options.compare) wasm.FS.mkdirTree("/references");
     manager = value(browser.engine.GetAssetManager());
     environment = value(manager.LoadTexture({URI: environmentPath}));
     renderer = value(browser.engine.CreateRenderer({EnableAsyncPipelineCompilation: true, PostFXTransitionDuration: 0}));
@@ -255,7 +258,7 @@ try {
     view = value(renderer.CreateView({pRenderTarget: target, ClearColor: {x: 0.05, y: 0.05, z: 0.05, w: 1},
         TemporalAntiAliasing: {Enabled: false}, Environment: {pEnvironmentMap: environment, Yaw: Math.PI / 2},
         Skybox: {Source: browser.api.RADIENT_SKYBOX_SOURCE.RADIENT_SKYBOX_SOURCE_PREFILTERED_ENVIRONMENT, MipLevel: 1}}));
-    for (const test of selected) await runCase(test);
+    for (const {test, caseCaptures} of selected) await runCase(test, caseCaptures);
     await progress(`Suite completed: ${selected.length} cases, ${results.length} results, ${seconds(start).toFixed(2)}s`);
     readback?.dispose(); view.dispose(); target.dispose(); renderer.dispose(); environment.dispose(); manager.dispose(); browser.dispose();
     await report();

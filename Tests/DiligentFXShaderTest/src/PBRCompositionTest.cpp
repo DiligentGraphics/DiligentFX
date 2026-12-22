@@ -93,9 +93,9 @@ TEST(PBRComposition, PunctualLightAccumulation)
 // to the tangent, so changing its roughness scales the response by alphaB / alphaT.
 TEST(PBRComposition, NormalMappedAnisotropy)
 {
-    constexpr float NormalZ = 0.995f;
-    const float     NormalY = std::sqrt(1 - NormalZ * NormalZ);
-    const float3    TSNormal{0, NormalY, NormalZ};
+    constexpr float Z    = 0.995f;
+    const float     Tilt = std::sqrt(1 - Z * Z);
+    const float3    TSNormal{0, Tilt, Z};
     for (float Strength : {0.0f, 0.1f, 0.25f, 0.5f})
     {
         SCOPED_TRACE(Strength);

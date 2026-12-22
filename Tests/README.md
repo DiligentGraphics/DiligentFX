@@ -28,6 +28,38 @@ tests use a texture that returns the requested UV coordinates and mip level in R
 Keep checks for texture filtering, derivatives and backend-specific shader
 compilation in the GPU suites.
 
+# Radient render tests
+
+Run `RadientRenderTest` with the glTF Sample Assets checkout and the `radient`
+branch of DiligentTestData. To capture a fresh set of images for Vulkan, run
+
+```sh
+RadientRenderTest --mode=vk --models=glTF-Sample-Assets --assets=DiligentTestData --golden_image_mode=update
+```
+
+The native and [browser](../Radient/bindings/javascript/README.md) runners
+support the same three values for `--golden_image_mode`.
+
+| Mode | Compare existing images | Write golden images | Missing or mismatched reference |
+| --- | --- | --- | --- |
+| `compare` (default) | Yes | No | Fail |
+| `update` | No | Yes | Ignore |
+| `compare_update` | Yes | Yes | Fail and replace |
+
+In `update` mode, `--width` and `--height` set the capture size (default 512 x 512).
+The runner writes only the selected images. A CI job collecting fresh captures
+can clear its disposable `GoldenImages` directory once before the first backend.
+Keep the directory between backends and when updating a subset locally.
+
+Before rendering, the native suite writes `manifest_<backend>.json` to
+`<assets>/GoldenImages` when updating or `<assets>/GoldenImagesDifferences` when
+only comparing. The version 1 manifest lists the expected `images` for the
+current GoogleTest filter and shard, including animation timestamps, debug
+views, and post-processing tests. Each entry records its `path` relative to
+`GoldenImages` and its effective `maxChannelError` and `maxBadPixelRatio`.
+glTF test names must be unique within the `RadientRender` suite. Expanded
+capture paths must be unique even on case-insensitive file systems.
+
 # Radient native suites in Chrome
 
 `RadientTest` runs CPU tests without a graphics device. `RadientGPUTest` runs GPU

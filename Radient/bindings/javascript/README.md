@@ -592,13 +592,20 @@ Run `ctest -R Radient-Browser-GoldenImages --verbose` from the bindings build
 directory. The Emscripten workflow supplies Chrome/SwiftShader options and uploads
 the rendered images, differences, and `results.json` with capture/case/total timings.
 
-Use `--filter 'Animated*'` to narrow a local run. `--update-golden-images` writes
-the captures into the selected reference directory, in per-case folders, after
-comparison. Missing or differing references still fail that run; candidates must
-be reviewed before committing them to the reference branch. Normal runs never
-modify references. By default,
-RGB comparison permits a channel error of 2 and a bad-pixel ratio of 0.0001,
-matching the native CI defaults; manifest overrides are honored.
+Use `--filter 'Animated*'` to narrow a local run. Set `--golden_image_mode`
+(also `--golden-image-mode` or `RADIENT_BROWSER_TEST_GOLDEN_IMAGE_MODE` for CTest)
+to select a [golden image mode](../../../Tests/README.md#radient-render-tests).
+The default `compare` leaves references untouched. Use `update` to write new
+images without reading references, or `compare_update` to compare first and
+replace the references even when comparison fails.
+
+Before rendering, the runner writes `manifest_chrome_wgpu.json` to `--output`
+in `compare` mode and to `<assets>/GoldenImages` in both update modes. Image paths
+are relative to `GoldenImages` and include `Chrome/GLTF`. With an explicit
+`--reference-directory`, that directory becomes the root for image paths and
+for the manifest in update modes. The manifest records the effective RGB
+comparison limits for each selected capture. The defaults are a channel error
+of 2 and a bad-pixel ratio of 0.0001.
 
 The runner calls `renderer.ReadPixels()` before presenting the canvas. After
 presentation it polls `SaveBrowserImageCapture(readback, path)`, yielding to

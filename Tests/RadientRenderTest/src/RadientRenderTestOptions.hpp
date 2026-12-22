@@ -42,7 +42,8 @@ struct RadientRenderTestOptions
     std::string GoldenImagesDirectory;
     std::string GoldenImageDifferencesDirectory;
 
-    bool UpdateGoldenImages = false;
+    bool CompareGoldenImages = true;
+    bool UpdateGoldenImages  = false;
 
     Uint32 Width  = 512;
     Uint32 Height = 512;

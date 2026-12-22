@@ -29,10 +29,12 @@
 #include "RadientRenderTestOptions.hpp"
 
 #include "Render/RadientPBRRenderer.hpp"
+#include "gtest/gtest.h"
 #include "json.hpp"
 
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -510,7 +512,18 @@ bool ParseManifest(const Json&                     Root,
     if (TestsIt == Root.end() || !TestsIt->is_array())
         return SetError(Error, "tests is required and must be an array");
 
+    // TEST_F and the glTF manifest share the RadientRender suite.
     std::unordered_set<std::string> TestNames;
+    const ::testing::UnitTest*      pUnitTest = ::testing::UnitTest::GetInstance();
+    for (int i = 0; i < pUnitTest->total_test_suite_count(); ++i)
+    {
+        const ::testing::TestSuite* pSuite = pUnitTest->GetTestSuite(i);
+        if (std::strcmp(pSuite->name(), "RadientRender") != 0)
+            continue;
+        for (int j = 0; j < pSuite->total_test_count(); ++j)
+            TestNames.emplace(pSuite->GetTestInfo(j)->name());
+    }
+
     Result.Tests.resize(TestsIt->size());
     for (size_t TestIndex = 0; TestIndex < TestsIt->size(); ++TestIndex)
     {

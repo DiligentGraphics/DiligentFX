@@ -79,15 +79,30 @@ bool InitializeRadientRenderTestOptions(int argc, const char* const* argv)
     {
         std::cerr << "Usage: " << argv[0]
                   << " --models=<directory> --assets=<directory> "
-                     "[--update_golden_images] [--width=512] [--height=512] [--max_channel_error=0] "
+                     "[--golden_image_mode=compare|update|compare_update] "
+                     "[--width=512] [--height=512] [--max_channel_error=0] "
                      "[--max_bad_pixel_ratio=0] [GPU and gtest options]\n";
         return false;
     }
 
+    std::string Mode = "compare";
+    Parser.Parse(
+        "golden_image_mode", '\0', [&](const char* Value) {
+            Mode = Value != nullptr ? Value : "";
+            return true;
+        },
+        false);
+    if (Mode != "compare" && Mode != "update" && Mode != "compare_update")
+    {
+        std::cerr << "RadientRenderTest: --golden_image_mode must be compare, update or compare_update\n";
+        return false;
+    }
+    Options.CompareGoldenImages = Mode != "update";
+    Options.UpdateGoldenImages  = Mode != "compare";
+
     Options.GoldenImagesDirectory           = FileSystem::JoinPath(Options.AssetsDirectory, "GoldenImages");
     Options.GoldenImageDifferencesDirectory = FileSystem::JoinPath(Options.AssetsDirectory, "GoldenImagesDifferences");
 
-    Parser.Parse("update_golden_images", Options.UpdateGoldenImages, false);
     Parser.Parse("width", Options.Width, false);
     Parser.Parse("height", Options.Height, false);
 
@@ -98,8 +113,13 @@ bool InitializeRadientRenderTestOptions(int argc, const char* const* argv)
     bool IsValid = true;
     IsValid &= ValidateDirectory("--models", Options.ModelsDirectory);
     IsValid &= ValidateDirectory("--assets", Options.AssetsDirectory);
-    IsValid &= ValidateDirectory("GoldenImages asset directory", Options.GoldenImagesDirectory);
-    IsValid &= PrepareDirectory("GoldenImagesDifferences", Options.GoldenImageDifferencesDirectory);
+    if (Options.UpdateGoldenImages)
+        IsValid &= PrepareDirectory("GoldenImages", Options.GoldenImagesDirectory);
+    else
+        IsValid &= ValidateDirectory("GoldenImages asset directory", Options.GoldenImagesDirectory);
+
+    if (Options.CompareGoldenImages)
+        IsValid &= PrepareDirectory("GoldenImagesDifferences", Options.GoldenImageDifferencesDirectory);
 
     if (Options.Width == 0 || Options.Height == 0)
     {

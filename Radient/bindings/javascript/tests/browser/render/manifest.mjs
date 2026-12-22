@@ -7,12 +7,20 @@ export function selectCases(manifest, filter = "*") {
     return selected;
 }
 
-export function captures(test) {
+export function captures(test, defaults) {
     const times = test.animation?.captures ?? [{time: test.animation?.time ?? 0}];
-    return times.flatMap((capture, index) => [null, ...(test.debugVisualizations ?? [])].map(visualization => ({
-        ...capture, index, visualization,
-        name: [test.name, capture.name, visualization, "wgpu"].filter(Boolean).join("_"),
-    })));
+    if (!times.length) throw new Error(`No captures for ${test.name}`);
+    const maxChannelError = test.comparison?.maxChannelError ?? defaults.maxChannelError;
+    const ratio = test.comparison?.maxBadPixelRatio ?? defaults.maxBadPixelRatio;
+    if (!Number.isInteger(maxChannelError) || maxChannelError < 0 || maxChannelError > 255 ||
+        !Number.isFinite(ratio) || ratio < 0 || ratio > 1) throw new Error(`Invalid comparison tolerance for ${test.name}`);
+    // CompareBrowserImages receives a float. Preserve the same threshold for offline comparisons.
+    const maxBadPixelRatio = Math.fround(ratio);
+    return times.flatMap((capture, index) => [null, ...(test.debugVisualizations ?? [])].map(visualization => {
+        const name = [test.name, capture.name, visualization, "wgpu"].filter(Boolean).join("_");
+        const image = {path: `${test.name}/${name}.png`, maxChannelError, maxBadPixelRatio};
+        return {...capture, index, visualization, name, image};
+    }));
 }
 
 export function cameraTransform(camera) {

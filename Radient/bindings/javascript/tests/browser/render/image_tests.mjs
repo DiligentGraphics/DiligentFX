@@ -31,7 +31,14 @@ try {
     assert.equal(selectCases(manifest).length, 2);
     assert.equal(selectCases(manifest, "A").length, 1);
     assert.throws(() => selectCases(manifest, "missing"));
-    assert.deepEqual(captures(manifest.tests[0]).map(c => c.name), ["A_Red_wgpu", "A_Red_BaseColor_wgpu", "A_Blue_wgpu", "A_Blue_BaseColor_wgpu"]);
+    const defaults = {maxChannelError: 2, maxBadPixelRatio: 0.0001};
+    const images = captures(manifest.tests[0], defaults);
+    assert.deepEqual(images.map(c => c.name), ["A_Red_wgpu", "A_Red_BaseColor_wgpu", "A_Blue_wgpu", "A_Blue_BaseColor_wgpu"]);
+    assert.deepEqual(images[1].image, {path: "A/A_Red_BaseColor_wgpu.png", maxChannelError: 2, maxBadPixelRatio: Math.fround(0.0001)});
+    const overrides = {name: "B", comparison: {maxChannelError: 0, maxBadPixelRatio: 0}};
+    assert.deepEqual(captures(overrides, defaults)[0].image, {path: "B/B_wgpu.png", ...overrides.comparison});
+    assert.throws(() => captures({name: "B", animation: {captures: []}}, defaults), /No captures/);
+    assert.throws(() => captures({name: "B", comparison: {maxChannelError: 256}}, defaults), /Invalid comparison/);
     for (const eye of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 3, -4]]) {
         const {Rotation: q} = cameraTransform({eye});
         const back = [2*(q.x*q.z+q.w*q.y), 2*(q.y*q.z-q.w*q.x), 1-2*(q.x*q.x+q.y*q.y)];

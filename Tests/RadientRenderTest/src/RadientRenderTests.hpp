@@ -26,12 +26,18 @@
 
 #pragma once
 
+#include <string>
+
 namespace Diligent
 {
 namespace Testing
 {
 
 void RegisterRadientRenderTests();
+
+std::string GetPostFXCaptureBasePath(const char* TestName, const char* BackendSuffix);
+
+void WriteCaptureManifest(const char* BackendSuffix);
 
 } // namespace Testing
 } // namespace Diligent

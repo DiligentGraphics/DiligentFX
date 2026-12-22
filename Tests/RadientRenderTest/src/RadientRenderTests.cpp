@@ -39,16 +39,20 @@
 #include "Render/RadientPBRRenderer.hpp"
 #include "RadientEngine.h"
 #include "RefCntAutoPtr.hpp"
+#include "StringTools.hpp"
 #include "TestingSwapChainBase.hpp"
 #include "gtest/gtest.h"
+#include "json.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #include <thread>
+#include <unordered_set>
 
 namespace Diligent
 {
@@ -585,19 +589,17 @@ private:
             EXPECT_LE(Counters.UpdateBuffer, *Statistics->UpdateBufferMax);
     }
 
-    std::vector<CaptureEntry> PrepareCaptures(IRenderDevice* pDevice,
-                                              ISwapChain*    pSwapChain)
+public:
+    static std::vector<CaptureEntry> EnumerateCaptures(const RadientRenderTestCase& TestCase, const char* BackendSuffix)
     {
-        const RadientRenderTestOptions& Options       = GetRadientRenderTestOptions();
-        const char* const               BackendSuffix = GetRenderDeviceTypeShortString(pDevice->GetDeviceInfo().Type);
-
-        const std::string ReferenceDirectory = FileSystem::JoinPath(
+        const RadientRenderTestOptions& Options            = GetRadientRenderTestOptions();
+        const std::string               ReferenceDirectory = FileSystem::JoinPath(
             FileSystem::JoinPath(Options.GoldenImagesDirectory, "GLTF"),
-            m_TestCase.Name);
+            TestCase.Name);
 
         std::vector<CaptureEntry> Captures;
-        const size_t              VisualizationCount    = 1 + m_TestCase.DebugVisualizations.size();
-        const size_t              AnimationCaptureCount = m_TestCase.Animation ? m_TestCase.Animation->Captures.size() : 1;
+        const size_t              VisualizationCount    = 1 + TestCase.DebugVisualizations.size();
+        const size_t              AnimationCaptureCount = TestCase.Animation ? TestCase.Animation->Captures.size() : 1;
         Captures.reserve(VisualizationCount * AnimationCaptureCount);
 
         const auto AddCapture = [&](const std::string&          AnimationCaptureName,
@@ -605,7 +607,7 @@ private:
                                     RADIENT_DEBUG_VISUALIZATION Visualization) {
             CaptureEntry Capture;
             Capture.Visualization         = Visualization;
-            Capture.ImageBaseName         = GetImageBaseName(m_TestCase, AnimationCaptureName, Visualization, BackendSuffix);
+            Capture.ImageBaseName         = GetImageBaseName(TestCase, AnimationCaptureName, Visualization, BackendSuffix);
             Capture.ReferenceDirectory    = ReferenceDirectory;
             Capture.ReferenceBasePath     = FileSystem::JoinPath(ReferenceDirectory, Capture.ImageBaseName);
             Capture.ReferencePath         = Capture.ReferenceBasePath + ".png";
@@ -616,20 +618,20 @@ private:
         const auto AddCaptures = [&](const std::string& AnimationCaptureName,
                                      size_t             AnimationCaptureIndex) {
             AddCapture(AnimationCaptureName, AnimationCaptureIndex, RADIENT_DEBUG_VISUALIZATION_NONE);
-            for (RADIENT_DEBUG_VISUALIZATION Visualization : m_TestCase.DebugVisualizations)
+            for (RADIENT_DEBUG_VISUALIZATION Visualization : TestCase.DebugVisualizations)
                 AddCapture(AnimationCaptureName, AnimationCaptureIndex, Visualization);
         };
 
         // Expand each timestamp into its normal output and every requested debug view.
         // Non-animated scenes use one group.
-        if (m_TestCase.Animation)
+        if (TestCase.Animation)
         {
             for (size_t AnimationCaptureIndex = 0;
-                 AnimationCaptureIndex < m_TestCase.Animation->Captures.size();
+                 AnimationCaptureIndex < TestCase.Animation->Captures.size();
                  ++AnimationCaptureIndex)
             {
                 const RadientRenderTestAnimationCapture& AnimationCapture =
-                    m_TestCase.Animation->Captures[AnimationCaptureIndex];
+                    TestCase.Animation->Captures[AnimationCaptureIndex];
                 AddCaptures(AnimationCapture.Name, AnimationCaptureIndex);
             }
         }
@@ -638,6 +640,24 @@ private:
             AddCaptures({}, 0);
         }
 
+        return Captures;
+    }
+
+private:
+    std::vector<CaptureEntry> PrepareCaptures(IRenderDevice* pDevice,
+                                              ISwapChain*    pSwapChain)
+    {
+        const RadientRenderTestOptions& Options       = GetRadientRenderTestOptions();
+        const char* const               BackendSuffix = GetRenderDeviceTypeShortString(pDevice->GetDeviceInfo().Type);
+
+        std::vector<CaptureEntry> Captures = EnumerateCaptures(m_TestCase, BackendSuffix);
+        if (Captures.empty())
+        {
+            ADD_FAILURE() << "No captures for " << m_TestCase.Name;
+            return {};
+        }
+
+        const std::string& ReferenceDirectory = Captures.front().ReferenceDirectory;
         if (Options.UpdateGoldenImages &&
             !FileSystem::IsDirectory(ReferenceDirectory.c_str()) &&
             !FileSystem::CreateDirectory(ReferenceDirectory.c_str()))
@@ -650,7 +670,7 @@ private:
         Uint32 ReferenceHeight = 0;
         for (CaptureEntry& Capture : Captures)
         {
-            if (!FileSystem::FileExists(Capture.ReferencePath.c_str()))
+            if (!Options.CompareGoldenImages || !FileSystem::FileExists(Capture.ReferencePath.c_str()))
                 continue;
 
             if (!LoadTestImage(Capture.ReferencePath.c_str(),
@@ -703,6 +723,12 @@ private:
     {
         const RadientRenderTestOptions& Options = GetRadientRenderTestOptions();
 
+        if (!Options.CompareGoldenImages)
+        {
+            pTestingSwapChain->DumpBackBuffer(Capture.ReferenceBasePath.c_str());
+            return;
+        }
+
         if (!Capture.HasReference)
         {
             // The file may exist but have failed to load or have dimensions
@@ -754,6 +780,63 @@ private:
 };
 
 } // namespace
+
+void WriteCaptureManifest(const char* BackendSuffix)
+{
+    using Json = nlohmann::json;
+
+    const RadientRenderTestOptions& Options = GetRadientRenderTestOptions();
+    const auto&                     Tests   = GetRadientRenderTestManifest().Tests;
+    const ::testing::TestSuite*     pSuite  = ::testing::UnitTest::GetInstance()->current_test_suite();
+    ASSERT_NE(pSuite, nullptr);
+
+    std::unordered_set<std::string> ImagePaths;
+    Json                            Images   = Json::array();
+    const auto                      AddImage = [&](const std::string& RelativeBasePath, const TestImageComparisonAttribs& Comparison) {
+        // Captures must also be unique on case-insensitive file systems.
+        const std::string Path = RelativeBasePath + ".png";
+        ASSERT_TRUE(ImagePaths.emplace(StrToLower(Path)).second) << "Duplicate capture path: " << Path;
+        Images.push_back({
+            {"path", Path},
+            {"maxChannelError", Comparison.MaxChannelError},
+            {"maxBadPixelRatio", Comparison.MaxBadPixelRatio},
+        });
+    };
+
+    for (int i = 0; i < pSuite->total_test_count(); ++i)
+    {
+        const ::testing::TestInfo* pTest = pSuite->GetTestInfo(i);
+        if (!pTest->should_run())
+            continue;
+
+        const auto It = std::find_if(Tests.begin(), Tests.end(), [pTest](const RadientRenderTestCase& Test) {
+            return Test.Name == pTest->name();
+        });
+        if (It != Tests.end())
+        {
+            for (const auto& Capture : RadientManifestRenderTest::EnumerateCaptures(*It, BackendSuffix))
+            {
+                const std::filesystem::path Path{Capture.ReferenceBasePath};
+                ASSERT_NO_FATAL_FAILURE(AddImage(Path.lexically_relative(Options.GoldenImagesDirectory).generic_string(), It->Comparison));
+            }
+        }
+        else
+        {
+            // TEST_F registers the post-processing tests separately from the glTF manifest.
+            ASSERT_NO_FATAL_FAILURE(AddImage(GetPostFXCaptureBasePath(pTest->name(), BackendSuffix), Options.Comparison));
+        }
+    }
+    ASSERT_FALSE(Images.empty()) << "No images selected";
+
+    const std::string& Directory = Options.UpdateGoldenImages ? Options.GoldenImagesDirectory : Options.GoldenImageDifferencesDirectory;
+    const std::string  Path      = FileSystem::JoinPath(Directory, std::string{"manifest_"} + BackendSuffix + ".json");
+    std::ofstream      Output{Path};
+    ASSERT_TRUE(Output) << "Failed to open " << Path;
+    const Json Manifest = {{"version", 1}, {"images", std::move(Images)}};
+    Output << Manifest.dump(2) << '\n';
+    Output.close();
+    ASSERT_TRUE(Output) << "Failed to write " << Path;
+}
 
 void RegisterRadientRenderTests()
 {
