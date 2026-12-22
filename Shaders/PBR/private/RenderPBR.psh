@@ -341,12 +341,20 @@ AnisotropyShadingInfo ReadAnisotropyProperties(in VSOutput              VSOut,
     }
 #   endif
 
-    // Anisotropy is defined in the geometric tangent frame. Keep this frame
-    // independent of normal-map detail and renormalize it after interpolation.
+    // Decode the anisotropy direction in the geometric tangent frame.
     float3 Bitangent = cross(NormalInfo.Normal, Tangent) * NormalInfo.Face;
+    float3 Axis      = Direction.x * Tangent + Direction.y * Bitangent;
 
-    Anisotropy.Tangent   = normalize(Direction.x * Tangent + Direction.y * Bitangent);
-    Anisotropy.Bitangent = cross(NormalInfo.Normal, Anisotropy.Tangent);
+#   if USE_NORMAL_MAP
+    // Apply the shortest rotation from the geometric normal to the shading normal.
+    // Unlike projection, this preserves the axis even when it aligns with the new normal.
+    // The normal map has nonnegative Z, so the denominator is at least one.
+    float3 N = BaseLayer.Normal;
+    Axis -= (NormalInfo.Normal + N) * (dot(Axis, N) / (1.0 + dot(NormalInfo.Normal, N)));
+#   endif
+
+    Anisotropy.Tangent   = normalize(Axis);
+    Anisotropy.Bitangent = cross(BaseLayer.Normal, Anisotropy.Tangent);
 
     // Roughness along the anisotropy bitangent is the material roughness, while the tangent roughness increases with anisotropy.
     Anisotropy.AlphaRoughnessT = lerp(BaseLayer.Srf.PerceptualRoughness * BaseLayer.Srf.PerceptualRoughness, 1.0, Anisotropy.Strength * Anisotropy.Strength);

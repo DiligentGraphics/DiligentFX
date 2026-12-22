@@ -2,4 +2,7 @@ struct VSOutput
 {
     float4 ClipPos;
     float3 WorldPos;
+#if USE_TEXCOORD0
+    float2 UV0;
+#endif
 };

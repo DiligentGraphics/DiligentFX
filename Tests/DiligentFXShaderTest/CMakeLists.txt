@@ -21,6 +21,7 @@ set(TEST_SOURCES
     src/PBRShadingTest.cpp
     src/PBRTexturesTest.cpp
     include/ShaderTest.hpp
+    shaders/RenderPBR/LightingContext.fxh
     shaders/RenderPBR/VSOutputStruct.generated
     shaders/RenderPBR/PSOutputStruct.generated
     shaders/RenderPBR/PSMainFooter.generated
@@ -129,4 +130,9 @@ add_cpu_shader(PBRCompositionIBL shaders/PBRComposition.slang
 add_cpu_shader(PBRCompositionNoIBL shaders/PBRComposition.slang
     INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
     DEFINES ${PBR_COMPOSITION_DEFINES} USE_IBL=0
+)
+add_cpu_shader(PBRNormalMappedAnisotropy shaders/PBRAnisotropy.slang
+    INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
+    DEFINES PBR_MAX_LIGHTS=1 USE_IBL=0 ENABLE_ANISOTROPY=1
+            USE_NORMAL_MAP=1 USE_TEXCOORD0=1 PBR_NUM_TEXTURE_ATTRIBUTES=1 NormalTextureAttribId=0
 )

@@ -24,6 +24,7 @@
  *  of the possibility of such damages.
  */
 
+#include <cmath>
 #include "ShaderTest.hpp"
 
 namespace
@@ -39,6 +40,11 @@ namespace WithIBL
 namespace WithoutIBL
 {
 #include <PBRCompositionNoIBL.inc>
+}
+
+namespace Anisotropy
+{
+#include <PBRNormalMappedAnisotropy.inc>
 }
 
 using PixelShader = decltype(&WithIBL::ShadePixel);
@@ -81,6 +87,48 @@ TEST(PBRComposition, PunctualLightAccumulation)
     ExpectNear(Surface.Shade(WithoutIBL::ShadePixel, Background), {1, 1, 1});
     Surface.LightCount = 2;
     ExpectNear(Surface.Shade(WithoutIBL::ShadePixel, Background), {2, 1, 1});
+}
+
+// Tilt the normal along the bitangent. The half-vector stays perpendicular
+// to the tangent, so changing its roughness scales the response by alphaB / alphaT.
+TEST(PBRComposition, NormalMappedAnisotropy)
+{
+    constexpr float NormalZ = 0.995f;
+    const float     NormalY = std::sqrt(1 - NormalZ * NormalZ);
+    const float3    TSNormal{0, NormalY, NormalZ};
+    for (float Strength : {0.0f, 0.1f, 0.25f, 0.5f})
+    {
+        SCOPED_TRACE(Strength);
+        float       Isotropic = 0;
+        const float Lighting  = Anisotropy::ShadeMetal(Strength, 0, {0, 0, 1}, TSNormal, &Isotropic);
+        const float AlphaT    = 0.01f + 0.99f * Strength * Strength;
+        EXPECT_NEAR(Isotropic, 0.0788066f, 2e-6f);
+        EXPECT_NEAR(Lighting, Isotropic * 0.01f / AlphaT, 2e-6f);
+    }
+}
+
+// Rotating the normal tilt and anisotropy together leaves the highlight unchanged.
+// The normal map's positive Y points opposite to the geometric bitangent.
+TEST(PBRComposition, RotatedNormalMappedAnisotropy)
+{
+    constexpr float Z         = 0.995f;
+    const float     Tilt      = std::sqrt(1 - Z * Z);
+    const float     Rotation  = std::atan2(0.8f, 0.6f);
+    float           Isotropic = 0;
+    const float     AlongX    = Anisotropy::ShadeMetal(0.25f, 0, {0, 0, 1}, {Tilt, 0, Z}, &Isotropic);
+    const float     Rotated   = Anisotropy::ShadeMetal(0.25f, Rotation, {0, 0, 1}, {0.6f * Tilt, -0.8f * Tilt, Z}, &Isotropic);
+    EXPECT_GT(AlongX, Isotropic);
+    EXPECT_NEAR(Rotated, AlongX, 1e-5f * AlongX);
+}
+
+// A normal parallel to the original tangent leaves no direction to project.
+// A quarter turn of the frame must still preserve the smooth specular peak.
+TEST(PBRComposition, NormalAlongAnisotropyTangent)
+{
+    float       Isotropic = 0;
+    const float Lighting  = Anisotropy::ShadeMetal(0, 0, {1, 0, 0}, {1, 0, 0}, &Isotropic);
+    EXPECT_GT(Isotropic, 0);
+    EXPECT_NEAR(Lighting, Isotropic, 1e-5f * Isotropic);
 }
 
 // Without lights or IBL, glass still transmits the tinted background at its material weight.
