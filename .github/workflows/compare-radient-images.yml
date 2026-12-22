@@ -1,0 +1,43 @@
+name: Compare Radient images
+
+on:
+  workflow_call:
+    inputs:
+      configuration:
+        description: Configuration suffix of the RadientRenderImages artifact
+        required: true
+        type: string
+      manifests:
+        description: Expected capture manifests, one per line
+        required: true
+        type: string
+
+jobs:
+  compare:
+    name: Compare golden images
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+    - name: Download Radient captures
+      uses: actions/download-artifact@v8
+      with:
+        name: RadientRenderImages-${{ inputs.configuration }}
+        path: Captures
+
+    # Fetch the current references on each attempt so only this job needs to be rerun.
+    - name: Checkout Radient golden images
+      uses: actions/checkout@v6
+      with:
+        repository: DiligentGraphics/DiligentTestData
+        ref: radient
+        path: RadientTestData
+        sparse-checkout: GoldenImages
+
+    - name: Compare Radient captures
+      uses: DiligentGraphics/github-action/compare-golden-images@v40
+      with:
+        captures-path: Captures
+        references-path: RadientTestData/GoldenImages
+        manifests: ${{ inputs.manifests }}
+        artifact-name: RadientComparison-${{ inputs.configuration }}-${{ github.run_attempt }}

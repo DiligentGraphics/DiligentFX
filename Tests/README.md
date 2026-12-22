@@ -60,6 +60,21 @@ views, and post-processing tests. Each entry records its `path` relative to
 glTF test names must be unique within the `RadientRender` suite. Expanded
 capture paths must be unique even on case-insensitive file systems.
 
+## Comparing CI captures again
+
+Windows, Linux, and Emscripten builds run in `update` mode with only the
+environment maps checked out from DiligentTestData. Each configuration uploads
+its PNGs and manifests together as `RadientRenderImages-<configuration>`.
+The comparison job can start as soon as that configuration's build finishes,
+even while other builds in the matrix are still running.
+
+After updating golden images on the `radient` branch of DiligentTestData,
+rerun **Compare golden images** for the affected configuration in the original
+GitHub Actions run. The job reuses the capture artifact and checks out the
+latest references. Each attempt uploads `results.json` and any difference
+images as `RadientComparison-<configuration>-<attempt>`. If the capture
+artifact has expired, the build must run again.
+
 # Radient native suites in Chrome
 
 `RadientTest` runs CPU tests without a graphics device. `RadientGPUTest` runs GPU

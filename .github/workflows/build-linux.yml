@@ -35,7 +35,6 @@ jobs:
         
   build:
     needs:   precheks
-    runs-on: ubuntu-26.04
 
     strategy:
       fail-fast: false
@@ -71,119 +70,12 @@ jobs:
             cxx:             "clang++-22"
 
     name: Linux -> ${{ matrix.name }}-x64, ${{ matrix.build_type }}
-
-    steps:
-    - name: Checkout
-      uses: DiligentGraphics/github-action/checkout@v39
-
-    - name: Set up build environment
-      if:   success()
-      uses: DiligentGraphics/github-action/setup-build-env@v39
-      with:
-        platform:        Linux
-        cmake-generator: ${{ matrix.cmake_generator }}
-
-    # Run Java marshalling and Radient integration tests in GCC/Clang Debug and Release.
-    - name: Set up Java bindings
-      if: matrix.name == 'GCC' || matrix.name == 'Clang'
-      uses: DiligentGraphics/github-action/setup-java-bindings@v39
-
-    - name: Configure CMake
-      if:   success()
-      uses: DiligentGraphics/github-action/configure-cmake@v39
-      with:
-        cc:         ${{ matrix.cc }}
-        cxx:        ${{ matrix.cxx }}
-        generator:  ${{ matrix.cmake_generator }}
-        build-type: ${{ matrix.build_type }}
-        cmake-args: ${{ matrix.cmake_args }} -DDILIGENT_BUILD_FX_SHADER_TESTS=ON ${{ env.RADIENT_JAVA_CMAKE_ARGS }}
-        sanitizer:  ${{ matrix.sanitizer }}
-
-    - name: Build
-      id:   build
-      if: success()
-      uses: DiligentGraphics/github-action/build@v39
-
-    - name: DiligentFXShaderTest
-      run: '"$DILIGENT_BUILD_DIR/DiligentFX/Tests/DiligentFXShaderTest/DiligentFXShaderTest"'
-
-    - name: Build Java marshalling tests
-      if: matrix.name == 'GCC' || matrix.name == 'Clang'
-      uses: DiligentGraphics/github-action/build-java-binding-tests@v39
-      with:
-        configuration: ${{ matrix.build_type }}
-        cc: ${{ matrix.cc }}
-        cxx: ${{ matrix.cxx }}
-
-    # Reuse the JNI library and Java classes produced by the main build.
-    - name: Test Java bindings
-      if: matrix.name == 'GCC' || matrix.name == 'Clang'
-      uses: DiligentGraphics/github-action/run-java-binding-tests@v39
-
-    - name: RadientTest
-      if:   success()
-      uses: DiligentGraphics/github-action/run-radient-tests@v39
-
-    - name: DiligentFXGPUTest VK
-      if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v39
-      with:
-        mode: vk_sw
-
-    - name: DiligentFXGPUTest GL
-      if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v39
-      with:
-        mode: gl
-
-    - name: RadientGPUTest VK
-      # NB: it is essential to include failure() to override the default status check of success()
-      #     that is automatically applied to if conditions that don't contain a status check function.
-      if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v39
-      with:
-        mode: vk_sw
-
-    - name: RadientGPUTest GL
-      if:   ${{ success() || failure() && steps.build.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v39
-      with:
-        mode: gl
-
-    - name: Clone Radient Test Data
-      id: radient_test_data
-      if: ${{ (success() || failure()) && steps.build.outcome == 'success' }}
-      uses: actions/checkout@v6
-      with:
-        repository: DiligentGraphics/DiligentTestData
-        ref:        radient
-        path:       RadientTestData
-
-    - name: Clone glTF Sample Assets
-      id: gltf_sample_assets
-      if: ${{ (success() || failure()) && steps.build.outcome == 'success' }}
-      uses: actions/checkout@v6
-      with:
-        repository: KhronosGroup/glTF-Sample-Assets
-        ref:        ${{env.DILIGENT_GLTF_SAMPLE_ASSETS_COMMIT}}
-        path:       glTF-Sample-Assets
-
-    - name: RadientRenderTest VK
-      if: ${{ (success() || failure()) && steps.build.outcome == 'success' && steps.radient_test_data.outcome == 'success' && steps.gltf_sample_assets.outcome == 'success' }}
-      uses: DiligentGraphics/github-action/run-radient-render-tests@v39
-      with:
-        mode:                 vk_sw
-        models-path:          ${{github.workspace}}/glTF-Sample-Assets
-        assets-path:          ${{github.workspace}}/RadientTestData
-        update-golden-images: true
-
-    - name: Upload Radient Render Images
-      if: ${{ always() && !cancelled() && steps.build.outcome == 'success' && steps.radient_test_data.outcome == 'success' && steps.gltf_sample_assets.outcome == 'success' }}
-      uses: actions/upload-artifact@v7
-      with:
-        name: RadientRenderImages-Linux-${{matrix.name}}-${{matrix.build_type}}
-        path: |
-          RadientTestData/GoldenImages/**/*_vk.png
-          RadientTestData/GoldenImages/**/*_gl.png
-          RadientTestData/GoldenImagesDifferences
-        if-no-files-found: error
+    uses: ./.github/workflows/build-linux-configuration.yml
+    with:
+      name:            ${{ matrix.name }}
+      build_type:      ${{ matrix.build_type }}
+      cmake_generator: ${{ matrix.cmake_generator }}
+      cmake_args:      ${{ matrix.cmake_args }}
+      cc:              ${{ matrix.cc }}
+      cxx:             ${{ matrix.cxx }}
+      sanitizer:       ${{ matrix.sanitizer || '' }}

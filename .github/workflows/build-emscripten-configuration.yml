@@ -1,0 +1,162 @@
+name: Build and test one Emscripten configuration
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      build_type:
+        required: true
+        type: string
+      cmake_args:
+        required: true
+        type: string
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ${{ inputs.os }}
+    outputs:
+      capture_upload: ${{ steps.upload_captures.outcome }}
+
+    steps:
+    - name: Checkout
+      uses: DiligentGraphics/github-action/checkout@v39
+
+    - name: Set up build environment
+      if:   success()
+      uses: DiligentGraphics/github-action/setup-build-env@v39
+      with:
+        platform: Web
+
+    # These tests always target Wasm32; Linux Debug and Release
+    # cover marshalling without repeating it on every host platform.
+    - name: Set up binding test dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # Ubuntu 26.04 already provides LLVM 22, Python venv, Ninja, and Chrome.
+        # Keep the parser on LLVM 22 to match the pinned Python bindings.
+        python3 -m venv "$RUNNER_TEMP/bindings-venv"
+        "$RUNNER_TEMP/bindings-venv/bin/python" -m pip install -r DiligentFX/BuildTools/Bindings/requirements.txt
+        binding_args=(
+          -DRADIENT_GENERATE_BINDINGS=ON
+          "-DRADIENT_BINDINGS_PYTHON_EXECUTABLE=$RUNNER_TEMP/bindings-venv/bin/python"
+          -DRADIENT_BINDINGS_LIBCLANG=/usr/lib/llvm-22/lib/libclang-22.so.1
+          "-DRADIENT_BINDINGS_NODE_EXECUTABLE=$(command -v node)"
+        )
+        echo "RADIENT_BINDINGS_CMAKE_ARGS=${binding_args[*]}" >> "$GITHUB_ENV"
+
+    - name: Build JavaScript binding tests
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        BUILD_TYPE: ${{ inputs.build_type }}
+      run: |
+        emcmake cmake -S DiligentFX/BuildTools/Bindings/javascript -B "$RUNNER_TEMP/binding-js" -G Ninja \
+          -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+          -DBINDINGS_PYTHON_EXECUTABLE="$RUNNER_TEMP/bindings-venv/bin/python" \
+          -DBINDINGS_LIBCLANG=/usr/lib/llvm-22/lib/libclang-22.so.1 \
+          -DBINDINGS_NODE_EXECUTABLE="$(command -v node)"
+        cmake --build "$RUNNER_TEMP/binding-js" --target BindingTestsWasm --parallel "$(nproc)"
+
+    - name: Test JavaScript bindings
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        export BINDINGS_TEST_BROWSER_EXECUTABLE="$(command -v google-chrome)"
+        ctest --test-dir "$RUNNER_TEMP/binding-js" --verbose --output-on-failure --no-tests=error
+
+    - name: Configure CMake
+      if:   success()
+      uses: DiligentGraphics/github-action/configure-cmake@v39
+      with:
+        build-type: ${{ inputs.build_type }}
+        cmake-args: ${{ inputs.cmake_args }} ${{ env.RADIENT_BINDINGS_CMAKE_ARGS }} -DDILIGENT_BUILD_FX_TESTS=ON -DDILIGENT_EMSCRIPTEN_STRIP_DEBUG_INFO=ON
+
+    - name: Build
+      id: build
+      if:   success()
+      uses: DiligentGraphics/github-action/build@v39
+
+    - name: Test Radient CPU in Chrome
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      timeout-minutes: 20
+      uses: DiligentGraphics/github-action/run-radient-cpu-browser-tests@v39
+      with:
+        artifact-name: RadientCPU-Chrome-${{runner.os}}-${{inputs.build_type}}
+
+    - name: Test Radient WebGPU in Chrome
+      if: ${{ !cancelled() && runner.os != 'macOS' && steps.build.outcome == 'success' }}
+      timeout-minutes: 20
+      uses: DiligentGraphics/github-action/run-radient-gpu-browser-tests@v39
+      with:
+        artifact-name: RadientWebGPU-Chrome-${{runner.os}}-${{inputs.build_type}}
+
+    - name: Build Radient bindings
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # Reuse the Radient library and dependencies from the main build.
+        cmake --build "$DILIGENT_BUILD_DIR" --config "$DILIGENT_BUILD_TYPE" \
+          --target RadientWasm RadientBrowserRenderTest --parallel "$(nproc)"
+
+    - name: Test Radient bindings
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        ctest --test-dir "$DILIGENT_BUILD_DIR/DiligentFX/Radient/bindings" \
+          -C "$DILIGENT_BUILD_TYPE" -LE Browser --verbose --output-on-failure --no-tests=error
+
+    - name: Checkout Radient environment maps
+      if: runner.os == 'Linux'
+      uses: actions/checkout@v6
+      with:
+        repository: DiligentGraphics/DiligentTestData
+        ref: radient
+        path: DiligentTestData
+        sparse-checkout: Environments
+
+    - name: Clone glTF Sample Assets
+      if: runner.os == 'Linux'
+      uses: actions/checkout@v6
+      with:
+        repository: KhronosGroup/glTF-Sample-Assets
+        ref: ${{env.DILIGENT_GLTF_SAMPLE_ASSETS_COMMIT}}
+        path: glTF-Sample-Assets
+
+    - name: Test Radient JavaScript bindings and capture images in Chrome
+      id: browser_render
+      if: runner.os == 'Linux'
+      uses: DiligentGraphics/github-action/run-radient-render-browser-tests@v40
+      with:
+        models-path: ${{github.workspace}}/glTF-Sample-Assets
+        assets-path: ${{github.workspace}}/DiligentTestData
+        golden-image-mode: update
+        artifact-name: RadientBrowserTests-${{inputs.build_type}}
+
+    - name: Upload Radient Render Images
+      id: upload_captures
+      if: ${{ !cancelled() && steps.browser_render.outcome != 'skipped' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: RadientRenderImages-Chrome-${{inputs.build_type}}
+        path: DiligentTestData/GoldenImages
+        if-no-files-found: error
+
+    # Reuse the tested Release SDK; publishing will consume this exact tarball.
+    - name: Package and validate Radient npm SDK
+      if: ${{ success() && runner.os == 'Linux' && inputs.build_type == 'Release' }}
+      uses: DiligentGraphics/github-action/package-radient-npm@v39
+      with:
+        artifact-name: RadientNpmPackage
+
+  compare:
+    needs: build
+    # Compare uploaded captures even if another test failed in this configuration.
+    if: ${{ !cancelled() && needs.build.outputs.capture_upload == 'success' }}
+    uses: ./.github/workflows/compare-radient-images.yml
+    with:
+      configuration: Chrome-${{ inputs.build_type }}
+      manifests: manifest_chrome_wgpu.json

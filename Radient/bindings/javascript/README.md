@@ -589,8 +589,10 @@ the reference directory, for example for a future `GoldenImages/Safari/GLTF`
 baseline in the same branch.
 
 Run `ctest -R Radient-Browser-GoldenImages --verbose` from the bindings build
-directory. The Emscripten workflow supplies Chrome/SwiftShader options and uploads
-the rendered images, differences, and `results.json` with capture/case/total timings.
+directory. The Emscripten workflow runs Chrome/SwiftShader in `update` mode.
+The browser test artifact contains the logs and `results.json` with capture,
+case, and total timings. A [separate comparison job](../../../Tests/README.md#comparing-ci-captures-again)
+checks the captured PNGs against the current references and uploads differences.
 
 Use `--filter 'Animated*'` to narrow a local run. Set `--golden_image_mode`
 (also `--golden-image-mode` or `RADIENT_BROWSER_TEST_GOLDEN_IMAGE_MODE` for CTest)
