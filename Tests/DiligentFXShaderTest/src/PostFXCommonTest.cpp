@@ -148,18 +148,31 @@ TEST(SSRReprojection, OrthographicCameraRotation)
     }
 }
 
-// Preserve the perspective path's radial distance for an off-axis reflection.
-TEST(SSRReprojection, PerspectiveDistance)
+// A horizontal camera translation exposes an incorrect virtual depth through off-axis parallax.
+TEST(SSRReprojection, PerspectiveCameraTranslation)
 {
-    const Diligent::float4x4 Proj   = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 9, false);
-    const float3             Result = SSRReprojection::ReprojectReflection(
-        {1439, 180}, 0.75f, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(Proj));
+    const float              Translation = 0.1f;
+    const Diligent::float4x4 PrevView    = Diligent::float4x4::Translation(Translation, 0, 0);
+    for (bool Reversed : {false, true})
+    {
+        const Diligent::float4x4 Proj         = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, Reversed ? 9.f : 1.f, Reversed ? 1.f : 9.f, false);
+        const Diligent::float4x4 PrevViewProj = PrevView * Proj;
+        const float              Depth        = Reversed ? 0.25f : 0.75f;
 
-    // Depth 0.75 corresponds to view Z = 3 for this frustum.
-    const float X    = (1439.5f / 960 - 1) * 3 / Proj.m00;
-    const float Y    = (1 - 180.5f / 540) * 3 / Proj.m11;
-    const float HitZ = std::sqrt(X * X + Y * Y + 3 * 3) + 0.5f;
-    EXPECT_NEAR(Result.z, Proj.m22 + Proj.m32 / HitZ, 1e-6f);
+        // The surface is at Z = 3. Only the axial component of the ray length increases Z.
+        const float X    = (1439.5f / 960 - 1) / Proj.m00;
+        const float Y    = (1 - 180.5f / 540) / Proj.m11;
+        const float RayZ = 1 / std::sqrt(X * X + Y * Y + 1);
+        for (float HitDistance : {0.f, 0.5f})
+        {
+            const float3 Result = SSRReprojection::ReprojectReflection(
+                {1439, 180}, Depth, HitDistance, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj));
+            const float HitZ = 3 + HitDistance * RayZ;
+            EXPECT_NEAR(Result.x, 1439.5f + 960 * Proj.m00 * Translation / HitZ, 1e-3f);
+            EXPECT_NEAR(Result.y, 180.5f, 1e-3f);
+            EXPECT_NEAR(Result.z, Proj.m22 + Proj.m32 / HitZ, 1e-6f);
+        }
+    }
 }
 
 using MirrorShader = decltype(&SSR::TraceMirror);

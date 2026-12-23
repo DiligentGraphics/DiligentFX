@@ -109,9 +109,14 @@ float ComputeResolvedDepth(float3 PositionWS, float SurfaceDepth, float SurfaceH
         float DepthScale = MATRIX_ELEMENT(g_Camera.mProj, 2, 2) * F3NDC_XYZ_TO_UVD_SCALE.z;
         return SurfaceDepth + SurfaceHitDistance * DepthScale;
     }
-
-    float CameraSurfaceDistance = distance(g_Camera.f4Position.xyz, PositionWS);
-    return CameraZToDepth(CameraSurfaceDistance + SurfaceHitDistance, g_Camera.mProj);
+    else
+    {
+        // Along a perspective ray, view-space Z scales in proportion to the distance from the camera.
+        float SurfaceZ              = DepthToCameraZ(SurfaceDepth, g_Camera.mProj);
+        float CameraSurfaceDistance = distance(g_Camera.f4Position.xyz, PositionWS);
+        float HitZ                  = SurfaceZ * (1.0 + SurfaceHitDistance / CameraSurfaceDistance);
+        return CameraZToDepth(HitZ, g_Camera.mProj);
+    }
 }
 
 float3 ScreenSpaceToWorldSpace(float3 ScreenCoordUV)
