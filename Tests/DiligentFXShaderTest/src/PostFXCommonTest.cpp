@@ -108,7 +108,7 @@ void CheckMirrorMiss(MirrorShader Trace, const Diligent::float4x4& Proj, float T
     float4   Specular{};
     float4   DirectionPDF{};
     uint32_t DepthReads = 0;
-    Trace(ToShaderMatrix(Proj), {Tilt, 0, -1}, {55.5f, 216.5f}, &Specular, &DirectionPDF, &DepthReads);
+    Trace(ToShaderMatrix(Proj), {Tilt, 0, -1}, {55.5f, 216.5f}, 0.5f, &Specular, &DirectionPDF, &DepthReads);
 
     EXPECT_EQ(DepthReads, 1u); // Only the ray origin.
     for (size_t i = 0; i < 4; ++i)
@@ -144,18 +144,45 @@ TEST(SSRIntersection, NearPlaneExit)
     for (bool Reversed : {false, true})
     {
         const MirrorShader        Trace = Reversed ? SSRReversedDepth::TraceMirror : SSR::TraceMirror;
-        const Matrix<float, 4, 4> Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, Reversed ? 100 : 0, Reversed ? 0 : 100, false));
+        const Matrix<float, 4, 4> Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, Reversed ? 100.f : 0.f, Reversed ? 0.f : 100.f, false));
         for (float Tilt : {0.000061f, 0.0001f})
         {
             float4   Specular{};
             float4   DirectionPDF{};
             uint32_t DepthReads = 0;
-            Trace(Proj, {Tilt, 0, -1}, {55.5f, 216.5f}, &Specular, &DirectionPDF, &DepthReads);
+            Trace(Proj, {Tilt, 0, -1}, {55.5f, 216.5f}, 0.5f, &Specular, &DirectionPDF, &DepthReads);
             EXPECT_GT(DepthReads, 1u);
             EXPECT_LE(DepthReads, 6u);
             EXPECT_EQ(Specular.w, 0);
             EXPECT_GE(DirectionPDF.z, -50);
             EXPECT_LT(DirectionPDF.z, 0);
+            EXPECT_GT(DirectionPDF.w, 0);
+        }
+    }
+}
+
+// From the last pixel, the ray reaches the screen edge after about 5 units.
+// Starting 1 unit from the near plane crosses that plane first. Both misses need a direction for reconstruction.
+TEST(SSRIntersection, ImmediateExit)
+{
+    for (bool Reversed : {false, true})
+    {
+        const MirrorShader        Trace = Reversed ? SSRReversedDepth::TraceMirror : SSR::TraceMirror;
+        const Matrix<float, 4, 4> Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, Reversed ? 100.f : 0.f, Reversed ? 0.f : 100.f, false));
+        for (float ViewZ : {50.f, 1.f})
+        {
+            const float Depth = Reversed ? 1 - ViewZ / 100 : ViewZ / 100;
+            float4      Specular{};
+            float4      DirectionPDF{};
+            uint32_t    DepthReads = 0;
+            Trace(Proj, {0.0001f, 0, -1}, {1919.5f, 216.5f}, Depth, &Specular, &DirectionPDF, &DepthReads);
+
+            EXPECT_EQ(DepthReads, 1u);
+            EXPECT_EQ(Specular.w, 0);
+            EXPECT_GT(DirectionPDF.x, 0);
+            EXPECT_LE(DirectionPDF.x, 0.5f * 4 / 1920);
+            EXPECT_GE(DirectionPDF.z, -ViewZ);
+            EXPECT_LT(DirectionPDF.z, -1e-6f);
             EXPECT_GT(DirectionPDF.w, 0);
         }
     }
@@ -179,7 +206,7 @@ TEST(SSRIntersection, SingleAxisMotion)
         float4   Specular{};
         float4   DirectionPDF{};
         uint32_t DepthReads = 0;
-        SSR::TraceMirror(Proj, Normal, {1915.5f, 4.5f}, &Specular, &DirectionPDF, &DepthReads);
+        SSR::TraceMirror(Proj, Normal, {1915.5f, 4.5f}, 0.5f, &Specular, &DirectionPDF, &DepthReads);
         EXPECT_GT(DepthReads, 1u);
         EXPECT_LE(DepthReads, 6u);
         EXPECT_EQ(Specular.w, 0);

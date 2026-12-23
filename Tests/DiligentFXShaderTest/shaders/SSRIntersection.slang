@@ -41,7 +41,7 @@ export __extern_cpp bool TraceDepthPlane(float3 Origin, float3 Direction, uint M
     return ValidHit;
 }
 
-export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 Pixel,
+export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 Pixel, float Depth,
                                     out float4 Specular, out float4 DirectionPDF, uint* DepthReads)
 {
     IntersectionContext Context = (IntersectionContext)0;
@@ -52,7 +52,7 @@ export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 
 
     Context.g_SSRAttribs.MaxTraversalIntersections = 128;
     Context.g_SSRAttribs.DepthBufferThickness     = 0.025;
-    Context.g_TextureDepthHierarchy.Value         = 0.5;
+    Context.g_TextureDepthHierarchy.Value         = Depth;
     Context.g_TextureDepthHierarchy.LoadCount     = DepthReads;
     Context.g_TextureNormal.Value                 = Normal;
 

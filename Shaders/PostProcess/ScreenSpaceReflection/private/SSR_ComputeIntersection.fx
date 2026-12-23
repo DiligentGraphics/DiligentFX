@@ -172,7 +172,9 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
     float3 Position;
     InitialAdvanceRay(Origin, Direction, InvDirection, CurrentMipResolution, InvCurrentMipResolution, FloorOffset, UVOffset, Position, CurrentT);
 
-    float LastSampleT = 0.0;
+    // If the first step leaves the frustum, use the midpoint to the exit.
+    // A zero-length miss would lose its weight in spatial reconstruction.
+    float LastSampleT = 0.5 * MaxT;
     uint Idx = 0u;
     while (Idx < MaxTraversalIntersections && CurrentMip >= MostDetailedMip && CurrentT < MaxT)
     {
