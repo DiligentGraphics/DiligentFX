@@ -69,6 +69,20 @@ endfunction()
 
 add_cpu_shader(PostFXCommon shaders/PostFXCommon.slang)
 
+set(SSR_INCLUDE_DIRS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/Common/private"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/ScreenSpaceReflection/public"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/ScreenSpaceReflection/private"
+)
+add_cpu_shader(SSRIntersection shaders/SSRIntersection.slang
+    INCLUDE_DIRS ${SSR_INCLUDE_DIRS}
+    DEFINES SSR_OPTION_INVERTED_DEPTH=0 SSR_OPTION_HALF_RESOLUTION=0 SSR_OPTION_PREVIOUS_FRAME=0
+)
+add_cpu_shader(SSRIntersectionReversedDepth shaders/SSRIntersection.slang
+    INCLUDE_DIRS ${SSR_INCLUDE_DIRS}
+    DEFINES SSR_OPTION_INVERTED_DEPTH=1 SSR_OPTION_HALF_RESOLUTION=0 SSR_OPTION_PREVIOUS_FRAME=0
+)
+
 set(PBR_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/public")
 set(PBR_SHADER_PRIVATE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/private")
 add_cpu_shader(PBRCommon shaders/PBRCommon.slang

@@ -93,6 +93,11 @@ float3 ProjectPosition(float3 Origin, float4x4 Transform)
 
 float3 ProjectDirection(float3 Origin, float3 Direction, float3 OriginSS, float4x4 Mat)
 {
+    // Orthographic projection is affine. Project the direction directly so rounding
+    // in the two screen positions cannot introduce spurious motion along X or Y.
+    if (MATRIX_ELEMENT(Mat, 3, 3) != 0.0)
+        return mul(float4(Direction, 0.0), Mat).xyz * F3NDC_XYZ_TO_UVD_SCALE;
+
     return ProjectPosition(Origin + Direction, Mat) - OriginSS;
 }
 

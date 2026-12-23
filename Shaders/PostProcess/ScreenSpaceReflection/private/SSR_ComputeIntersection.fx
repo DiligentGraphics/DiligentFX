@@ -302,8 +302,19 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
     float3 ViewVS = GetViewDirectionVS(RayOriginVS, g_Camera.mProj);
     float4 RayDirectionVS = SampleReflectionVector(ViewVS, NormalVS, Roughness, int2(VSOut.f4PixelPos.xy));
     float3 RayDirectionSS = ProjectDirection(RayOriginVS, RayDirectionVS.xyz, RayOriginSS, g_Camera.mProj);
-    float3 RayDirectionWS = mul(float4(RayDirectionVS.xyz, 0.0), g_Camera.mViewInv).xyz;
 
+    // A ray that moves at most one pixel across the entire depth range cannot
+    // pass ValidateHit's two-pixel test. Advancing it can overflow the ray length.
+    float2 PixelStep = abs(RayDirectionSS.xy) * g_Camera.f4ViewportSize.xy;
+    PSOutput Output;
+    if (max(PixelStep.x, PixelStep.y) <= abs(RayDirectionSS.z))
+    {
+        Output.Specular     = float4(0.0, 0.0, 0.0, 0.0);
+        Output.DirectionPDF = float4(0.0, 0.0, 0.0, 0.0);
+        return Output;
+    }
+
+    float3 RayDirectionWS = mul(float4(RayDirectionVS.xyz, 0.0), g_Camera.mViewInv).xyz;
     bool ValidHit = false;
     float3 SurfaceHitSS = HierarchicalRaymarch(RayOriginSS, RayDirectionSS, g_Camera.f4ViewportSize.xy, MostDetailedMip, g_SSRAttribs.MaxTraversalIntersections, ValidHit);
     float3 SurfaceHitVS = ScreenXYDepthToViewSpace(SurfaceHitSS, g_Camera.mProj);
@@ -323,7 +334,6 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
     float InvSqrtPDF = rsqrt(max(RayDirectionVS.w, 1e-5));
 
     //TODO: Try to store inverse RayDirectionWS for more accuracy.
-    PSOutput Output;
     Output.Specular = float4(ReflectionRadiance, Confidence);
     Output.DirectionPDF = float4(RayDirectionWS * distance(SurfaceHitVS, RayOriginVS), InvSqrtPDF);
     return Output;

@@ -37,6 +37,16 @@ namespace PostFX
 #include <PostFXCommon.inc>
 }
 
+namespace SSR
+{
+#include <SSRIntersection.inc>
+}
+
+namespace SSRReversedDepth
+{
+#include <SSRIntersectionReversedDepth.inc>
+}
+
 Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Projection)
 {
     Matrix<float, 4, 4> Result;
@@ -89,6 +99,57 @@ TEST(PostFXCommon, PerspectiveViewDirection)
 {
     const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 2, false));
     ExpectNear(PostFX::ReconstructViewDirection({0.75f, 0.25f, 1}, Proj), {-2.f / 3, -1.f / 3, -2.f / 3});
+}
+
+using MirrorShader = decltype(&SSR::TraceMirror);
+
+void CheckMirrorMiss(MirrorShader Trace, const Diligent::float4x4& Proj, float Tilt = 0)
+{
+    float4   Specular{};
+    float4   DirectionPDF{};
+    uint32_t DepthReads = 0;
+    Trace(ToShaderMatrix(Proj), {Tilt, 0, -1}, {55.5f, 216.5f}, &Specular, &DirectionPDF, &DepthReads);
+
+    EXPECT_EQ(DepthReads, 1u); // Only the ray origin.
+    for (size_t i = 0; i < 4; ++i)
+    {
+        EXPECT_EQ(Specular[i], 0);
+        EXPECT_EQ(DirectionPDF[i], 0);
+    }
+}
+
+// Reject stationary and subpixel reflections before traversal for both depth conventions.
+TEST(SSRIntersection, OrthographicMirror)
+{
+    for (float Tilt : {0.f, 1e-7f})
+    {
+        CheckMirrorMiss(SSR::TraceMirror, Diligent::float4x4::Ortho(4, 2, 0, 100, false), Tilt);
+        CheckMirrorMiss(SSRReversedDepth::TraceMirror, Diligent::float4x4::Ortho(4, 2, 100, 0, false), Tilt);
+    }
+}
+
+// A long depth range magnifies any spurious XY motion from reprojecting a jittered position.
+TEST(SSRIntersection, JitteredOrthographicMirror)
+{
+    Diligent::float4x4 Proj = Diligent::float4x4::Ortho(4, 2, 0, 1e6f, false);
+    Proj.m30                = 0.00037f;
+    Proj.m31                = -0.000213f;
+    CheckMirrorMiss(SSR::TraceMirror, Proj);
+}
+
+// Motion along either screen axis alone is sufficient to reach another pixel.
+TEST(SSRIntersection, SingleAxisMotion)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, 0, 100, false));
+    for (const float3& Normal : {float3{0.6f, 0, -0.8f}, float3{0, 0.6f, -0.8f}})
+    {
+        float4   Specular{};
+        float4   DirectionPDF{};
+        uint32_t DepthReads = 0;
+        SSR::TraceMirror(Proj, Normal, {55.5f, 216.5f}, &Specular, &DirectionPDF, &DepthReads);
+        EXPECT_GT(DepthReads, 1u);
+        EXPECT_GT(DirectionPDF.w, 0);
+    }
 }
 
 } // namespace
