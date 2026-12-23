@@ -62,3 +62,13 @@ jobs:
       uses: DiligentGraphics/github-action/run-radient-android-tests@v39
       with:
         artifact-name: RadientAndroid-${{matrix.arch}}-${{matrix.build_type}}
+
+  status:
+    name: Android CI Status
+    needs: build
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+    - name: Check job results
+      run: test "${{ needs.build.result }}" = success

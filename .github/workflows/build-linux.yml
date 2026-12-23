@@ -79,3 +79,15 @@ jobs:
       cc:              ${{ matrix.cc }}
       cxx:             ${{ matrix.cxx }}
       sanitizer:       ${{ matrix.sanitizer || '' }}
+
+  status:
+    name: Linux CI Status
+    needs: [precheks, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+    - name: Check job results
+      run: |
+        test "${{ needs.precheks.result }}" = success
+        test "${{ needs.build.result }}" = success

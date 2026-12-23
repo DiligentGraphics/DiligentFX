@@ -34,3 +34,13 @@ jobs:
       os:         ${{ matrix.os }}
       build_type: ${{ matrix.build_type }}
       cmake_args: ${{ matrix.cmake_args }}
+
+  status:
+    name: Emscripten CI Status
+    needs: build
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+    - name: Check job results
+      run: test "${{ needs.build.result }}" = success

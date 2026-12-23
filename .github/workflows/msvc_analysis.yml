@@ -74,3 +74,13 @@ jobs:
       with:
         name: sarif-file
         path: ${{ steps.run-analysis.outputs.sarif }}
+
+  status:
+    name: MSVC Analysis Status
+    needs: run-analysis
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+    - name: Check job results
+      run: test "${{ needs.run-analysis.result }}" = success

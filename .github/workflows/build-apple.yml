@@ -83,3 +83,15 @@ jobs:
     - name: RadientTest
       if:   ${{ success() && matrix.platform == 'MacOS' }}
       uses: DiligentGraphics/github-action/run-radient-tests@v39
+
+  status:
+    name: Apple CI Status
+    needs: [precheks, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+    - name: Check job results
+      run: |
+        test "${{ needs.precheks.result }}" = success
+        test "${{ needs.build.result }}" = success

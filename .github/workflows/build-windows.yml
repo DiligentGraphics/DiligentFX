@@ -83,3 +83,15 @@ jobs:
       build_type:      ${{ matrix.build_type }}
       cmake_generator: ${{ matrix.cmake_generator }}
       cmake_args:      ${{ matrix.cmake_args }}
+
+  status:
+    name: Windows CI Status
+    needs: [precheks, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+    - name: Check job results
+      run: |
+        test "${{ needs.precheks.result }}" = success
+        test "${{ needs.build.result }}" = success
