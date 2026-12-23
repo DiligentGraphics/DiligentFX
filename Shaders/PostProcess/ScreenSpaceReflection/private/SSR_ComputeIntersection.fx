@@ -315,7 +315,7 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
 
     float3 ViewVS = GetViewDirectionVS(RayOriginVS, g_Camera.mProj);
     float4 RayDirectionVS = SampleReflectionVector(ViewVS, NormalVS, Roughness, int2(VSOut.f4PixelPos.xy));
-    float3 RayDirectionSS = ProjectDirection(RayOriginVS, RayDirectionVS.xyz, RayOriginSS, g_Camera.mProj);
+    float3 RayDirectionSS = ProjectDirection(RayDirectionVS.xyz, RayOriginSS, g_Camera.mProj);
 
     // A ray that moves at most one pixel across the entire depth range cannot
     // pass ValidateHit's two-pixel test. Advancing it can overflow the ray length.

@@ -108,6 +108,21 @@ TEST(PostFXCommon, PerspectiveViewDirection)
     ExpectNear(PostFX::ReconstructViewDirection({0.75f, 0.25f, 1}, Proj), {-2.f / 3, -1.f / 3, -2.f / 3});
 }
 
+// Compare against a short step in front of the camera even when a unit step crosses the camera plane.
+TEST(PostFXCommon, PerspectiveRayDirection)
+{
+    for (bool Reversed : {false, true})
+    {
+        const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, Reversed ? 10.f : 0.1f, Reversed ? 0.1f : 10.f, false));
+        for (float ViewZ : {0.5f, 0.8f, 2.f})
+        {
+            float3       ShortStepDirection{};
+            const float3 Direction = PostFX::ProjectRayDirection({0.1f, 0.125f, ViewZ}, {0.6f, 0, -0.8f}, Proj, &ShortStepDirection);
+            ExpectNear(Direction, ShortStepDirection, 1e-5f);
+        }
+    }
+}
+
 // A camera looking along +X has parallel -X view directions only in orthographic projection.
 TEST(PostFXCommon, WorldSpaceViewDirection)
 {

@@ -12,6 +12,13 @@ export __extern_cpp float3 ReconstructViewDirection(float3 Coord, float4x4 Proje
     return GetViewDirectionVS(PositionVS, Projection);
 }
 
+export __extern_cpp float3 ProjectRayDirection(float3 Origin, float3 Direction, float4x4 Projection, out float3 ShortStepDirection)
+{
+    float3 OriginSS = ProjectPosition(Origin, Projection);
+    ShortStepDirection = normalize(ProjectPosition(Origin + 0.125 * Direction, Projection) - OriginSS);
+    return normalize(ProjectDirection(Direction, OriginSS, Projection));
+}
+
 export __extern_cpp float3 WorldSpaceViewDirection(float3 PositionWS, float3 CameraPosWS, float4x4 ViewInv, float4x4 Projection)
 {
     return GetViewDirectionWS(PositionWS, CameraPosWS, ViewInv, Projection);

@@ -91,14 +91,14 @@ float3 ProjectPosition(float3 Origin, float4x4 Transform)
     return Projected.xyz;
 }
 
-float3 ProjectDirection(float3 Origin, float3 Direction, float3 OriginSS, float4x4 Mat)
+// Project the ray direction without projecting a point that may be on or behind the camera.
+float3 ProjectDirection(float3 Direction, float3 OriginSS, float4x4 Mat)
 {
-    // Orthographic projection is affine. Project the direction directly so rounding
-    // in the two screen positions cannot introduce spurious motion along X or Y.
-    if (MATRIX_ELEMENT(Mat, 3, 3) != 0.0)
-        return mul(float4(Direction, 0.0), Mat).xyz * F3NDC_XYZ_TO_UVD_SCALE;
-
-    return ProjectPosition(Origin + Direction, Mat) - OriginSS;
+    float4 ClipDirection = mul(float4(Direction, 0.0), Mat);
+    float3 OriginNDC     = float3(TexUVToNormalizedDeviceXY(OriginSS.xy), DepthToNormalizedDeviceZ(OriginSS.z));
+    // Differentiate clip.xyz / clip.w along the ray. The positive 1 / origin.w scale
+    // does not affect the direction. For orthographic projections, ClipDirection.w is zero.
+    return (ClipDirection.xyz - OriginNDC * ClipDirection.w) * F3NDC_XYZ_TO_UVD_SCALE;
 }
 
 float3 InvProjectPosition(float3 Coord, float4x4 Transform)
