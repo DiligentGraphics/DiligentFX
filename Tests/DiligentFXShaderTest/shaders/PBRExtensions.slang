@@ -17,7 +17,7 @@ struct TransmissionContext
 };
 
 export __extern_cpp float TransmissionWeight(float IOR, float3 Specular, float3 BaseColor,
-                                            float Metallic, float Transmission, float3 View,
+                                            float Metallic, float Roughness, float Transmission, float3 View,
                                             float3 SheenColor, float SheenRoughness,
                                             Texture2D GGX, Texture2D Sheen, TextureCube Environment,
                                             SamplerState Sampler, out float3 Reflected)
@@ -28,7 +28,7 @@ export __extern_cpp float TransmissionWeight(float IOR, float3 Specular, float3 
     Shading.BaseLayer.Normal   = N;
     Shading.BaseLayer.NdotV    = dot_sat(N, View);
     Shading.BaseLayer.Metallic = Metallic;
-    Shading.BaseLayer.Srf      = GetSurfaceReflectanceMR(BaseColor, Metallic, 1.0, GetBaseDielectricF0(IOR), Specular, 1.0);
+    Shading.BaseLayer.Srf      = GetSurfaceReflectanceMR(BaseColor, Metallic, Roughness, GetBaseDielectricF0(IOR), Specular, 1.0);
     Shading.Transmission       = Transmission;
     Shading.Sheen.Color        = SheenColor;
     Shading.Sheen.Roughness    = SheenRoughness;
@@ -53,10 +53,11 @@ export __extern_cpp float TransmissionWeight(float IOR, float3 Specular, float3 
 export __extern_cpp float IridescentTransmission(float3 Film, float Factor)
 {
     SurfaceShadingInfo Shading = (SurfaceShadingInfo)0;
-    Shading.Transmission                     = 1.0;
-    Shading.BaseLayer.NdotV                  = 1.0;
-    Shading.BaseLayer.Srf.IridescenceFresnel = Film;
-    Shading.BaseLayer.Srf.IridescenceFactor  = Factor;
+    Shading.Transmission                               = 1.0;
+    Shading.BaseLayer.NdotV                            = 1.0;
+    Shading.BaseLayer.Srf.DielectricIridescenceFresnel = Film;
+    Shading.BaseLayer.Srf.IridescenceFresnel           = Film;
+    Shading.BaseLayer.Srf.IridescenceFactor            = Factor;
     TransmissionContext Context = (TransmissionContext)0;
     return Context.GetTransmissionWeight(Shading, GetDefaultSurfaceLightingInfo());
 }
@@ -153,21 +154,25 @@ export __extern_cpp float3 Transmitted(float IOR, float Thickness, float Attenua
 }
 
 export __extern_cpp float3 IridescentIBL(float Metallic, float SpecularColor, float SpecularWeight,
-                                       float Thickness, out float3 Film)
+                                       float Thickness, out float3 Film, out float2 LayerWeights)
 {
     float3 BaseColor = float3(0.8, 0.3, 0.1);
     float3 Specular  = float3(SpecularColor, SpecularColor, SpecularColor);
     SurfaceReflectanceInfo Srf = GetSurfaceReflectanceMR(BaseColor, Metallic, 0.6, GetBaseDielectricF0(2.0),
                                                         Specular, SpecularWeight);
-    Film = EvalIridescence(1.0, 1.3, 0.6, Thickness, Srf.DielectricF0, BaseColor, Metallic);
+    Film = EvalIridescence(1.0, 1.3, 0.6, Thickness, Srf.DielectricF0, BaseColor, Metallic,
+                           Srf.DielectricIridescenceFresnel);
     Srf.IridescenceFresnel = Film;
     Srf.IridescenceFactor  = 1.0;
 
     IBLSamplingInfo Info = (IBLSamplingInfo)0;
     Info.NdotV      = 0.6;
     Info.PreIntBRDF = float2(0.6, 0.1);
-    float3 Single = GetIBLSingleScattering(Srf, Info);
-    return Single + GetIBLMultipleScattering(Srf, Info, Single);
+    float3 Single      = GetIBLSingleScattering(Srf, Info);
+    float3 Reflectance = Single + GetIBLMultipleScattering(Srf, Info, Single);
+    LayerWeights.x = GetDielectricLayerWeight(Srf, Info.NdotV);
+    LayerWeights.y = GetIBLDielectricLayerWeight(Srf, Info, Metallic, Reflectance);
+    return Reflectance;
 }
 
 // Give each underlying layer a different channel to check how the coat covers them.

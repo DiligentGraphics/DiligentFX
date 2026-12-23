@@ -101,6 +101,89 @@ TEST(PBRShading, MatchedDielectricIBL)
     }
 }
 
+// Single scattering loses light to masking. Multiple scattering restores white
+// for pure dielectrics, pure metals and all mixtures at zero roughness.
+void CheckOpaqueWhiteFurnace(const WhiteFurnaceSample& Sample, float IOR)
+{
+    IBLParameters Params;
+    Params.IOR              = IOR;
+    Params.Roughness        = Sample.Roughness;
+    Params.View             = Sample.View;
+    Params.PreintegratedGGX = Sample.PreintegratedGGX;
+
+    const float A   = Sample.PreintegratedGGX.x;
+    const float B   = Sample.PreintegratedGGX.y;
+    const float Ess = A + B;
+    ASSERT_GT(Ess, 0);
+
+    const float R                = (IOR - 1) / (IOR + 1);
+    const float F0               = R * R;
+    const float F90              = IOR == 1 ? 0.0f : 1.0f;
+    const float DielectricSingle = F0 * A + F90 * B;
+    for (float Metallic : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f})
+    {
+        SCOPED_TRACE(Metallic);
+        Params.Metallic        = Metallic;
+        const float Dielectric = 1 - Metallic;
+        const float Specular   = Dielectric * DielectricSingle + Metallic * Ess;
+        const float Single     = Specular + Dielectric * (1 - DielectricSingle / Ess);
+        ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL), {Single, Single, Single});
+
+        const float3 Multiple = Params.Evaluate(MultipleScattering::EvaluateIBL);
+        if (Sample.Roughness == 0 || Metallic == 0 || Metallic == 1)
+        {
+            ExpectNear(Multiple, {1, 1, 1});
+            continue;
+        }
+
+        // Mixing reflectances before summing the specular bounces underestimates
+        // rough partial metals. Bound the loss by that approximation and allow
+        // a future implementation that conserves all the energy.
+        const float DielectricAvg = (20 * F0 + F90) / 21;
+        const float MixedAvg      = Dielectric * DielectricAvg + Metallic;
+        const float Diffuse       = Dielectric * (1 - DielectricSingle / (1 - (1 - Ess) * DielectricAvg));
+        const float LowerBound    = Diffuse + Specular / (1 - (1 - Ess) * MixedAvg);
+        for (size_t c = 0; c < 3; ++c)
+        {
+            EXPECT_GE(Multiple[c], LowerBound - Epsilon);
+            EXPECT_LE(Multiple[c], 1 + Epsilon);
+        }
+    }
+}
+
+// Sweep the production GGX LUT from head-on to grazing views in both scattering modes.
+TEST(PBRShading, OpaqueWhiteFurnace)
+{
+    for (const WhiteFurnaceSample& Sample : GetWhiteFurnaceSamples())
+    {
+        SCOPED_TRACE(Sample.Roughness);
+        SCOPED_TRACE(Sample.View.z);
+        for (float IOR : {1.0f, 1.5f, 2.0f})
+        {
+            SCOPED_TRACE(IOR);
+            CheckOpaqueWhiteFurnace(Sample, IOR);
+        }
+    }
+}
+
+// Fresnel attenuates the substrate even at grazing angles. With single scattering,
+// halving the GGX weights reduces the reflected light but leaves the diffuse term unchanged.
+TEST(PBRShading, SingleScatteringDiffuse)
+{
+    IBLParameters Params;
+    Params.BaseColor           = {1, 0.5f, 0};
+    Params.View                = {0.96f, 0, 0.28f};
+    Params.Roughness           = 0;
+    Params.PreintegratedGGX    = {0.8f, 0.2f};
+    constexpr float Reflection = 0.04f * 0.8f + 0.2f;
+    constexpr float Diffuse    = 1 - Reflection;
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL), {1, Reflection + 0.5f * Diffuse, Reflection});
+
+    Params.Roughness        = 0.8f;
+    Params.PreintegratedGGX = {0.4f, 0.1f};
+    ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL), {0.5f * Reflection + Diffuse, 0.5f, 0.5f * Reflection});
+}
+
 // Varying the red metallic component must leave green and blue unchanged.
 TEST(PBRShading, PartialMetalDirectLighting)
 {
@@ -219,6 +302,10 @@ TEST(PBRShading, SpecularWeightMultipleScattering)
     constexpr float Total = First / (1.0f - 3.0f / 140);
     ExpectNear(Params.Evaluate(SingleScattering::EvaluateIBL), {First, First, First});
     ExpectNear(Params.Evaluate(MultipleScattering::EvaluateIBL), {Total, Total, Total});
+
+    // The diffuse substrate receives the energy left after all specular bounces.
+    Params.BaseColor = {1, 0.5f, 0};
+    ExpectNear(Params.Evaluate(MultipleScattering::EvaluateIBL), {1, Total + 0.5f * (1 - Total), Total});
 }
 
 // Half the energy misses the first bounce. The cosine-averaged Schlick reflectances

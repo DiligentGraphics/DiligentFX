@@ -58,6 +58,23 @@ TEST(PBRLighting, NormalIncidence)
     ExpectNear(Metal.Specular, {4 / PI_F, 2 / PI_F, 1 / PI_F});
 }
 
+// At IOR 1.5 the dielectric reflects 4% head-on and 7% at 60 degrees.
+// Only the dielectric fraction contributes diffuse light at either angle.
+TEST(PBRLighting, DielectricDiffuse)
+{
+    const float3 View{0.8660254f, 0, 0.5f};
+    const float3 Light{-0.8660254f, 0, 0.5f};
+    for (float Metallic : {0.0f, 0.5f})
+    {
+        SCOPED_TRACE(Metallic);
+        const BRDF  HeadOn  = Lighting::EvaluateBRDF(White, Metallic, 0.5f, 1.5f, Normal, Normal);
+        const BRDF  Oblique = Lighting::EvaluateBRDF(White, Metallic, 0.5f, 1.5f, View, Light);
+        const float Scale   = (1 - Metallic) / PI_F;
+        EXPECT_NEAR(HeadOn.Diffuse.x, 0.96f * Scale, 1e-6f);
+        EXPECT_NEAR(Oblique.Diffuse.x, 0.93f * Scale, 1e-6f);
+    }
+}
+
 // Swapping the two directions preserves the BRDF but changes the light cosine.
 TEST(PBRLighting, Reciprocity)
 {
@@ -186,3 +203,20 @@ TEST(PBRLighting, SpotCone)
 }
 
 } // namespace
+
+// Integrate each LUT entry once per sweep and reuse it across all materials.
+std::vector<ShaderTest::WhiteFurnaceSample> ShaderTest::GetWhiteFurnaceSamples()
+{
+    std::vector<WhiteFurnaceSample> Samples;
+    for (float Roughness : {0.0f, 0.1f, 0.25f, 0.5f, 0.75f, 1.0f})
+    {
+        // A perfect mirror samples the same half-vector every time.
+        const uint32_t SampleCount = Roughness == 0 ? 1u : 4096u;
+        for (float NdotV : {1.0f, 0.75f, 0.5f, 0.25f, 0.1f})
+        {
+            const float3 View{std::sqrt(1 - NdotV * NdotV), 0, NdotV};
+            Samples.push_back({Roughness, View, Lighting::IntegrateGGX(Roughness, NdotV, SampleCount)});
+        }
+    }
+    return Samples;
+}

@@ -19,6 +19,12 @@ export __extern_cpp BRDF EvaluateBRDF(float3 BaseColor, float Metallic, float Ro
     return Result;
 }
 
+// Use the same GGX integration as the renderer's precomputed BRDF texture.
+export __extern_cpp float2 IntegrateGGX(float Roughness, float NdotV, uint Samples)
+{
+    return IntegrateBRDF(Roughness, NdotV, Samples);
+}
+
 // Compute the actual LUT entry for a metal under uniform white illumination.
 export __extern_cpp float3 IntegrateMetalIBL(float3 BaseColor, float Roughness, float NdotV, uint Samples,
                                             out float3 MultipleScattering)

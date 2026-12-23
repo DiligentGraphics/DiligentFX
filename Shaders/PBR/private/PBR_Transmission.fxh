@@ -30,19 +30,14 @@ float GetTransmissionWeight(in SurfaceShadingInfo Shading, in SurfaceLightingInf
     float TransmissionScale = Lighting.IBLTransmissionScale;
 #else
     // Without the GGX lookup, estimate base-layer reflection with analytical Fresnel.
-    SurfaceReflectanceInfo Srf = Shading.BaseLayer.Srf;
-    float3 Reflectance = SchlickReflection(Shading.BaseLayer.NdotV, Srf.Reflectance0, Srf.Reflectance90);
-#   if ENABLE_IRIDESCENCE
-    Reflectance = lerp(Reflectance, Srf.IridescenceFresnel, Srf.IridescenceFactor);
-#   endif
-    float TransmissionScale = saturate(GetUnreflectedEnergy(Reflectance, 1.0));
+    float TransmissionScale = GetDielectricLayerWeight(Shading.BaseLayer.Srf, Shading.BaseLayer.NdotV);
 #endif
 
 #if ENABLE_SHEEN
     TransmissionScale *= GetSheenAlbedoScaling(Shading.Sheen);
 #endif
 
-    // Only the dielectric fraction transmits, even though we reuse the mixed reflectance.
+    // Only the dielectric fraction transmits.
     return Shading.Transmission * (1.0 - Shading.BaseLayer.Metallic) * TransmissionScale;
 }
 

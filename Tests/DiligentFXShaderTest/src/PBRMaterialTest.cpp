@@ -59,6 +59,7 @@ TEST(PBRMaterial, PartialMetalSpecularFactors)
 {
     const Reflectance Srf = Material::MetallicRoughness({0.8f, 0.4f, 0.2f}, 0.5f, 0.4f, 2, {0.36f, 0.72f, 0.18f}, 0.5f);
     ExpectNear(Srf.DielectricF0, {0.02f, 0.04f, 0.01f});
+    ExpectNear(Srf.DiffuseColor, {0.4f, 0.2f, 0.1f});
     ExpectNear(Srf.F0, {0.41f, 0.22f, 0.105f});
     ExpectNear(Srf.F90, {0.75f, 0.75f, 0.75f});
 }
@@ -98,6 +99,7 @@ TEST(PBRMaterial, SpecularGlossiness)
     const float3      Specular{0.005f, 0.01f, 0};
     float             Metallic = 0;
     const Reflectance Srf      = Material::SpecularGlossiness({1, 1, 1}, Specular, 0.75f, &Metallic);
+    ExpectNear(Srf.DiffuseColor, {1, 1, 1});
     ExpectNear(Srf.F0, Specular);
     ExpectNear(Srf.F90, {0.5f, 0.5f, 0.5f});
     EXPECT_FLOAT_EQ(Srf.Roughness, 0.25f);

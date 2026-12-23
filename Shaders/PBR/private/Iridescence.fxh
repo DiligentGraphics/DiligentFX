@@ -94,13 +94,14 @@ float3 EvalIridescenceForBase(in IridescenceFilm film, float3 baseF0)
     return max(I, float3(0.0, 0.0, 0.0));
 }
 
-float3 EvalIridescence(float  outsideIOR,
-                       float  eta2,
-                       float  cosTheta1,
-                       float  thinFilmThickness,
-                       float3 baseF0,
-                       float3 metallicF0,
-                       float  metallic)
+float3 EvalIridescence(in  float  outsideIOR,
+                       in  float  eta2,
+                       in  float  cosTheta1,
+                       in  float  thinFilmThickness,
+                       in  float3 baseF0,
+                       in  float3 metallicF0,
+                       in  float  metallic,
+                       out float3 dielectricFresnel)
 {
     // Force iridescenceIor -> outsideIOR when thinFilmThickness -> 0.0
     float iridescenceIor = lerp(outsideIOR, eta2, smoothstep(0.0, 0.03, thinFilmThickness));
@@ -109,10 +110,9 @@ float3 EvalIridescence(float  outsideIOR,
 
     // Handle TIR:
     float cosTheta2Sq = 1.0 - sinTheta2Sq;
+    dielectricFresnel = float3(1.0, 1.0, 1.0);
     if (cosTheta2Sq < 0.0)
-    {
-        return float3(1.0, 1.0, 1.0);
-    }
+        return dielectricFresnel;
 
     // First interface
     float R0 = IorToFresnel0(iridescenceIor, outsideIOR);
@@ -128,6 +128,8 @@ float3 EvalIridescence(float  outsideIOR,
 
     // Only partially metallic surfaces need both thin-film responses.
     float3 F = EvalIridescenceForBase(film, metallic == 1.0 ? metallicF0 : baseF0);
+    // Save the response before mixing. Pure metals do not use the dielectric output.
+    dielectricFresnel = F;
     if (metallic > 0.0 && metallic < 1.0)
     {
         float3 metallicFresnel = EvalIridescenceForBase(film, metallicF0);

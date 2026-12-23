@@ -336,15 +336,50 @@ float3 GetSpecularIBL_GGX(in SurfaceReflectanceInfo SrfInfo,
     return GetSpecularIBL_GGX(SrfInfo, IBLInfo, SpecularLight);
 }
 
-/// Use the strongest reflection channel to avoid tinting the underlying layer.
-float GetUnreflectedEnergy(float3 Reflectance, float Scale)
+// Remove the metallic contribution while keeping the original dielectric film response.
+SurfaceReflectanceInfo GetDielectricReflectance(in SurfaceReflectanceInfo SrfInfo)
 {
-    float MaxReflectance = max(max(Reflectance.r, Reflectance.g), Reflectance.b);
-    return 1.0 - MaxReflectance * Scale;
+    SrfInfo.Reflectance0  = SrfInfo.DielectricF0;
+    SrfInfo.Reflectance90 = SrfInfo.DielectricF90.xxx;
+#if ENABLE_IRIDESCENCE
+    SrfInfo.IridescenceFresnel = SrfInfo.DielectricIridescenceFresnel;
+#endif
+    return SrfInfo;
 }
+
+#if USE_IBL_MULTIPLE_SCATTERING
+float GetIBLDielectricLayerWeight(in SurfaceReflectanceInfo SrfInfo,
+                                  in IBLSamplingInfo        IBLInfo,
+                                  in float                  Metallic,
+                                  in float3                 Reflectance)
+{
+#   if ENABLE_IRIDESCENCE
+    // The film can change the strongest channel. Only partial metals need a separate RGB evaluation.
+    [branch]
+    if (Metallic > 0.0 && Metallic < 1.0)
+    {
+        SurfaceReflectanceInfo Dielectric = GetDielectricReflectance(SrfInfo);
+        float3 SingleScattering = GetIBLSingleScattering(Dielectric, IBLInfo);
+        Reflectance = SingleScattering + GetIBLMultipleScattering(Dielectric, IBLInfo, SingleScattering);
+    }
+    return saturate(GetUnreflectedEnergy(Reflectance, 1.0));
+#   else
+    // With a common F90 the channel with the highest F0 also reflects the most after all bounces.
+    float F0     = MaxComponent(SrfInfo.DielectricF0);
+    float F90    = SrfInfo.DielectricF90;
+    float FssEss = F0 * IBLInfo.PreIntBRDF.x + F90 * IBLInfo.PreIntBRDF.y;
+    float Favg   = lerp(F0, F90, 1.0 / 21.0);
+    float Ems    = 1.0 - (IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y);
+
+    // Single + multiple scattering simplifies to FssEss / (1 - Ems * Favg).
+    return saturate(1.0 - FssEss / (1.0 - Ems * Favg));
+#   endif
+}
+#endif
 
 float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
                         in IBLSamplingInfo        IBLInfo,
+                        in float                  Metallic,
 #if ENABLE_TRANSMISSION
                         out float                 TransmissionScale,
 #endif
@@ -361,23 +396,19 @@ float3 GetLambertianIBL(in SurfaceReflectanceInfo SrfInfo,
 #if USE_IBL_MULTIPLE_SCATTERING
     float3 SingleScattering   = GetIBLSingleScattering(SrfInfo, IBLInfo);
     float3 MultipleScattering = GetIBLMultipleScattering(SrfInfo, IBLInfo, SingleScattering);
-
-    float3 Reflectance = SingleScattering + MultipleScattering;
-#   if ENABLE_TRANSMISSION
-    // Reuse the mixed reflectance to avoid a second scattering evaluation for partial metals.
-    TransmissionScale = saturate(GetUnreflectedEnergy(Reflectance, 1.0));
-#   endif
-
-    float3 Edss = float3(1.0, 1.0, 1.0) - Reflectance;
-    float3 kD   = SrfInfo.DiffuseColor * Edss;
-    return (MultipleScattering + kD) * Irradiance;
+    float  UnreflectedEnergy  = GetIBLDielectricLayerWeight(SrfInfo, IBLInfo, Metallic, SingleScattering + MultipleScattering);
 #else
-#   if ENABLE_TRANSMISSION
-    float3 Reflectance = GetIBLSingleScattering(SrfInfo, IBLInfo);
-    TransmissionScale = saturate(GetUnreflectedEnergy(Reflectance, 1.0));
-#   endif
-    return Irradiance * SrfInfo.DiffuseColor;
+    // Normalize the Fresnel weights so that energy lost to masking cannot reach the substrate.
+    float Ess = IBLInfo.PreIntBRDF.x + IBLInfo.PreIntBRDF.y;
+    IBLInfo.PreIntBRDF = Ess > 0.0 ? IBLInfo.PreIntBRDF / Ess : float2(1.0, 0.0);
+    float3 Reflectance        = GetIBLSingleScattering(GetDielectricReflectance(SrfInfo), IBLInfo);
+    float3 MultipleScattering = float3(0.0, 0.0, 0.0);
+    float  UnreflectedEnergy  = saturate(GetUnreflectedEnergy(Reflectance, 1.0));
 #endif
+#if ENABLE_TRANSMISSION
+    TransmissionScale = UnreflectedEnergy;
+#endif
+    return (MultipleScattering + SrfInfo.DiffuseColor * UnreflectedEnergy) * Irradiance;
 }
 
 float SamplePreintegratedSheenBRDF(in Texture2D    PreintegratedSheen,
@@ -437,10 +468,12 @@ SurfaceReflectanceInfo MakeSurfaceReflectance(float  Roughness,
     SrfInfo.DiffuseColor        = DiffuseColor;
     SrfInfo.Reflectance0        = Reflectance0;
     SrfInfo.Reflectance90       = float3(Reflectance90, Reflectance90, Reflectance90);
+    SrfInfo.DielectricF0        = Reflectance0;
+    SrfInfo.DielectricF90       = Reflectance90;
 #if ENABLE_IRIDESCENCE
-    SrfInfo.DielectricF0       = Reflectance0;
-    SrfInfo.IridescenceFresnel = float3(0.0, 0.0, 0.0);
-    SrfInfo.IridescenceFactor  = 0.0;
+    SrfInfo.DielectricIridescenceFresnel = float3(0.0, 0.0, 0.0);
+    SrfInfo.IridescenceFresnel           = float3(0.0, 0.0, 0.0);
+    SrfInfo.IridescenceFactor            = 0.0;
 #endif
     return SrfInfo;
 }
@@ -451,13 +484,11 @@ SurfaceReflectanceInfo GetSurfaceReflectanceSG(float3    DiffuseColor,
                                                float     Glossiness,
                                                out float Metallic)
 {
-    float UnreflectedEnergy = GetUnreflectedEnergy(SpecularColor, 1.0);
-    float MaxR0             = max(max(SpecularColor.r, SpecularColor.g), SpecularColor.b);
-    float R90               = clamp(MaxR0 * 50.0, 0.0, 1.0);
+    float MaxR0 = MaxComponent(SpecularColor);
+    float R90   = clamp(MaxR0 * 50.0, 0.0, 1.0);
 
-    Metallic = SolveMetallic(DiffuseColor, SpecularColor, UnreflectedEnergy);
-    return MakeSurfaceReflectance(saturate(1.0 - Glossiness), DiffuseColor * UnreflectedEnergy,
-                                  SpecularColor, R90);
+    Metallic = SolveMetallic(DiffuseColor, SpecularColor, 1.0 - MaxR0);
+    return MakeSurfaceReflectance(saturate(1.0 - Glossiness), DiffuseColor, SpecularColor, R90);
 }
 
 /// Calculates surface reflectance for the metallic-roughness workflow.
@@ -470,12 +501,12 @@ SurfaceReflectanceInfo GetSurfaceReflectanceMR(float3 BaseColor,
 {
     float3 DielectricF0 = min(BaseDielectricF0 * DielectricSpecularColor,
                               float3(1.0, 1.0, 1.0)) * DielectricSpecularWeight;
-    float3 DiffuseColor = BaseColor * (GetUnreflectedEnergy(DielectricF0, 1.0) * (1.0 - Metallic));
+    float3 DiffuseColor = BaseColor * (1.0 - Metallic);
 
     // Matching the exterior IOR eliminates dielectric reflection even at grazing angles.
     float DielectricF90 = BaseDielectricF0 == 0.0 ? 0.0 : DielectricSpecularWeight;
 
-    // Preserve the dielectric F0 for iridescence before blending in the metal.
+    // Only the specular reflection includes the metal.
     SurfaceReflectanceInfo SrfInfo = MakeSurfaceReflectance(Roughness, DiffuseColor, DielectricF0, DielectricF90);
     SrfInfo.Reflectance0  = lerp(SrfInfo.Reflectance0, BaseColor, Metallic);
     SrfInfo.Reflectance90 = lerp(SrfInfo.Reflectance90, float3(1.0, 1.0, 1.0), Metallic);
@@ -792,7 +823,7 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
         DiffuseSrf.DiffuseColor *= 1.0 - Shading.Transmission;
 #       endif
         SrfLighting.Base.DiffuseIBL =
-            GetLambertianIBL(DiffuseSrf, IBLInfo,
+            GetLambertianIBL(DiffuseSrf, IBLInfo, Shading.BaseLayer.Metallic,
 #                            if ENABLE_TRANSMISSION
                              SrfLighting.IBLTransmissionScale,
 #                            endif

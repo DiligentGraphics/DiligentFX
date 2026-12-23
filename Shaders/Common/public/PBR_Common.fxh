@@ -354,20 +354,47 @@ AngularInfo GetAngularInfo(float3 PointToLight, float3 Normal, float3 View)
     return info;
 }
 
+float MaxComponent(float3 Value)
+{
+    return max(max(Value.r, Value.g), Value.b);
+}
+
+/// Use the strongest reflection channel to avoid tinting the underlying layer.
+float GetUnreflectedEnergy(float3 Reflectance, float Scale)
+{
+    return 1.0 - MaxComponent(Reflectance) * Scale;
+}
+
 struct SurfaceReflectanceInfo
 {
     float  PerceptualRoughness;
     float3 Reflectance0;
     float3 Reflectance90;
+    // Diffuse albedo before directional Fresnel attenuation.
     float3 DiffuseColor;
-#if ENABLE_IRIDESCENCE
-    // Includes specular color and weight before metallic interpolation.
+    // Only the dielectric part of the material attenuates its diffuse and transmitted light.
     float3 DielectricF0;
+    float  DielectricF90;
+#if ENABLE_IRIDESCENCE
+    float3 DielectricIridescenceFresnel;
     // Effective view-dependent iridescence Fresnel used by direct and image-based lighting.
     float3 IridescenceFresnel;
     float  IridescenceFactor;
 #endif
 };
+
+float GetDielectricLayerWeight(in SurfaceReflectanceInfo SrfInfo, float VdotH)
+{
+#if ENABLE_IRIDESCENCE
+    // The strongest channel may change when blending the two Fresnel responses.
+    float3 F = SchlickReflection(VdotH, SrfInfo.DielectricF0, SrfInfo.DielectricF90.xxx);
+    F = lerp(F, SrfInfo.DielectricIridescenceFresnel, SrfInfo.IridescenceFactor);
+    return saturate(GetUnreflectedEnergy(F, 1.0));
+#else
+    // All channels share F90, so the largest F0 gives the strongest reflection at every angle.
+    return saturate(1.0 - SchlickReflection(VdotH, MaxComponent(SrfInfo.DielectricF0), SrfInfo.DielectricF90));
+#endif
+}
 
 // Isotropic and anisotropic GGX use the same Fresnel and Lambertian diffuse terms.
 void EvaluateGGX_BRDF(in  SurfaceReflectanceInfo SrfInfo,
@@ -382,7 +409,7 @@ void EvaluateGGX_BRDF(in  SurfaceReflectanceInfo SrfInfo,
     F = lerp(F, SrfInfo.IridescenceFresnel, SrfInfo.IridescenceFactor);
 #endif
 
-    DiffuseContrib = (1.0 - F) * LambertianDiffuse(SrfInfo.DiffuseColor);
+    DiffuseContrib = GetDielectricLayerWeight(SrfInfo, VdotH) * LambertianDiffuse(SrfInfo.DiffuseColor);
     SpecContrib    = F * Vis * D;
 }
 

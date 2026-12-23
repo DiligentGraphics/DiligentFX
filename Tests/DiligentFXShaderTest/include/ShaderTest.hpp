@@ -27,6 +27,7 @@
 #pragma once
 
 #include <cstring>
+#include <vector>
 #include "gtest/gtest.h"
 
 // Share Slang's vector and resource types across all shader variants.
@@ -46,6 +47,15 @@
 
 namespace ShaderTest
 {
+
+struct WhiteFurnaceSample
+{
+    float  Roughness;
+    float3 View;
+    float2 PreintegratedGGX;
+};
+
+std::vector<WhiteFurnaceSample> GetWhiteFurnaceSamples();
 
 inline void ExpectNear(const float3& Actual, const float3& Expected, float Tolerance = 1e-6f)
 {

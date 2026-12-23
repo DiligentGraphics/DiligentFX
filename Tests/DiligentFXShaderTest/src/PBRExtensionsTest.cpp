@@ -62,6 +62,7 @@ struct Glass
     float3 Specular         = White;
     float3 BaseColor        = White;
     float  Metallic         = 0;
+    float  Roughness        = 1;
     float  Transmission     = 1;
     float3 View             = Normal;
     float3 SheenColor       = {};
@@ -75,28 +76,48 @@ struct Glass
         ConstantTexture Sheen{SLANG_TEXTURE_2D, {SheenAlbedo, 0, 0, 0}};
         ConstantTexture Environment{SLANG_TEXTURE_CUBE, {1, 1, 1, 1}};
         GlassLighting   Result;
-        Result.Weight = Shader(IOR, Specular, BaseColor, Metallic, Transmission, View, SheenColor, SheenRoughness,
+        Result.Weight = Shader(IOR, Specular, BaseColor, Metallic, Roughness, Transmission, View, SheenColor, SheenRoughness,
                                {&GGX}, {&Sheen}, {&Environment}, {}, &Result.Reflected);
         return Result;
     }
 };
 
-// With a white background and environment, nonabsorbing glass must return white.
-// Vary both LUT weights to exercise the contribution of multiple scattering.
+// With a white background and environment, replacing diffuse light with
+// transmission must preserve both the specular reflection and the total energy.
 TEST(PBRTransmission, WhiteFurnace)
 {
     Glass Material;
-    Material.View = {0.96f, 0, 0.28f};
-    for (float2 LUT : {float2{0.8f, 0.2f}, float2{0.5f, 0.1f}, float2{0.3f, 0.01f}})
+    for (const WhiteFurnaceSample& Sample : GetWhiteFurnaceSamples())
     {
-        SCOPED_TRACE(LUT.x);
-        Material.PreintegratedGGX  = LUT;
-        const GlassLighting Result = Material.Evaluate(WithIBL::TransmissionWeight);
-        EXPECT_GT(Result.Weight, 0);
-        EXPECT_LT(Result.Weight, 1);
-        for (size_t c = 0; c < 3; ++c)
+        SCOPED_TRACE(Sample.Roughness);
+        SCOPED_TRACE(Sample.View.z);
+        Material.Roughness        = Sample.Roughness;
+        Material.View             = Sample.View;
+        Material.PreintegratedGGX = Sample.PreintegratedGGX;
+        for (float IOR : {1.0f, 1.5f, 2.0f})
         {
-            EXPECT_NEAR(Result.Reflected[c] + Result.Weight, 1, Epsilon);
+            SCOPED_TRACE(IOR);
+            Material.IOR                    = IOR;
+            Material.Transmission           = 1;
+            const GlassLighting GlassResult = Material.Evaluate(WithIBL::TransmissionWeight);
+            EXPECT_GT(GlassResult.Weight, 0);
+            if (IOR == 1)
+            {
+                EXPECT_FLOAT_EQ(GlassResult.Weight, 1);
+            }
+            else
+            {
+                EXPECT_LT(GlassResult.Weight, 1);
+            }
+
+            Material.Transmission    = 0.5f;
+            const GlassLighting Half = Material.Evaluate(WithIBL::TransmissionWeight);
+            EXPECT_NEAR(Half.Weight, 0.5f * GlassResult.Weight, Epsilon);
+            for (size_t c = 0; c < 3; ++c)
+            {
+                EXPECT_NEAR(GlassResult.Reflected[c] + GlassResult.Weight, 1, Epsilon);
+                EXPECT_NEAR(Half.Reflected[c] + Half.Weight, 1, Epsilon);
+            }
         }
     }
 }
@@ -111,6 +132,24 @@ TEST(PBRTransmission, ColoredSpecular)
     ExpectNear(Result.Reflected, {1.0f / 9.0f, 0, 0});
     EXPECT_NEAR(Result.Weight, 8.0f / 9.0f, Epsilon);
     EXPECT_NEAR(Material.Evaluate(WithoutIBL::TransmissionWeight).Weight, Result.Weight, Epsilon);
+}
+
+// Half white metal and half red-specular dielectric leave 0.5 * (1 - 1/9)
+// for diffuse or transmitted light, equally in all three channels.
+TEST(PBRTransmission, PartialMetalColoredSpecular)
+{
+    Glass Material;
+    Material.IOR                    = 2;
+    Material.Specular               = {1, 0, 0};
+    Material.Metallic               = 0.5f;
+    const GlassLighting GlassResult = Material.Evaluate(WithIBL::TransmissionWeight);
+    ExpectNear(GlassResult.Reflected, {5.0f / 9.0f, 0.5f, 0.5f});
+    EXPECT_NEAR(GlassResult.Weight, 4.0f / 9.0f, Epsilon);
+    EXPECT_NEAR(Material.Evaluate(WithoutIBL::TransmissionWeight).Weight, GlassResult.Weight, Epsilon);
+
+    Material.Transmission = 0;
+    const float3 Diffuse  = Material.Evaluate(WithIBL::TransmissionWeight).Reflected - GlassResult.Reflected;
+    ExpectNear(Diffuse, {4.0f / 9.0f, 4.0f / 9.0f, 4.0f / 9.0f});
 }
 
 // At 60 degrees Schlick reflection is 7% for glass and zero for matched indices.
@@ -287,8 +326,9 @@ TEST(PBRIridescence, EquivalentDielectrics)
 {
     float3       FilmA;
     float3       FilmB;
-    const float3 A = WithIBL::IridescentIBL(0, 0.36f, 1, 400, &FilmA);
-    const float3 B = WithIBL::IridescentIBL(0, 1, 0.36f, 400, &FilmB);
+    float2       Weights;
+    const float3 A = WithIBL::IridescentIBL(0, 0.36f, 1, 400, &FilmA, &Weights);
+    const float3 B = WithIBL::IridescentIBL(0, 1, 0.36f, 400, &FilmB, &Weights);
     ExpectNear(FilmA, FilmB);
     ExpectNear(A, B);
 
@@ -299,25 +339,32 @@ TEST(PBRIridescence, EquivalentDielectrics)
     // The LUT passes 70% of the film response on the first bounce. For F0 = 0.04
     // the average Fresnel is 3/35, so each later bounce retains 0.3 * 3/35.
     constexpr float FilmScale = 0.7f / (1.0f - 0.3f * (3.0f / 35.0f));
+    EXPECT_NEAR(Weights.x, 1 - FilmB.z, Epsilon);
+    EXPECT_NEAR(Weights.y, 1 - FilmScale * FilmB.z, Epsilon);
     for (size_t c = 0; c < 3; ++c)
     {
         EXPECT_NEAR(A[c], FilmScale * FilmA[c], Epsilon);
     }
 
     float3 Thinner;
-    WithIBL::IridescentIBL(0, 0.36f, 1, 200, &Thinner);
+    WithIBL::IridescentIBL(0, 0.36f, 1, 200, &Thinner, &Weights);
     EXPECT_GT(std::abs(Thinner.x - FilmA.x), 1e-4f);
 }
 
-// Partial metals mix two film responses after thin-film interference.
+// The reflected light mixes both film responses, but only the dielectric film
+// attenuates the underlying layer for direct lighting and IBL.
 TEST(PBRIridescence, PartialMetal)
 {
     float3 Dielectric;
     float3 Metal;
     float3 Partial;
-    WithIBL::IridescentIBL(0, 1, 1, 400, &Dielectric);
-    WithIBL::IridescentIBL(1, 1, 1, 400, &Metal);
-    WithIBL::IridescentIBL(0.25f, 1, 1, 400, &Partial);
+    float2 DielectricWeights;
+    float2 Weights;
+    WithIBL::IridescentIBL(0, 1, 1, 400, &Dielectric, &DielectricWeights);
+    WithIBL::IridescentIBL(1, 1, 1, 400, &Metal, &Weights);
+    WithIBL::IridescentIBL(0.25f, 1, 1, 400, &Partial, &Weights);
+    EXPECT_NEAR(Weights.x, DielectricWeights.x, Epsilon);
+    EXPECT_NEAR(Weights.y, DielectricWeights.y, Epsilon);
     EXPECT_GT(std::abs(Metal.x - Dielectric.x), 0.1f);
     for (size_t c = 0; c < 3; ++c)
     {

@@ -281,12 +281,11 @@ IridescenceShadingInfo ReadIridescenceProperties(in    VSOutput              VSO
         return Iridescence;
 
     // Specular-glossiness has a single base reflectance regardless of the estimated metallic factor.
-    bool   IsMetallicRoughness = Material.Basic.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS;
-    float3 BaseF0              = IsMetallicRoughness ? BaseLayer.Srf.DielectricF0 : BaseLayer.Srf.Reflectance0;
-    float  Metallic            = IsMetallicRoughness ? BaseLayer.Metallic : 0.0;
+    float Metallic = Material.Basic.Workflow == PBR_WORKFLOW_METALLIC_ROUGHNESS ? BaseLayer.Metallic : 0.0;
 
     BaseLayer.Srf.IridescenceFresnel = EvalIridescence(1.0, Material.Iridescence.IOR, BaseLayer.NdotV,
-                                                      Iridescence.Thickness, BaseF0, BaseColor, Metallic);
+                                                      Iridescence.Thickness, BaseLayer.Srf.DielectricF0, BaseColor, Metallic,
+                                                      BaseLayer.Srf.DielectricIridescenceFresnel);
     BaseLayer.Srf.IridescenceFactor  = IridescenceFactor;
 
     return Iridescence;
