@@ -106,8 +106,13 @@ float3 InvProjectPosition(float3 Coord, float4x4 Transform)
 
 float3 ScreenXYDepthToViewSpace(float3 Coord, float4x4 Transform)
 {
-    float3 NDC = float3(TexUVToNormalizedDeviceXY(Coord.xy), DepthToCameraZ(Coord.z, Transform));
-    return float3(NDC.z * NDC.x / MATRIX_ELEMENT(Transform, 0, 0), NDC.z * NDC.y / MATRIX_ELEMENT(Transform, 1, 1), NDC.z);
+    float2 NDC       = TexUVToNormalizedDeviceXY(Coord.xy);
+    float  ViewZ     = DepthToCameraZ(Coord.z, Transform);
+    float2 ProjScale = float2(MATRIX_ELEMENT(Transform, 0, 0), MATRIX_ELEMENT(Transform, 1, 1));
+
+    // Orthographic XY is independent of depth. Undo the projection offset, including TAA jitter.
+    float2 XY = MATRIX_ELEMENT(Transform, 3, 3) == 0.0 ? NDC * ViewZ : NDC - MATRIX_ROW(Transform, 3).xy;
+    return float3(XY / ProjScale, ViewZ);
 }
 
 bool IsInsideScreen(int2 PixelCoord, int2 Dimension)

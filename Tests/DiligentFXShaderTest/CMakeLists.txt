@@ -20,6 +20,7 @@ set(TEST_SOURCES
     src/PBRMaterialTest.cpp
     src/PBRShadingTest.cpp
     src/PBRTexturesTest.cpp
+    src/PostFXCommonTest.cpp
     include/ShaderTest.hpp
     shaders/RenderPBR/LightingContext.fxh
     shaders/RenderPBR/VSOutputStruct.generated
@@ -65,6 +66,8 @@ function(add_cpu_shader NAME SOURCE)
     source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES "${SOURCE}")
     source_group("generated" FILES "${OUTPUT}")
 endfunction()
+
+add_cpu_shader(PostFXCommon shaders/PostFXCommon.slang)
 
 set(PBR_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/public")
 set(PBR_SHADER_PRIVATE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/private")
