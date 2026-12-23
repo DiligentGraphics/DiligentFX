@@ -270,6 +270,9 @@ IridescenceShadingInfo ReadIridescenceProperties(in    VSOutput              VSO
         return Iridescence;
 
     float IridescenceFactor = GetIridescence(VSOut, Material, MipBias);
+    // This branch can cause divergent control flow at mask edges, leaving UV derivatives
+    // undefined for the thickness lookup. Sampling thickness before the branch significantly
+    // slowed shading on materials with sparse iridescence masks.
     if (IridescenceFactor <= 0.0)
         return Iridescence;
 
