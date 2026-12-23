@@ -80,7 +80,13 @@ jobs:
     needs: run-analysis
     if: ${{ always() }}
     runs-on: ubuntu-26.04
-    permissions: {}
+    permissions:
+      actions: read
     steps:
     - name: Check job results
       run: test "${{ needs.run-analysis.result }}" = success
+
+    - name: Check individual jobs across attempts
+      uses: DiligentGraphics/github-action/check-ci-status@v42
+      with:
+        expected-jobs: 1 # 1 analysis job
