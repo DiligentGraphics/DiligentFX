@@ -47,7 +47,7 @@ namespace Diligent
 namespace
 {
 
-constexpr Uint32 MeshVertexSourceCacheKeyVersion = 3;
+constexpr Uint32 MeshVertexSourceCacheKeyVersion = 4;
 
 using RadientValidation::IsProductRepresentable;
 
@@ -76,6 +76,30 @@ bool IsActiveVertexBuffer(Uint32 ActiveVertexBufferMask, Uint32 BufferIndex)
 {
     return BufferIndex < sizeof(ActiveVertexBufferMask) * 8 &&
         (ActiveVertexBufferMask & (Uint32{1} << BufferIndex)) != 0;
+}
+
+// Packing and cache lookup must use the same trailing components of the default value.
+struct DefaultComponents
+{
+    const Uint8* pData      = nullptr;
+    Uint32       ByteOffset = 0;
+    Uint32       Count      = 0;
+
+    explicit operator bool() const noexcept
+    {
+        return Count != 0;
+    }
+};
+
+DefaultComponents GetDefaultComponents(const GLTF::VertexAttributeDesc& DstAttrib, Uint32 NumSrcComponents)
+{
+    if (DstAttrib.pDefaultValue == nullptr || NumSrcComponents >= DstAttrib.NumComponents)
+        return {};
+
+    const Uint32 ByteOffset = NumSrcComponents * GetValueSize(DstAttrib.ValueType);
+    return {static_cast<const Uint8*>(DstAttrib.pDefaultValue) + ByteOffset,
+            ByteOffset,
+            DstAttrib.NumComponents - NumSrcComponents};
 }
 
 struct VertexAttributeRange
@@ -297,34 +321,31 @@ std::string RadientMeshVertexSource::MakeCacheKey() const
     Hasher.Update(static_cast<Uint64>(UsedDstAttributes.size()));
     for (const GLTF::VertexAttributeDesc* pDstAttrib : UsedDstAttributes)
     {
-        const GLTF::VertexAttributeDesc& DstAttrib = *pDstAttrib;
+        const GLTF::VertexAttributeDesc& DstAttrib        = *pDstAttrib;
+        const auto                       SrcAttribIt      = m_SrcAttributes.find(DstAttrib.Name);
+        const Uint32                     NumSrcComponents = SrcAttribIt != m_SrcAttributes.end() ? SrcAttribIt->second.NumComponents : 0;
+        const DefaultComponents          Defaults         = GetDefaultComponents(DstAttrib, NumSrcComponents);
+
         UpdateString(Hasher, DstAttrib.Name);
         Hasher.Update(DstAttrib.BufferId,
                       DstAttrib.ValueType,
                       DstAttrib.NumComponents,
-                      DstAttrib.RelativeOffset);
+                      DstAttrib.RelativeOffset,
+                      NumSrcComponents,
+                      Defaults.Count);
 
-        const auto SrcAttribIt = m_SrcAttributes.find(DstAttrib.Name);
         if (SrcAttribIt != m_SrcAttributes.end())
         {
             const SrcAttributeData& SrcAttrib = SrcAttribIt->second;
-            Hasher.Update(true,
-                          SrcAttrib.Type,
-                          SrcAttrib.NumComponents,
+            Hasher.Update(SrcAttrib.Type,
                           SrcAttrib.IsNormalized,
                           SrcAttrib.ElementSize,
                           Uint64{m_VertexCount} * SrcAttrib.ElementSize);
             UpdateStridedRaw(Hasher, SrcAttrib.pData, m_VertexCount, SrcAttrib.ElementSize, SrcAttrib.Stride);
         }
-        else
+        if (Defaults)
         {
-            const bool HasDefault = DstAttrib.pDefaultValue != nullptr;
-            Hasher.Update(false, HasDefault);
-            if (HasDefault)
-            {
-                const Uint32 DstAttribSize = GetValueSize(DstAttrib.ValueType) * DstAttrib.NumComponents;
-                UpdateRawIfNotEmpty(Hasher, DstAttrib.pDefaultValue, DstAttribSize);
-            }
+            UpdateRawIfNotEmpty(Hasher, Defaults.pData, Defaults.Count * GetValueSize(DstAttrib.ValueType));
         }
     }
 
@@ -652,7 +673,7 @@ RADIENT_STATUS RadientMeshVertexSource::PackVertexData(Uint32          VertexBuf
         return RADIENT_STATUS_OK;
     }
 
-    // Missing attributes without explicit defaults remain zero-filled.
+    // Missing components without explicit defaults remain zero-filled.
     std::memset(Destination.pData, 0, m_VertexBufferDataSizes[VertexBufferIndex]);
 
     for (const GLTF::VertexAttributeDesc& DstAttrib : m_DstAttributes)
@@ -660,8 +681,9 @@ RADIENT_STATUS RadientMeshVertexSource::PackVertexData(Uint32          VertexBuf
         if (DstAttrib.BufferId != VertexBufferIndex)
             continue;
 
-        const auto SrcAttribIt    = m_SrcAttributes.find(DstAttrib.Name);
-        Uint8*     pDstAttribData = static_cast<Uint8*>(Destination.pData) + DstAttrib.RelativeOffset;
+        const auto   SrcAttribIt      = m_SrcAttributes.find(DstAttrib.Name);
+        const Uint32 NumSrcComponents = SrcAttribIt != m_SrcAttributes.end() ? SrcAttribIt->second.NumComponents : 0;
+        Uint8*       pDstAttribData   = static_cast<Uint8*>(Destination.pData) + DstAttrib.RelativeOffset;
 
         if (SrcAttribIt != m_SrcAttributes.end())
         {
@@ -681,13 +703,15 @@ RADIENT_STATUS RadientMeshVertexSource::PackVertexData(Uint32          VertexBuf
             if (!Written)
                 return RADIENT_STATUS_INVALID_ARGUMENT;
         }
-        else if (DstAttrib.pDefaultValue != nullptr)
+
+        const DefaultComponents Defaults = GetDefaultComponents(DstAttrib, NumSrcComponents);
+        if (Defaults)
         {
             const bool Written = GLTF::VertexDataConverter::WriteDefault({
-                DstAttrib.pDefaultValue,
-                pDstAttribData,
+                Defaults.pData,
+                pDstAttribData + Defaults.ByteOffset,
                 DstAttrib.ValueType,
-                DstAttrib.NumComponents,
+                Defaults.Count,
                 m_VertexStrides[VertexBufferIndex],
                 m_VertexCount,
             });

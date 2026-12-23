@@ -639,6 +639,23 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksDefaultColorAttribute)
               PBR_Renderer::PSO_FLAG_NONE);
 }
 
+// RGB colors must retain their normalized channels and receive opaque alpha on every vertex.
+TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksRGBWithOpaqueAlpha)
+{
+    const std::array<Uint8, 6> Colors{255, 128, 64, 0, 64, 128};
+    VertexMeshData             MeshData = MakeVertexMeshData(DefaultPositions);
+    MeshData.Add("COLOR_0", RADIENT_VERTEX_COMPONENT_TYPE_UINT8, 3, True, Colors);
+
+    RadientMeshVertexSource Source{MeshData.GetVertexData()};
+    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes), RADIENT_STATUS_OK);
+
+    const Uint32                 BufferIndex = GetDefaultAttribute(GLTF::VertexColorAttributeName).BufferId;
+    std::array<RadientFloat4, 2> Packed{};
+    ASSERT_EQ(Source.PackVertexData(BufferIndex, {Packed.data(), sizeof(Packed)}), RADIENT_STATUS_OK);
+    ExpectFloat4Eq(Packed[0], RadientFloat4{1.f, 128.f / 255.f, 64.f / 255.f, 1.f});
+    ExpectFloat4Eq(Packed[1], RadientFloat4{0.f, 64.f / 255.f, 128.f / 255.f, 1.f});
+}
+
 TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksDefaultTangentAttribute)
 {
     PackedDefaultAttribute Packed = PackDefaultAttribute(GetDefaultAttribute(GLTF::TangentAttributeName));
@@ -807,6 +824,40 @@ TEST(RadientMeshVertexSourceTest, CacheKeyIncludesDestinationVertexLayout)
 
     EXPECT_EQ(TightSource.MakeCacheKey(), SameTightSource.MakeCacheKey());
     EXPECT_NE(TightSource.MakeCacheKey(), PaddedSource.MakeCacheKey());
+}
+
+// Only the missing components of a default value affect the packed data and cache key.
+TEST(RadientMeshVertexSourceTest, CacheKeyIncludesOnlyUsedDefaultComponents)
+{
+    VertexMeshData MeshData = MakeVertexMeshData(DefaultPositions);
+    MeshData.Add("TEXCOORD_0", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 2, False, DefaultTexCoords0);
+    RadientMeshVertexSource Source{MeshData.GetVertexData()};
+
+    RadientFloat4                            DefaultValue{0.f, 0.f, 2.f, 3.f};
+    std::array<GLTF::VertexAttributeDesc, 2> Attributes{
+        GLTF::VertexAttributeDesc{GLTF::PositionAttributeName, 0, VT_FLOAT32, 3},
+        GLTF::VertexAttributeDesc{GLTF::Texcoord0AttributeName, 1, VT_FLOAT32, 4, &DefaultValue}};
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
+    const std::string Key = Source.MakeCacheKey();
+
+    std::array<RadientFloat4, 2> Packed{};
+    ASSERT_EQ(Source.PackVertexData(1, {Packed.data(), sizeof(Packed)}), RADIENT_STATUS_OK);
+    ExpectFloat4Eq(Packed[0], RadientFloat4{0.25f, 0.5f, 2.f, 3.f});
+    ExpectFloat4Eq(Packed[1], RadientFloat4{0.75f, 1.f, 2.f, 3.f});
+
+    DefaultValue.x = 1.f;
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
+    EXPECT_EQ(Source.MakeCacheKey(), Key);
+
+    DefaultValue.w = 4.f;
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
+    EXPECT_NE(Source.MakeCacheKey(), Key);
+
+    Attributes[1].pDefaultValue = nullptr;
+    ASSERT_EQ(Source.SetVertexAttributes(Attributes), RADIENT_STATUS_OK);
+    EXPECT_NE(Source.MakeCacheKey(), Key);
+    ASSERT_EQ(Source.PackVertexData(1, {Packed.data(), sizeof(Packed)}), RADIENT_STATUS_OK);
+    ExpectFloat4Eq(Packed[0], RadientFloat4{0.25f, 0.5f, 0.f, 0.f});
 }
 
 TEST(RadientMeshVertexSourceTest, CacheKeyIncludesZeroFilledAttributeMetadata)
