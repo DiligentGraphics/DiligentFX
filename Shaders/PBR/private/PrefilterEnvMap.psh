@@ -147,8 +147,7 @@ float3 PrefilterGGXEnvMap(float PerceptualRoughness, float3 R)
 #if OPTIMIZE_SAMPLES
             float pdf = max(SmithGGXSampleDirectionPDF(V, N, L, AlphaRoughness), 0.0001);
             float OmegaS = 1.0 / (float(g_NumSamples) * pdf);
-            if (AlphaRoughness != 0.0)
-                MipLevel = ComputeEnvironmentMapMipLevel(OmegaS, L.y);
+            MipLevel = ComputeEnvironmentMapMipLevel(OmegaS, L.y);
 #endif
             PrefilteredColor += SampleEnvrionmentMap(L, MipLevel) * NoL;
             TotalWeight += NoL;
@@ -167,7 +166,15 @@ void main(in float4  Pos      : SV_Position,
 #if PREFILTER_ENV_MAP_CHARLIE
     Color.rgb = PrefilterSheenEnvMap(g_Roughness, R);
 #else
-    Color.rgb = PrefilterGGXEnvMap(g_Roughness, R);
+    // At zero roughness every GGX sample reflects along R at source LOD zero.
+    if (g_Roughness == 0.0)
+    {
+        Color.rgb = SampleEnvrionmentMap(R, 0.0);
+    }
+    else
+    {
+        Color.rgb = PrefilterGGXEnvMap(g_Roughness, R);
+    }
 #endif
     Color.a = 0.0;
 }
