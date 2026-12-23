@@ -90,6 +90,22 @@ TEST(PostFXCommon, PerspectiveViewPosition)
     ExpectNear(PostFX::ReconstructViewPosition({0.75f, 0.25f, 1}, Proj), {2, 1, 2});
 }
 
+// A subpixel projection offset shifts the same screen position at every perspective depth.
+TEST(PostFXCommon, JitteredPerspectiveViewPosition)
+{
+    for (bool Reversed : {false, true})
+    {
+        Diligent::float4x4 Proj = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, Reversed ? 2.f : 1.f, Reversed ? 1.f : 2.f, false);
+        Proj.m20                = 0.5f / 1920;
+        Proj.m21                = -0.75f / 1080;
+
+        const float U = 0.75f + 0.5f * Proj.m20;
+        const float V = 0.25f - 0.5f * Proj.m21;
+        ExpectNear(PostFX::ReconstructViewPosition({U, V, Reversed ? 1.f : 0.f}, ToShaderMatrix(Proj)), {1, 0.5f, 1});
+        ExpectNear(PostFX::ReconstructViewPosition({U, V, Reversed ? 0.f : 1.f}, ToShaderMatrix(Proj)), {2, 1, 2});
+    }
+}
+
 // Orthographic rays point toward the camera along -Z at every depth and screen position.
 TEST(PostFXCommon, OrthographicViewDirection)
 {

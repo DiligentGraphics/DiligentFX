@@ -115,8 +115,10 @@ float3 ScreenXYDepthToViewSpace(float3 Coord, float4x4 Transform)
     float  ViewZ     = DepthToCameraZ(Coord.z, Transform);
     float2 ProjScale = float2(MATRIX_ELEMENT(Transform, 0, 0), MATRIX_ELEMENT(Transform, 1, 1));
 
-    // Orthographic XY is independent of depth. Undo the projection offset, including TAA jitter.
-    float2 XY = MATRIX_ELEMENT(Transform, 3, 3) == 0.0 ? NDC * ViewZ : NDC - MATRIX_ROW(Transform, 3).xy;
+    // Undo the projection offset (including TAA jitter) before scaling perspective XY by view-space Z.
+    bool   IsPerspective = MATRIX_ELEMENT(Transform, 3, 3) == 0.0;
+    float2 ProjOffset    = IsPerspective ? MATRIX_ROW(Transform, 2).xy : MATRIX_ROW(Transform, 3).xy;
+    float2 XY            = (NDC - ProjOffset) * (IsPerspective ? ViewZ : 1.0);
     return float3(XY / ProjScale, ViewZ);
 }
 
