@@ -73,4 +73,22 @@ TEST(PostFXCommon, PerspectiveViewPosition)
     ExpectNear(PostFX::ReconstructViewPosition({0.75f, 0.25f, 1}, Proj), {2, 1, 2});
 }
 
+// Orthographic rays point toward the camera along -Z at every depth and screen position.
+TEST(PostFXCommon, OrthographicViewDirection)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 0, 8, false));
+    for (float ViewZ : {0.5f, 1.f, 4.f})
+    {
+        ExpectNear(PostFX::ReconstructViewDirection({0.75f, 0.5f, ViewZ / 8}, Proj), {0, 0, -1});
+        ExpectNear(PostFX::ReconstructViewDirection({0.25f, 0.75f, ViewZ / 8}, Proj), {0, 0, -1});
+    }
+}
+
+// An off-axis perspective ray points back toward the view-space origin.
+TEST(PostFXCommon, PerspectiveViewDirection)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 2, false));
+    ExpectNear(PostFX::ReconstructViewDirection({0.75f, 0.25f, 1}, Proj), {-2.f / 3, -1.f / 3, -2.f / 3});
+}
+
 } // namespace

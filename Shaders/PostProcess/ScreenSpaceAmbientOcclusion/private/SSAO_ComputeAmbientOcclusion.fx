@@ -150,7 +150,7 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
 #endif
     PositionVS += NormalVS * Offset * PositionVS.z;
 
-    float3 ViewVS = -normalize(PositionVS);
+    float3 ViewVS = GetViewDirectionVS(PositionVS, g_Camera.mProj);
     float2 Xi = LoadRandomVector2D(int2(Position));
 
     float EffectRadius = g_SSAOAttribs.EffectRadius * g_SSAOAttribs.RadiusMultiplier;
