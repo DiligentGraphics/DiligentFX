@@ -47,14 +47,14 @@ namespace SSRReversedDepth
 #include <SSRIntersectionReversedDepth.inc>
 }
 
-Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Projection)
+Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Src)
 {
     Matrix<float, 4, 4> Result;
     for (size_t Row = 0; Row < 4; ++Row)
     {
         for (size_t Col = 0; Col < 4; ++Col)
         {
-            Result[Row][Col] = Projection[Row][Col];
+            Result[Row][Col] = Src[Row][Col];
         }
     }
     return Result;
@@ -99,6 +99,23 @@ TEST(PostFXCommon, PerspectiveViewDirection)
 {
     const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 2, false));
     ExpectNear(PostFX::ReconstructViewDirection({0.75f, 0.25f, 1}, Proj), {-2.f / 3, -1.f / 3, -2.f / 3});
+}
+
+// A camera looking along +X has parallel -X view directions only in orthographic projection.
+TEST(PostFXCommon, WorldSpaceViewDirection)
+{
+    const float3 CameraPos = {2, 3, 4};
+
+    const Matrix<float, 4, 4> ViewInv = ToShaderMatrix(Diligent::float4x4::RotationY(Diligent::PI_F / 2) *
+                                                       Diligent::float4x4::Translation(CameraPos.x, CameraPos.y, CameraPos.z));
+
+    const Matrix<float, 4, 4> Ortho       = ToShaderMatrix(Diligent::float4x4::Ortho(16, 8, 1, 10, false));
+    const Matrix<float, 4, 4> Perspective = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 10, false));
+
+    ExpectNear(PostFX::WorldSpaceViewDirection({6, 6, 4}, CameraPos, ViewInv, Ortho), {-1, 0, 0});
+    ExpectNear(PostFX::WorldSpaceViewDirection({10, 3, -2}, CameraPos, ViewInv, Ortho), {-1, 0, 0});
+    ExpectNear(PostFX::WorldSpaceViewDirection({6, 6, 4}, CameraPos, ViewInv, Perspective), {-0.8f, -0.6f, 0});
+    ExpectNear(PostFX::WorldSpaceViewDirection({10, 3, -2}, CameraPos, ViewInv, Perspective), {-0.8f, 0, 0.6f});
 }
 
 using MirrorShader = decltype(&SSR::TraceMirror);

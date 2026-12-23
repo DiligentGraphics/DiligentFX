@@ -377,14 +377,8 @@ SurfaceShadingInfo GetSurfaceShadingInfo(in VSOutput              VSOut,
 {
     SurfaceShadingInfo Shading;
 
-    // Orthographic rays are parallel. The third row of the inverse view
-    // matrix points along camera +Z, away from the camera.
-    float3 ViewDir = g_Frame.Camera.mProj[3][3] == 0.0 ?
-        g_Frame.Camera.f4Position.xyz - VSOut.WorldPos.xyz :
-        -MATRIX_ROW(g_Frame.Camera.mViewInv, 2).xyz;
-
     Shading.Pos       = VSOut.WorldPos.xyz;
-    Shading.View      = normalize(ViewDir);
+    Shading.View      = GetViewDirectionWS(Shading.Pos, g_Frame.Camera.f4Position.xyz, g_Frame.Camera.mViewInv, g_Frame.Camera.mProj);
     Shading.BaseLayer = ReadBaseLayerProperties(VSOut, Material, MipBias, BaseColor, NormalInfo, NMUVInfo, Shading.View);
     Shading.Occlusion = GetOcclusion(VSOut, Material, MipBias);
     Shading.Emissive  = GetEmissive(VSOut, Material, MipBias);

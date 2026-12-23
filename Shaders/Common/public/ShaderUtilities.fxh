@@ -38,6 +38,21 @@ float DepthToCameraZ(in float fDepth, in float4x4 mProj)
     return NormalizedDeviceZToCameraZ(DepthToNormalizedDeviceZ(fDepth), mProj);
 }
 
+float3 GetViewDirectionVS(float3 PositionVS, float4x4 Proj)
+{
+    // Orthographic rays are parallel and point toward the camera along view-space -Z.
+    return MATRIX_ELEMENT(Proj, 3, 3) == 0.0 ? -normalize(PositionVS) : float3(0.0, 0.0, -1.0);
+}
+
+float3 GetViewDirectionWS(float3 PositionWS, float3 CameraPosWS, float4x4 ViewInv, float4x4 Proj)
+{
+    // The third row of the inverse view matrix is the camera's +Z axis in world space.
+    float3 ViewDir = MATRIX_ELEMENT(Proj, 3, 3) == 0.0 ?
+        CameraPosWS - PositionWS :
+        -MATRIX_ROW(ViewInv, 2).xyz;
+    return normalize(ViewDir);
+}
+
 // Transforms the normal from tangent space to world space using the
 // position and UV derivatives.
 float3 TransformTangentSpaceNormalGrad(in float3 dPos_dx,     // Position dx derivative

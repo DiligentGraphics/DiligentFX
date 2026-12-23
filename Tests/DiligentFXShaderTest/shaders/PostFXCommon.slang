@@ -11,3 +11,8 @@ export __extern_cpp float3 ReconstructViewDirection(float3 Coord, float4x4 Proje
     float3 PositionVS = ScreenXYDepthToViewSpace(Coord, Projection);
     return GetViewDirectionVS(PositionVS, Projection);
 }
+
+export __extern_cpp float3 WorldSpaceViewDirection(float3 PositionWS, float3 CameraPosWS, float4x4 ViewInv, float4x4 Projection)
+{
+    return GetViewDirectionWS(PositionWS, CameraPosWS, ViewInv, Projection);
+}

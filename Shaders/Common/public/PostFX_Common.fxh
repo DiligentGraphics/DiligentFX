@@ -120,12 +120,6 @@ float3 ScreenXYDepthToViewSpace(float3 Coord, float4x4 Transform)
     return float3(XY / ProjScale, ViewZ);
 }
 
-float3 GetViewDirectionVS(float3 PositionVS, float4x4 Proj)
-{
-    // Orthographic rays are parallel and point toward the camera along view-space -Z.
-    return MATRIX_ELEMENT(Proj, 3, 3) == 0.0 ? -normalize(PositionVS) : float3(0.0, 0.0, -1.0);
-}
-
 bool IsInsideScreen(int2 PixelCoord, int2 Dimension)
 {
     return PixelCoord.x >= 0 &&

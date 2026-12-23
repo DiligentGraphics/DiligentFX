@@ -132,7 +132,7 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     float3 PositionWS = ScreenSpaceToWorldSpace(float3(ScreenCoordUV, LoadDepth(PixelCoord)));
     // Small length errors in FP16 normals can suppress the GGX peak on smooth surfaces.
     float3 NormalWS = normalize(LoadNormalWS(PixelCoord));
-    float3 ViewWS = normalize(g_Camera.f4Position.xyz - PositionWS);
+    float3 ViewWS = GetViewDirectionWS(PositionWS, g_Camera.f4Position.xyz, g_Camera.mViewInv, g_Camera.mProj);
     float NdotV = saturate(dot(NormalWS, ViewWS));
 
     float Roughness = LoadRoughness(PixelCoord);
