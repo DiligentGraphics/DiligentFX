@@ -32,6 +32,15 @@ struct IntersectionContext
 #undef cbuffer
 };
 
+export __extern_cpp bool TraceDepthPlane(float3 Origin, float3 Direction, uint MaxSteps)
+{
+    IntersectionContext Context = (IntersectionContext)0;
+    Context.g_TextureDepthHierarchy.Value = 0.5;
+    bool ValidHit;
+    Context.HierarchicalRaymarch(Origin, Direction, float2(16, 16), 0, MaxSteps, ValidHit);
+    return ValidHit;
+}
+
 export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 Pixel,
                                     out float4 Specular, out float4 DirectionPDF, uint* DepthReads)
 {

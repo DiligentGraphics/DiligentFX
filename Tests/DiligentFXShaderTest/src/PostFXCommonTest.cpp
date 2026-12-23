@@ -137,7 +137,40 @@ TEST(SSRIntersection, JitteredOrthographicMirror)
     CheckMirrorMiss(SSR::TraceMirror, Proj);
 }
 
-// Motion along either screen axis alone is sufficient to reach another pixel.
+// Slightly tilted mirrors can pass the initial motion test but reach the near plane
+// in less than five pixels. Keep the miss distance within the 50 units to that plane.
+TEST(SSRIntersection, NearPlaneExit)
+{
+    for (bool Reversed : {false, true})
+    {
+        const MirrorShader        Trace = Reversed ? SSRReversedDepth::TraceMirror : SSR::TraceMirror;
+        const Matrix<float, 4, 4> Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, Reversed ? 100 : 0, Reversed ? 0 : 100, false));
+        for (float Tilt : {0.000061f, 0.0001f})
+        {
+            float4   Specular{};
+            float4   DirectionPDF{};
+            uint32_t DepthReads = 0;
+            Trace(Proj, {Tilt, 0, -1}, {55.5f, 216.5f}, &Specular, &DirectionPDF, &DepthReads);
+            EXPECT_GT(DepthReads, 1u);
+            EXPECT_LE(DepthReads, 6u);
+            EXPECT_EQ(Specular.w, 0);
+            EXPECT_GE(DirectionPDF.z, -50);
+            EXPECT_LT(DirectionPDF.z, 0);
+            EXPECT_GT(DirectionPDF.w, 0);
+        }
+    }
+}
+
+// This ray reaches the depth plane at mip 1 and confirms the hit at mip 0 on the third step.
+TEST(SSRIntersection, TraversalLimit)
+{
+    const float3 Origin    = {0.25f, 0.5f, 0.25f};
+    const float3 Direction = {0.5f, 0, 0.5f};
+    EXPECT_FALSE(SSR::TraceDepthPlane(Origin, Direction, 2));
+    EXPECT_TRUE(SSR::TraceDepthPlane(Origin, Direction, 3));
+}
+
+// Each ray moves along one axis and leaves the screen after 4.5 pixels.
 TEST(SSRIntersection, SingleAxisMotion)
 {
     const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, 0, 100, false));
@@ -146,8 +179,10 @@ TEST(SSRIntersection, SingleAxisMotion)
         float4   Specular{};
         float4   DirectionPDF{};
         uint32_t DepthReads = 0;
-        SSR::TraceMirror(Proj, Normal, {55.5f, 216.5f}, &Specular, &DirectionPDF, &DepthReads);
+        SSR::TraceMirror(Proj, Normal, {1915.5f, 4.5f}, &Specular, &DirectionPDF, &DepthReads);
         EXPECT_GT(DepthReads, 1u);
+        EXPECT_LE(DepthReads, 6u);
+        EXPECT_EQ(Specular.w, 0);
         EXPECT_GT(DirectionPDF.w, 0);
     }
 }

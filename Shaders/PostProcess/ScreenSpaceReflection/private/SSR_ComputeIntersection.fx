@@ -161,14 +161,22 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
     FloorOffset.x = Direction.x < 0.0f ? 0.0f : 1.0f;
     FloorOffset.y = Direction.y < 0.0f ? 0.0f : 1.0f;
 
+    // The ray leaves the screen or the depth range at the first of these three planes.
+    // A ray parallel to the depth planes can start on one without crossing it.
+    float3 ExitPlane = float3(FloorOffset, Direction.z < 0.0 ? 0.0 : 1.0);
+    float3 PlaneExitTimes = (ExitPlane - Origin) * InvDirection;
+    float MaxT = min(min(PlaneExitTimes.x, PlaneExitTimes.y), Direction.z == 0.0 ? FLT_MAX : PlaneExitTimes.z);
+
     // Initially advance ray to avoid immediate self intersections.
     float CurrentT;
     float3 Position;
     InitialAdvanceRay(Origin, Direction, InvDirection, CurrentMipResolution, InvCurrentMipResolution, FloorOffset, UVOffset, Position, CurrentT);
 
+    float LastSampleT = 0.0;
     uint Idx = 0u;
-    while (Idx < MaxTraversalIntersections && CurrentMip >= MostDetailedMip)
+    while (Idx < MaxTraversalIntersections && CurrentMip >= MostDetailedMip && CurrentT < MaxT)
     {
+        LastSampleT = CurrentT;
         float2 CurrentMipPosition = CurrentMipResolution * Position.xy;
         float SurfaceDepth = LoadDepthHierarchy(int2(CurrentMipPosition), CurrentMip);
         bool SkippedTile = AdvanceRay(Origin, Direction, InvDirection, CurrentMipPosition, InvCurrentMipResolution, FloorOffset, UVOffset, SurfaceDepth, Position, CurrentT);
@@ -184,8 +192,12 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
         ++Idx;
     }
 
-    ValidHit = (Idx <= MaxTraversalIntersections);
-    return Position;
+    // Only descending past the finest mip completes a hit.
+    bool InRange = CurrentT < MaxT;
+    ValidHit = InRange && CurrentMip < MostDetailedMip;
+
+    // Reconstruction weights misses too. Keep the last sample inside the view frustum.
+    return InRange ? Position : Origin + LastSampleT * Direction;
 }
 
 float CalculateEdgeVignette(float2 Hit, float2 ScreenSize)
@@ -320,7 +332,7 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
     float3 SurfaceHitVS = ScreenXYDepthToViewSpace(SurfaceHitSS, g_Camera.mProj);
 
 #if SSR_OPTION_PREVIOUS_FRAME
-    float2 Motion = LoadMotion(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSS.xy));
+    float2 Motion = ValidHit ? LoadMotion(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSS.xy)) : float2(0.0, 0.0);
     float2 SurfaceHitSSPrev = SurfaceHitSS.xy - Motion;
     float Confidence = ValidHit ? ValidateHit(SurfaceHitSS, SurfaceHitSSPrev, ScreenCoordUV, RayDirectionWS, g_Camera.f4ViewportSize.xy, g_SSRAttribs.DepthBufferThickness) : 0.0;
     float3 ReflectionRadiance = Confidence > 0.0f ? LoadRadiance(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSSPrev)) : float3(0.0, 0.0, 0.0);
