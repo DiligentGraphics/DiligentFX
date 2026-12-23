@@ -904,11 +904,12 @@ TEST_F(RadientRender, SSR)
     static constexpr std::array<Float32, 5>                                 FloorRoughness{0.f, 0.15f, 0.3f, 0.45f, 0.6f};
     std::array<RefCntAutoPtr<IRadientMaterialAsset>, FloorRoughness.size()> FloorMaterials;
     std::array<RefCntAutoPtr<IRadientMeshAsset>, FloorRoughness.size()>     FloorCubes;
+    // The floor is opaque, so fractional base color alpha must leave its SSR inputs unchanged.
     for (size_t StripeIndex = 0; StripeIndex < FloorRoughness.size(); ++StripeIndex)
     {
         const std::string Suffix    = std::to_string(StripeIndex);
         FloorMaterials[StripeIndex] = CreateMaterial(("SSR floor material " + Suffix).c_str(),
-                                                     {0.35f, 0.35f, 0.35f, 1.f},
+                                                     {0.35f, 0.35f, 0.35f, 0.6f},
                                                      1.f,
                                                      FloorRoughness[StripeIndex]);
         ASSERT_NE(FloorMaterials[StripeIndex], nullptr);

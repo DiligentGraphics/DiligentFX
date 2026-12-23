@@ -164,12 +164,15 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
     float3 Normal       = float3(0.0, 0.0, 0.0);
     float2 MaterialData = float2(0.0, 0.0);
     float3 IBL          = float3(0.0, 0.0, 0.0);
+    float  Coverage     = 0.0;
 
 #if UNSHADED
     float4 OutColor     = g_Frame.Renderer.UnshadedColor + g_Frame.Renderer.HighlightColor;
     float4 BaseColor    = float4(0.0, 0.0, 0.0, 0.0);
     float2 MotionVector = float2(0.0, 0.0);
 #else
+    // Opaque fragments and masked fragments that passed the alpha test have full coverage.
+    Coverage     = BasicAttribs.AlphaMode == PBR_ALPHA_MODE_BLEND ? BaseColor.a : 1.0;
     Normal       = Shading.BaseLayer.Normal.xyz;
     MaterialData = float2(Shading.BaseLayer.Srf.PerceptualRoughness, Shading.BaseLayer.Metallic);
     IBL          = GetBaseLayerSpecularIBL(Shading, SrfLighting);
@@ -203,9 +206,9 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
     AddOutput(Targets::GBUFFER_TARGET_SCENE_COLOR, "Color", "OutColor");
     AddOutput(Targets::GBUFFER_TARGET_MOTION_VECTOR, "MotionVec", "float4(MotionVector, 0.0, 1.0)");
     AddOutput(Targets::GBUFFER_TARGET_NORMAL, "Normal", "float4(Normal, 1.0)");
-    AddOutput(Targets::GBUFFER_TARGET_BASE_COLOR, "BaseColor", "float4(BaseColor.rgb * BaseColor.a, BaseColor.a)");
-    AddOutput(Targets::GBUFFER_TARGET_MATERIAL, "Material", "float4(MaterialData * BaseColor.a, 0.0, BaseColor.a)");
-    AddOutput(Targets::GBUFFER_TARGET_IBL, "IBL", "float4(IBL * BaseColor.a, BaseColor.a)");
+    AddOutput(Targets::GBUFFER_TARGET_BASE_COLOR, "BaseColor", "float4(BaseColor.rgb * Coverage, Coverage)");
+    AddOutput(Targets::GBUFFER_TARGET_MATERIAL, "Material", "float4(MaterialData * Coverage, 0.0, Coverage)");
+    AddOutput(Targets::GBUFFER_TARGET_IBL, "IBL", "float4(IBL * Coverage, Coverage)");
 
     Declarations << "};\n";
     Footer << "    return PSOut;\n";
