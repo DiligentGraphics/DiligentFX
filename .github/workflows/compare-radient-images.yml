@@ -1,4 +1,4 @@
-name: Compare Radient images
+name: Workflow helper – Compare Radient images
 
 on:
   workflow_call:

@@ -1,4 +1,4 @@
-name: Build and test one Emscripten configuration
+name: Workflow helper – Emscripten build
 
 on:
   workflow_call:

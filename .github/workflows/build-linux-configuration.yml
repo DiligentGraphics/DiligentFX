@@ -1,4 +1,4 @@
-name: Build and test one Linux configuration
+name: Workflow helper – Linux build
 
 on:
   workflow_call:

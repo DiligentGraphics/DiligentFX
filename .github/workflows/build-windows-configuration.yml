@@ -1,4 +1,4 @@
-name: Build and test one Windows configuration
+name: Workflow helper – Windows build
 
 on:
   workflow_call:
