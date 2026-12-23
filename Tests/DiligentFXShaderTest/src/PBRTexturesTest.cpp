@@ -24,6 +24,7 @@
  *  of the possibility of such damages.
  */
 
+#include <cmath>
 #include "ShaderTest.hpp"
 
 namespace
@@ -39,6 +40,44 @@ namespace Textures
 namespace Occlusion
 {
 #include <PBROcclusion.inc>
+}
+
+namespace NormalMaps
+{
+#include <PBRNormalMaps.inc>
+}
+
+// RG and RGB maps encode the same unit normal. Scaling XY must preserve
+// the original Z until the tangent-to-world transform normalizes the result.
+TEST(PBRTextures, NormalScale)
+{
+    for (float Scale : {0.f, 0.5f, 1.f, 2.f})
+    {
+        SCOPED_TRACE(Scale);
+        const float XY     = 0.8f * Scale;
+        const float Length = std::sqrt(XY * XY + 0.6f * 0.6f);
+        for (float Blue : {0.f, 0.8f}) // Missing blue or encoded Z = 0.6.
+        {
+            SCOPED_TRACE(Blue);
+            ConstantTexture BaseMap{SLANG_TEXTURE_2D_ARRAY, {0.9f, 0.5f, Blue, 1}};
+            ConstantTexture ClearcoatMap{SLANG_TEXTURE_2D_ARRAY, {0.5f, 0.9f, Blue, 1}};
+            float3          Clearcoat;
+            const float3    Base = NormalMaps::ReadNormals({&BaseMap}, {&ClearcoatMap}, {}, Scale, Scale, &Clearcoat);
+            ExpectNear(Base, {XY / Length, 0, 0.6f / Length});
+            ExpectNear(Clearcoat, {0, XY / Length, 0.6f / Length});
+        }
+    }
+}
+
+// Even a tangent normal with Z = 0 must become flat at zero scale.
+TEST(PBRTextures, ZeroNormalScale)
+{
+    ConstantTexture Tangent{SLANG_TEXTURE_2D_ARRAY, {1, 0.5f, 0, 1}};
+    float3          Clearcoat;
+    ExpectNear(NormalMaps::ReadNormals({&Tangent}, {&Tangent}, {}, 0, 1, &Clearcoat), {0, 0, 1});
+    ExpectNear(Clearcoat, {1, 0, 0});
+    ExpectNear(NormalMaps::ReadNormals({&Tangent}, {&Tangent}, {}, 1, 0, &Clearcoat), {1, 0, 0});
+    ExpectNear(Clearcoat, {0, 0, 1});
 }
 
 // Strength blends from full visibility to the red channel of the AO map.

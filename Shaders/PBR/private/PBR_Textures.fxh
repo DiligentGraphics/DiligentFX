@@ -614,6 +614,21 @@ float3 SampleNormalTexture(PBRMaterialTextureAttribs TexAttribs,
     return SampledNormal;
 }
 
+float3 DecodeNormalMapSample(float3 SampledNormal, float NormalScale)
+{
+    float3 Normal = SampledNormal * 2.0 - 1.0;
+    if (Normal.z < 0.0)
+    {
+        // Reconstruct the missing Z of a two-channel map from the unscaled XY.
+        Normal.z = sqrt(max(1.0 - dot(Normal.xy, Normal.xy), 0.0));
+    }
+    Normal.xy *= NormalScale;
+
+    // Zero scale must produce a flat normal even when the source Z is zero.
+    Normal.z = NormalScale == 0.0 ? 1.0 : Normal.z;
+    return Normal;
+}
+
 float3 GetMicroNormal(PBRMaterialShaderInfo Material,
                       float2                NormalMapUV,
                       float2                SmoothNormalMapUV,
@@ -637,14 +652,7 @@ float3 GetMicroNormal(PBRMaterialShaderInfo Material,
     }
 #endif
 
-    MicroNormal = MicroNormal * float3(2.0, 2.0, 2.0) - float3(1.0, 1.0, 1.0);
-    MicroNormal.xy *= Material.Basic.NormalScale;
-    if (MicroNormal.z < 0.0)
-    {
-        // The texture does not contain the Z component of the normal.
-        MicroNormal.z = sqrt(max(1.0 - dot(MicroNormal.xy, MicroNormal.xy), 0.0));
-    }
-    return MicroNormal;
+    return DecodeNormalMapSample(MicroNormal, Material.Basic.NormalScale);
 }
 
 float GetOcclusion(VSOutput              VSOut,
@@ -872,14 +880,7 @@ float3 GetClearcoatNormal(PBRMaterialShaderInfo Material,
     }
 #endif
 
-    ClearcoatNormal = ClearcoatNormal * float3(2.0, 2.0, 2.0) - float3(1.0, 1.0, 1.0);
-    ClearcoatNormal.xy *= Material.Basic.ClearcoatNormalScale;
-    if (ClearcoatNormal.z < 0.0)
-    {
-        // The texture does not contain the Z component of the normal.
-        ClearcoatNormal.z = sqrt(max(1.0 - dot(ClearcoatNormal.xy, ClearcoatNormal.xy), 0.0));
-    }
-    return ClearcoatNormal;
+    return DecodeNormalMapSample(ClearcoatNormal, Material.Basic.ClearcoatNormalScale);
 }
 
 

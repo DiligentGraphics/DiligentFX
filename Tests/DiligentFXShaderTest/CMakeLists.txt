@@ -121,6 +121,12 @@ add_cpu_shader(PBROcclusion shaders/PBROcclusion.slang
     DEFINES PBR_MAX_LIGHTS=0 USE_IBL=0 USE_TEXCOORD0=1 USE_AO_MAP=1
             PBR_NUM_TEXTURE_ATTRIBUTES=1 OcclusionTextureAttribId=0
 )
+add_cpu_shader(PBRNormalMaps shaders/PBRNormalMaps.slang
+    INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
+    DEFINES PBR_MAX_LIGHTS=0 USE_IBL=0 USE_TEXCOORD0=1 USE_NORMAL_MAP=1
+            ENABLE_CLEAR_COAT=1 USE_CLEAR_COAT_NORMAL_MAP=1
+            PBR_NUM_TEXTURE_ATTRIBUTES=2 NormalTextureAttribId=0 ClearCoatNormalTextureAttribId=1
+)
 set(PBR_COMPOSITION_DEFINES
     PBR_MAX_LIGHTS=2
     ENABLE_SHEEN=1
