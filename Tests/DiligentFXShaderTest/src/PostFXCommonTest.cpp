@@ -24,6 +24,8 @@
  *  of the possibility of such damages.
  */
 
+#include <cmath>
+
 #include "BasicMath.hpp"
 #include "ShaderTest.hpp"
 
@@ -45,6 +47,11 @@ namespace SSR
 namespace SSRReversedDepth
 {
 #include <SSRIntersectionReversedDepth.inc>
+}
+
+namespace SSRReprojection
+{
+#include <SSRReprojection.inc>
 }
 
 Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Src)
@@ -116,6 +123,43 @@ TEST(PostFXCommon, WorldSpaceViewDirection)
     ExpectNear(PostFX::WorldSpaceViewDirection({10, 3, -2}, CameraPos, ViewInv, Ortho), {-1, 0, 0});
     ExpectNear(PostFX::WorldSpaceViewDirection({6, 6, 4}, CameraPos, ViewInv, Perspective), {-0.8f, -0.6f, 0});
     ExpectNear(PostFX::WorldSpaceViewDirection({10, 3, -2}, CameraPos, ViewInv, Perspective), {-0.8f, 0, 0.6f});
+}
+
+// A 2-degree camera rotation makes an incorrect virtual depth visible as a horizontal pixel shift.
+TEST(SSRReprojection, OrthographicCameraRotation)
+{
+    const float              Angle    = 2 * Diligent::PI_F / 180;
+    const Diligent::float4x4 PrevView = Diligent::float4x4::RotationY(Angle);
+    for (bool Reversed : {false, true})
+    {
+        const Diligent::float4x4 Proj         = Diligent::float4x4::Ortho(4, 2.25f, Reversed ? 8.25f : 0.25f, Reversed ? 0.25f : 8.25f, false);
+        const Diligent::float4x4 PrevViewProj = PrevView * Proj;
+        const float              Depth        = Reversed ? 0.9375f : 0.0625f;
+        const float3             Result       = SSRReprojection::ReprojectReflection(
+            {1439, 180}, Depth, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj));
+
+        // The virtual point keeps its X and moves from Z = 0.75 to 1.25 before rotation.
+        const float PixelsPerUnit = 1920.f / 4;
+        const float X             = (1439.5f - 960) / PixelsPerUnit;
+        const float PrevX         = X * std::cos(Angle) + 1.25f * std::sin(Angle);
+        EXPECT_NEAR(Result.x, 960 + PrevX * PixelsPerUnit, 1e-3f);
+        EXPECT_NEAR(Result.y, 180.5f, 1e-3f);
+        EXPECT_NEAR(Result.z, Reversed ? 0.875f : 0.125f, 1e-6f);
+    }
+}
+
+// Preserve the perspective path's radial distance for an off-axis reflection.
+TEST(SSRReprojection, PerspectiveDistance)
+{
+    const Diligent::float4x4 Proj   = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 9, false);
+    const float3             Result = SSRReprojection::ReprojectReflection(
+        {1439, 180}, 0.75f, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(Proj));
+
+    // Depth 0.75 corresponds to view Z = 3 for this frustum.
+    const float X    = (1439.5f / 960 - 1) * 3 / Proj.m00;
+    const float Y    = (1 - 180.5f / 540) * 3 / Proj.m11;
+    const float HitZ = std::sqrt(X * X + Y * Y + 3 * 3) + 0.5f;
+    EXPECT_NEAR(Result.z, Proj.m22 + Proj.m32 / HitZ, 1e-6f);
 }
 
 using MirrorShader = decltype(&SSR::TraceMirror);

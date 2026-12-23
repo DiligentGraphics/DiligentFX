@@ -100,8 +100,16 @@ void ComputeWeightedVariance(inout PixelAreaStatistic Stat, float4 SampleColor, 
     Stat.Variance += Weight * (Value - PrevMean) * (Value - Stat.Mean);
 }
 
-float ComputeResolvedDepth(float3 PositionWS, float SurfaceHitDistance)
+float ComputeResolvedDepth(float3 PositionWS, float SurfaceDepth, float SurfaceHitDistance)
 {
+    if (MATRIX_ELEMENT(g_Camera.mProj, 3, 3) != 0.0)
+    {
+        // Orthographic depth is linear in view-space Z. Extend the virtual point
+        // along the camera axis using the signed depth scale for reversed Z.
+        float DepthScale = MATRIX_ELEMENT(g_Camera.mProj, 2, 2) * F3NDC_XYZ_TO_UVD_SCALE.z;
+        return SurfaceDepth + SurfaceHitDistance * DepthScale;
+    }
+
     float CameraSurfaceDistance = distance(g_Camera.f4Position.xyz, PositionWS);
     return CameraZToDepth(CameraSurfaceDistance + SurfaceHitDistance, g_Camera.mProj);
 }
@@ -129,7 +137,8 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     int2   PixelCoord = int2(Position.xy);
     
     float2 ScreenCoordUV = Position.xy * g_Camera.f4ViewportSize.zw;
-    float3 PositionWS = ScreenSpaceToWorldSpace(float3(ScreenCoordUV, LoadDepth(PixelCoord)));
+    float SurfaceDepth = LoadDepth(PixelCoord);
+    float3 PositionWS = ScreenSpaceToWorldSpace(float3(ScreenCoordUV, SurfaceDepth));
     // Small length errors in FP16 normals can suppress the GGX peak on smooth surfaces.
     float3 NormalWS = normalize(LoadNormalWS(PixelCoord));
     float3 ViewWS = GetViewDirectionWS(PositionWS, g_Camera.f4Position.xyz, g_Camera.mViewInv, g_Camera.mProj);
@@ -169,6 +178,6 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     PSOutput Output;
     Output.ResolvedRadiance = PixelAreaStat.ColorSum / max(PixelAreaStat.WeightSum, 1e-6f);
     Output.ResolvedVariance = PixelAreaStat.Variance / max(PixelAreaStat.WeightSum, 1e-6f);
-    Output.ResolvedDepth = ComputeResolvedDepth(PositionWS, NearestSurfaceHitDistance);
+    Output.ResolvedDepth = ComputeResolvedDepth(PositionWS, SurfaceDepth, NearestSurfaceHitDistance);
     return Output;
 }
