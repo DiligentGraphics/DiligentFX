@@ -248,6 +248,7 @@ float3 GetLightDirection(const RadientMatrix4x4& WorldMatrix)
 }
 
 void WritePBRLightShaderAttribs(const RadientLightComponent& Light,
+                                const float3&                Intensity,
                                 const float3*                Position,
                                 const float3*                Direction,
                                 HLSL::PBRLightAttribs&       ShaderAttribs)
@@ -270,10 +271,9 @@ void WritePBRLightShaderAttribs(const RadientLightComponent& Light,
 
     ShaderAttribs.ShadowMapIndex = -1;
 
-    const float Intensity    = Light.Intensity * std::exp2(Light.Exposure);
-    ShaderAttribs.IntensityR = Light.Color.x * Intensity;
-    ShaderAttribs.IntensityG = Light.Color.y * Intensity;
-    ShaderAttribs.IntensityB = Light.Color.z * Intensity;
+    ShaderAttribs.IntensityR = Intensity.r;
+    ShaderAttribs.IntensityG = Intensity.g;
+    ShaderAttribs.IntensityB = Intensity.b;
 
     const float Range    = Light.Range * RadientDefaultSceneScale;
     const float Range2   = Range * Range;
@@ -313,6 +313,14 @@ void WriteSceneLights(PBR_Renderer&                 Renderer,
             return;
 
         const RadientLightComponent& Light = *LightItem.pLight;
+        // Skip zero inputs before exp2, which can overflow and turn 0 * infinity into NaN.
+        if (Light.Intensity == 0.f || Light.Color == RadientFloat3{})
+            return;
+
+        // Exposure or color scaling can also underflow to zero.
+        const float3 Intensity = GetLightingScale(Light.Color, Light.Intensity, Light.Exposure);
+        if (Intensity == float3{})
+            return;
 
         const float3 Position  = GetLightPosition(*LightItem.pWorldMatrix);
         const float3 Direction = GetLightDirection(*LightItem.pWorldMatrix);
@@ -324,6 +332,7 @@ void WriteSceneLights(PBR_Renderer&                 Renderer,
             Light.Type == RADIENT_LIGHT_TYPE_SPOT;
 
         WritePBRLightShaderAttribs(Light,
+                                   Intensity,
                                    HasPosition ? &Position : nullptr,
                                    HasDirection ? &Direction : nullptr,
                                    Lights[LightCount]);
