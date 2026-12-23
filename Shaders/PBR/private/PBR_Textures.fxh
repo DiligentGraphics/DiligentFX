@@ -663,7 +663,7 @@ float GetOcclusion(VSOutput              VSOut,
                                   float4(1.0, 1.0, 1.0, 1.0)).r;
     }
 #   endif
-    return Occlusion * Material.Basic.OcclusionFactor;
+    return lerp(1.0, Occlusion, Material.Basic.OcclusionFactor);
 }
 
 float3 GetEmissive(VSOutput              VSOut,

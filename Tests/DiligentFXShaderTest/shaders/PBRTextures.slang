@@ -32,6 +32,14 @@ float4 ReadAtlasGradients(SampleTextureAtlasAttribs Attribs)
 #undef USE_TEXTURE_ATLAS
 #undef USE_TEXCOORD0
 
+// Exercise the shader variant with occlusion sampling compiled out.
+export __extern_cpp float OcclusionWithoutMap(float Strength)
+{
+    PBRMaterialShaderInfo Material = (PBRMaterialShaderInfo)0;
+    Material.Basic.OcclusionFactor = Strength;
+    return GetOcclusion((VSOutput)0, Material, GetTextureMipBias(0));
+}
+
 export __extern_cpp float3 AtlasGradients(float Bias, bool NormalMap, Texture2DArray Texture, SamplerState Sampler)
 {
     VSOutput VSOut;

@@ -36,6 +36,39 @@ namespace Textures
 #include <PBRTextures.inc>
 }
 
+namespace Occlusion
+{
+#include <PBROcclusion.inc>
+}
+
+// Strength blends from full visibility to the red channel of the AO map.
+TEST(PBRTextures, OcclusionStrength)
+{
+    ConstantTexture Map{SLANG_TEXTURE_2D_ARRAY, {0.4f, 0.2f, 0.8f, 1}};
+    EXPECT_NEAR(Occlusion::Visibility(0, 1, true, {&Map}, {}), 1.f, 1e-6f);
+    EXPECT_NEAR(Occlusion::Visibility(0.5f, 1, true, {&Map}, {}), 0.7f, 1e-6f);
+    EXPECT_NEAR(Occlusion::Visibility(1, 1, true, {&Map}, {}), 0.4f, 1e-6f);
+
+    // The frame control scales the amount of occlusion left by the material.
+    EXPECT_NEAR(Occlusion::Visibility(0.5f, 0.5f, true, {&Map}, {}), 0.85f, 1e-6f);
+    EXPECT_NEAR(Occlusion::Visibility(1, 0, true, {&Map}, {}), 1.f, 1e-6f);
+}
+
+// White and missing maps leave indirect lighting unchanged at every strength.
+TEST(PBRTextures, NeutralOcclusion)
+{
+    ConstantTexture White{SLANG_TEXTURE_2D_ARRAY, {1, 1, 1, 1}};
+    ConstantTexture Black{SLANG_TEXTURE_2D_ARRAY, {0, 0, 0, 1}};
+    for (float Strength : {0.f, 0.5f, 1.f})
+    {
+        SCOPED_TRACE(Strength);
+        EXPECT_FLOAT_EQ(Occlusion::Visibility(Strength, 1, true, {&White}, {}), 1.f);
+        EXPECT_FLOAT_EQ(Occlusion::Visibility(Strength, 1, true, {&Black}, {}), 1.f - Strength);
+        EXPECT_FLOAT_EQ(Occlusion::Visibility(Strength, 1, false, {&Black}, {}), 1.f);
+        EXPECT_FLOAT_EQ(Textures::OcclusionWithoutMap(Strength), 1.f);
+    }
+}
+
 // A one-level mip bias doubles or halves both gradients and the smooth UV.
 TEST(PBRTextures, AtlasMipBias)
 {

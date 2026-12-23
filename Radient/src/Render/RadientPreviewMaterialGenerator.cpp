@@ -334,8 +334,7 @@ void Factor::ApplyAverage(const TileSums& Totals, std::optional<float> AlphaMask
     }
 }
 
-// Keep the default texture bindings, UV selectors and neutral occlusion.
-// The shader applies OcclusionStrength even when there is no occlusion map.
+// Keep the default texture bindings and UV selectors.
 RADIENT_STATUS CopyConstants(IRadientSurfaceMaterialAsset& Source, IRadientMaterialWriter& Writer)
 {
     IRadientMaterialDefinitionAsset* const pDefinition = Source.GetDefinition();
@@ -343,7 +342,7 @@ RADIENT_STATUS CopyConstants(IRadientSurfaceMaterialAsset& Source, IRadientMater
     {
         const RadientMaterialParameterDesc& Desc = pDefinition->GetParameterDesc(i);
         if (Desc.Type < RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT || Desc.Type > RADIENT_MATERIAL_PARAMETER_TYPE_FLOAT4 ||
-            std::strstr(Desc.Name, "Texture") != nullptr || std::strcmp(Desc.Name, RadientStandardMaterialOcclusionStrengthName) == 0)
+            std::strstr(Desc.Name, "Texture") != nullptr)
         {
             continue;
         }

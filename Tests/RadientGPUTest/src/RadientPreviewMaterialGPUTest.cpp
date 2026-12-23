@@ -230,7 +230,7 @@ TEST_F(RadientPreviewMaterialGPUTest, AveragesTexturesOverPrimitiveUVs)
     EXPECT_NEAR(GetMaterialParameter<float>(*Preview, RadientStandardMaterialRoughnessFactorName), 64.f / 255.f, 0.003f);
     EXPECT_NEAR(GetMaterialParameter<float>(*Preview, RadientStandardMaterialSheenRoughnessFactorName), 48.f / 255.f, 0.003f);
     EXPECT_NEAR(GetMaterialParameter<float>(*Preview, RadientStandardMaterialSpecularWeightName), 96.f / 255.f, 0.003f);
-    EXPECT_EQ(GetMaterialParameter<float>(*Preview, RadientStandardMaterialOcclusionStrengthName), 1.f);
+    EXPECT_EQ(GetMaterialParameter<float>(*Preview, RadientStandardMaterialOcclusionStrengthName), 0.25f);
     EXPECT_EQ(GetMaterialParameter<Int32>(*Preview, RadientStandardMaterialBaseColorTextureUVSelectorName), -1);
     EXPECT_EQ(GetMaterialParameter<Int32>(*m_pMaterial, RadientStandardMaterialBaseColorTextureUVSelectorName), 0);
 

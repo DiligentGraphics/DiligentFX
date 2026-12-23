@@ -89,8 +89,9 @@ static DILIGENT_CONSTEXPR Char RadientStandardMaterialEmissiveFactorName[] = "Em
 /// and defaults to 1.
 static DILIGENT_CONSTEXPR Char RadientStandardMaterialNormalScaleName[] = "NormalScale";
 
-/// Name of the FLOAT occlusion multiplier. The value is expected in [0, 1]. The
-/// parameter is present when an occlusion texture is declared and defaults to 1.
+/// Name of the FLOAT occlusion strength in [0, 1]. Zero disables occlusion and
+/// one applies the full texture value. Lit materials default to 1. Without an
+/// occlusion texture, this parameter has no effect.
 static DILIGENT_CONSTEXPR Char RadientStandardMaterialOcclusionStrengthName[] = "OcclusionStrength";
 
 /// Name of the FLOAT clear-coat coverage. The value is expected in [0, 1]. The
