@@ -101,9 +101,12 @@ enabled by default. The summary links to the FX commit and source builds.
 The `RadientUpdate-<short-sha>-<attempt>` artifact contains one `update.json`
 with the decision for each image.
 
-To publish the previewed revision, enter the FX commit SHA from the summary
-or reuse the PR number. Preview again if the PR merge revision has changed.
-Disable **Dry run** to publish all selected platforms together.
+To publish, disable **Dry run** and set **FX source** according to the preview.
+
+- **Branch or commit preview** — Enter the FX commit SHA from the summary.
+- **PR preview** — Reuse the PR number (for example, `#123`). The summary's
+  merge SHA cannot select PR builds. Preview again if the merge revision
+  has changed.
 
 **Publishing rewrites the tip of the `radient` branch in DiligentTestData.**
 Each update adds a [record of the changed images](https://github.com/DiligentGraphics/DiligentTestData/tree/radient/GoldenImageUpdates).
