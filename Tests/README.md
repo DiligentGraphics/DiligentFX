@@ -70,8 +70,8 @@ and any difference images.
 
 You need write access to DiligentFX to run this workflow. In **Actions**,
 open **Update Radient golden images** and select **Run workflow**. Choose
-a trusted branch under **Use workflow from** and set **FX source** to
-select which builds supply the captures.
+`master` under **Use workflow from** to publish. Set **FX source** to select
+which builds supply the captures. For another branch, use its commit SHA.
 
 | FX source | Captures |
 | --- | --- |
@@ -92,37 +92,41 @@ or `Skip` independently for each platform. Select at least one platform.
 | Linux | `Linux-Clang-Release` | Vulkan |
 | Browser | `Chrome-Release` | Chrome WebGPU |
 
-Failed comparisons are fine. If any selected platform lacks complete
-captures for the requested revision, the entire update stops.
+Failed comparisons are fine. Every selected backend must have successful
+render tests and complete captures for the requested revision.
 
 The default `failed` mode adds missing images and replaces failing references.
 Choose `all` to include RGB differences within tolerance. **Dry run** is
-enabled by default. The summary links to the FX commit and source builds.
-The `RadientUpdate-<short-sha>-<attempt>` artifact contains one `update.json`
-with the decision for each image.
+enabled by default. A preview produces a report and stops without requesting
+approval. For a PR, keep using its number as **FX source** because its merge
+SHA does not identify a push build.
 
-To publish, disable **Dry run** and set **FX source** according to the preview.
-
-- **Branch or commit preview** — Enter the FX commit SHA from the summary.
-- **PR preview** — Reuse the PR number (for example, `#123`). The summary's
-  merge SHA cannot select PR builds. Preview again if the merge revision
-  has changed.
+To review and publish in one run, clear **Dry run**. When preparation
+finishes, review the source revision and counts in the job summary.
+The `RadientUpdate-<short-sha>-<attempt>` artifact contains `update.json`
+with the decision for each image, `update.md` and the changed PNGs.
+Choose **Review deployments** and approve or reject `golden-images`.
+If nothing changed, the workflow skips approval and publication.
 
 **Publishing rewrites the tip of the `radient` branch in DiligentTestData.**
 Each update adds a [record of the changed images](https://github.com/DiligentGraphics/DiligentTestData/tree/radient/GoldenImageUpdates).
-If nothing changes, the workflow skips publication. If another update lands
-during the run, rerun the workflow against the latest references. After
-publishing, [rerun the comparison jobs](#comparing-ci-captures-again).
+If the reference branch changes after preparation, start a new run to
+compare against the latest references. After publishing,
+[rerun the comparison jobs](#comparing-ci-captures-again).
 
 ### Repository setup
 
 The manual workflow must be on the default branch (`master`) to appear in
-GitHub Actions. To publish updates, configure the DiligentFX Actions
-secret `UPDATE_GOLDEN_IMAGES_TOKEN` with a fine-grained token restricted to
-`DiligentGraphics/DiligentTestData`. Grant read and write access to **Contents**.
-The token owner must be allowed to force-push to `radient`. With a
-repository secret, anyone with write access to DiligentFX can publish
-updates through this workflow. Previews do not require the secret.
+GitHub Actions. In DiligentFX, open **Settings → Environments** and create
+`golden-images` before enabling publication.
+
+- Restrict deployments to the `master` branch and configure required reviewers.
+  Leave **Prevent self-review** off if a maintainer needs to approve their
+  own updates.
+- Store `UPDATE_GOLDEN_IMAGES_TOKEN` as an environment secret. Remove the
+  old repository secret. Use a fine-grained token restricted to
+  `DiligentGraphics/DiligentTestData` with **Contents** read and write access.
+  The token owner must be allowed to force-push to `radient`.
 
 # Radient native suites in Chrome
 

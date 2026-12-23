@@ -22,11 +22,11 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: DiligentGraphics/github-action/checkout@v39
+      uses: DiligentGraphics/github-action/checkout@v42
 
     - name: Set up build environment
       if:   success()
-      uses: DiligentGraphics/github-action/setup-build-env@v39
+      uses: DiligentGraphics/github-action/setup-build-env@v42
       with:
         platform: Web
 
@@ -70,7 +70,7 @@ jobs:
 
     - name: Configure CMake
       if:   success()
-      uses: DiligentGraphics/github-action/configure-cmake@v39
+      uses: DiligentGraphics/github-action/configure-cmake@v42
       with:
         build-type: ${{ inputs.build_type }}
         cmake-args: ${{ inputs.cmake_args }} ${{ env.RADIENT_BINDINGS_CMAKE_ARGS }} -DDILIGENT_BUILD_FX_TESTS=ON -DDILIGENT_EMSCRIPTEN_STRIP_DEBUG_INFO=ON
@@ -78,19 +78,19 @@ jobs:
     - name: Build
       id: build
       if:   success()
-      uses: DiligentGraphics/github-action/build@v39
+      uses: DiligentGraphics/github-action/build@v42
 
     - name: Test Radient CPU in Chrome
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       timeout-minutes: 20
-      uses: DiligentGraphics/github-action/run-radient-cpu-browser-tests@v39
+      uses: DiligentGraphics/github-action/run-radient-cpu-browser-tests@v42
       with:
         artifact-name: RadientCPU-Chrome-${{runner.os}}-${{inputs.build_type}}
 
     - name: Test Radient WebGPU in Chrome
       if: ${{ !cancelled() && runner.os != 'macOS' && steps.build.outcome == 'success' }}
       timeout-minutes: 20
-      uses: DiligentGraphics/github-action/run-radient-gpu-browser-tests@v39
+      uses: DiligentGraphics/github-action/run-radient-gpu-browser-tests@v42
       with:
         artifact-name: RadientWebGPU-Chrome-${{runner.os}}-${{inputs.build_type}}
 
@@ -129,7 +129,7 @@ jobs:
     - name: Test Radient JavaScript bindings and capture images in Chrome
       id: browser_render
       if: runner.os == 'Linux'
-      uses: DiligentGraphics/github-action/run-radient-render-browser-tests@v40
+      uses: DiligentGraphics/github-action/run-radient-render-browser-tests@v42
       with:
         models-path: ${{github.workspace}}/glTF-Sample-Assets
         assets-path: ${{github.workspace}}/DiligentTestData
@@ -148,7 +148,7 @@ jobs:
     # Reuse the tested Release SDK; publishing will consume this exact tarball.
     - name: Package and validate Radient npm SDK
       if: ${{ success() && runner.os == 'Linux' && inputs.build_type == 'Release' }}
-      uses: DiligentGraphics/github-action/package-radient-npm@v39
+      uses: DiligentGraphics/github-action/package-radient-npm@v42
       with:
         artifact-name: RadientNpmPackage
 

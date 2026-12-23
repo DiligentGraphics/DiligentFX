@@ -41,11 +41,15 @@ permissions:
   pull-requests: read
 
 jobs:
-  update:
+  prepare:
     runs-on: ubuntu-26.04
+    outputs:
+      artifact-id: ${{ steps.prepare.outputs.artifact-id }}
+      base-sha: ${{ steps.prepare.outputs.base-sha }}
     steps:
-    - name: Update Radient golden images
-      uses: DiligentGraphics/github-action/update-golden-images@v41
+    - name: Prepare Radient golden images
+      id: prepare
+      uses: DiligentGraphics/github-action/prepare-golden-images@v42
       with:
         project: Radient
         source: ${{ inputs.source }}
@@ -55,4 +59,20 @@ jobs:
         mode: ${{ inputs.mode }}
         dry-run: ${{ inputs.dry_run }}
         test-data-branch: radient
-        token: ${{ !inputs.dry_run && secrets.UPDATE_GOLDEN_IMAGES_TOKEN || '' }}
+
+  publish:
+    needs: prepare
+    if: ${{ !inputs.dry_run && needs.prepare.outputs.artifact-id != '' }}
+    environment: golden-images
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+    - name: Publish Radient golden images
+      uses: DiligentGraphics/github-action/publish-golden-images@v42
+      with:
+        project: Radient
+        test-data-branch: radient
+        artifact-id: ${{ needs.prepare.outputs.artifact-id }}
+        base-sha: ${{ needs.prepare.outputs.base-sha }}
+        token: ${{ secrets.UPDATE_GOLDEN_IMAGES_TOKEN }}
