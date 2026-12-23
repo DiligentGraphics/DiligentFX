@@ -47,33 +47,79 @@ support the same three values for `--golden_image_mode`.
 | `compare_update` | Yes | Yes | Fail and replace |
 
 In `update` mode, `--width` and `--height` set the capture size (default 512 x 512).
-The runner writes only the selected images. A CI job collecting fresh captures
-can clear its disposable `GoldenImages` directory once before the first backend.
-Keep the directory between backends and when updating a subset locally.
+Only selected images change. Keep existing images when updating a subset or
+running several backends.
 
-Before rendering, the native suite writes `manifest_<backend>.json` to
-`<assets>/GoldenImages` when updating or `<assets>/GoldenImagesDifferences` when
-only comparing. The version 1 manifest lists the expected `images` for the
-current GoogleTest filter and shard, including animation timestamps, debug
-views, and post-processing tests. Each entry records its `path` relative to
-`GoldenImages` and its effective `maxChannelError` and `maxBadPixelRatio`.
-glTF test names must be unique within the `RadientRender` suite. Expanded
-capture paths must be unique even on case-insensitive file systems.
+Find the native `manifest_<backend>.json` in `<assets>/GoldenImages` when
+updating or `<assets>/GoldenImagesDifferences` when comparing only. When
+adding tests, use unique names and capture paths, even on case-insensitive
+file systems.
 
 ## Comparing CI captures again
 
-Windows, Linux, and Emscripten builds run in `update` mode with only the
-environment maps checked out from DiligentTestData. Each configuration uploads
-its PNGs and manifests together as `RadientRenderImages-<configuration>`.
-The comparison job can start as soon as that configuration's build finishes,
-even while other builds in the matrix are still running.
+After updating the references on the `radient` branch of DiligentTestData,
+rerun **Compare golden images** for the affected configuration in the
+original GitHub Actions run. This compares the existing captures with the
+latest references. Rebuild only if the `RadientRenderImages-<configuration>`
+artifact is missing or expired.
 
-After updating golden images on the `radient` branch of DiligentTestData,
-rerun **Compare golden images** for the affected configuration in the original
-GitHub Actions run. The job reuses the capture artifact and checks out the
-latest references. Each attempt uploads `results.json` and any difference
-images as `RadientComparison-<configuration>-<attempt>`. If the capture
-artifact has expired, the build must run again.
+Download `RadientComparison-<configuration>-<attempt>` for `results.json`
+and any difference images.
+
+## Updating Radient golden images from CI
+
+You need write access to DiligentFX to run this workflow. In **Actions**,
+open **Update Radient golden images** and select **Run workflow**. Choose
+a trusted branch under **Use workflow from** and set **FX source** to
+select which builds supply the captures.
+
+| FX source | Captures |
+| --- | --- |
+| Leave blank | Push builds for the selected branch tip at dispatch time |
+| Commit SHA (at least seven characters) | Push builds for that exact FX commit |
+| `#123` | Pull request builds for the current test merge of open FX PR #123 |
+
+Use the PR number for contributions from forks. If the base branch has
+advanced, use **Update branch** or rebase and push the PR branch. Wait for
+fresh captures. Rerunning old jobs keeps their original revision.
+
+One run covers all three platforms by default. Choose `Release`, `Debug`,
+or `Skip` independently for each platform. Select at least one platform.
+
+| Platform | Default capture configuration | References |
+| --- | --- | --- |
+| Windows | `Windows-x64-Release` | D3D11, D3D12, WebGPU |
+| Linux | `Linux-Clang-Release` | Vulkan |
+| Browser | `Chrome-Release` | Chrome WebGPU |
+
+Failed comparisons are fine. If any selected platform lacks complete
+captures for the requested revision, the entire update stops.
+
+The default `failed` mode adds missing images and replaces failing references.
+Choose `all` to include RGB differences within tolerance. **Dry run** is
+enabled by default. The summary links to the FX commit and source builds.
+The `RadientUpdate-<short-sha>-<attempt>` artifact contains one `update.json`
+with the decision for each image.
+
+To publish the previewed revision, enter the FX commit SHA from the summary
+or reuse the PR number. Preview again if the PR merge revision has changed.
+Disable **Dry run** to publish all selected platforms together.
+
+**Publishing rewrites the tip of the `radient` branch in DiligentTestData.**
+Each update adds a [record of the changed images](https://github.com/DiligentGraphics/DiligentTestData/tree/radient/GoldenImageUpdates).
+If nothing changes, the workflow skips publication. If another update lands
+during the run, rerun the workflow against the latest references. After
+publishing, [rerun the comparison jobs](#comparing-ci-captures-again).
+
+### Repository setup
+
+The manual workflow must be on the default branch (`master`) to appear in
+GitHub Actions. To publish updates, configure the DiligentFX Actions
+secret `UPDATE_GOLDEN_IMAGES_TOKEN` with a fine-grained token restricted to
+`DiligentGraphics/DiligentTestData`. Grant read and write access to **Contents**.
+The token owner must be allowed to force-push to `radient`. With a
+repository secret, anyone with write access to DiligentFX can publish
+updates through this workflow. Previews do not require the secret.
 
 # Radient native suites in Chrome
 

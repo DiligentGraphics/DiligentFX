@@ -1,0 +1,58 @@
+name: Update Radient golden images
+run-name: ${{ inputs.dry_run && 'Preview' || 'Update' }} Radient images for FX ${{ inputs.source || github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'FX source (blank for selected branch tip, commit SHA, or #123 for a pull request)'
+        type: string
+        required: false
+      windows:
+        description: Windows x64 (D3D11, D3D12, WebGPU)
+        type: choice
+        default: Release
+        options: [Release, Debug, Skip]
+      linux:
+        description: Linux Clang (Vulkan)
+        type: choice
+        default: Release
+        options: [Release, Debug, Skip]
+      browser:
+        description: Chrome (WebGPU)
+        type: choice
+        default: Release
+        options: [Release, Debug, Skip]
+      mode:
+        description: Update failed comparisons or all RGB differences
+        type: choice
+        default: failed
+        options:
+          - failed
+          - all
+      dry_run:
+        description: Dry run (preview changes without publishing to the radient branch)
+        type: boolean
+        default: true
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  update:
+    runs-on: ubuntu-26.04
+    steps:
+    - name: Update Radient golden images
+      uses: DiligentGraphics/github-action/update-golden-images@v41
+      with:
+        project: Radient
+        source: ${{ inputs.source }}
+        windows: ${{ inputs.windows }}
+        linux: ${{ inputs.linux }}
+        browser: ${{ inputs.browser }}
+        mode: ${{ inputs.mode }}
+        dry-run: ${{ inputs.dry_run }}
+        test-data-branch: radient
+        token: ${{ !inputs.dry_run && secrets.UPDATE_GOLDEN_IMAGES_TOKEN || '' }}
