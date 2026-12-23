@@ -220,11 +220,19 @@ TEST(PBRSheen, Punctual)
     EXPECT_FLOAT_EQ(Sheen.y, 0);
     EXPECT_FLOAT_EQ(Sheen.z, 0);
     const float3 ViewDominates = WithIBL::Punctual(L, Alpha, 0.8f, 0.75f, {&LUT}, {}, &Sheen);
+
+    // Either directional albedo can exceed one at grazing angles. Red sheen
+    // of strength 0.8 must still leave 20% of the base lighting.
+    ConstantTexture GrazingLUT{SLANG_TEXTURE_2D, {1.4f, 0, 0, 0}};
+    const float3    GrazingLight = WithIBL::Punctual(L, Alpha, 0.8f, 0.25f, {&GrazingLUT}, {}, &Sheen);
+    const float3    GrazingView  = WithIBL::Punctual(L, Alpha, 0.8f, 1.4f, {&LUT}, {}, &Sheen);
     EXPECT_GT(Base.x, 0);
     for (size_t c = 0; c < 3; ++c)
     {
         EXPECT_NEAR(LightDominates[c], 0.6f * Base[c], Epsilon);
         EXPECT_NEAR(ViewDominates[c], 0.4f * Base[c], Epsilon);
+        EXPECT_NEAR(GrazingLight[c], 0.2f * Base[c], Epsilon);
+        EXPECT_NEAR(GrazingView[c], 0.2f * Base[c], Epsilon);
     }
 }
 

@@ -751,10 +751,8 @@ void ApplyPunctualLight(in    SurfaceShadingInfo     Shading,
     
         float DirectionalAlbedoL = SamplePreintegratedSheenBRDF(
             PreintegratedSheen, PreintegratedSheen_sampler, NdotL, Shading.Sheen.Roughness);
-        float AlbedoScaling =
-            min(GetUnreflectedEnergy(Shading.Sheen.Color, Shading.Sheen.DirectionalAlbedoV),
-                GetUnreflectedEnergy(Shading.Sheen.Color, DirectionalAlbedoL));
-        BasePunctual *= AlbedoScaling;
+        float DirectionalAlbedo = saturate(max(Shading.Sheen.DirectionalAlbedoV, DirectionalAlbedoL));
+        BasePunctual *= GetUnreflectedEnergy(Shading.Sheen.Color, DirectionalAlbedo);
     }
 #endif
     
