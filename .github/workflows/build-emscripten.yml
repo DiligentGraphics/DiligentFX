@@ -47,6 +47,6 @@ jobs:
       run: test "${{ needs.build.result }}" = success
 
     - name: Check individual jobs across attempts
-      uses: DiligentGraphics/github-action/check-ci-status@v42
+      uses: DiligentGraphics/github-action/check-ci-status@v43
       with:
         expected-jobs: 7 # 5 builds and 2 Linux comparisons

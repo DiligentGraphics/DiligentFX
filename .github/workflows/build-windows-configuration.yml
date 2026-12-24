@@ -31,11 +31,11 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: DiligentGraphics/github-action/checkout@v42
+      uses: DiligentGraphics/github-action/checkout@v43
 
     - name: Set up build environment
       if: success()
-      uses: DiligentGraphics/github-action/setup-build-env@v42
+      uses: DiligentGraphics/github-action/setup-build-env@v43
       with:
         platform:        ${{ inputs.platform }}
         cmake-generator: ${{ inputs.cmake_generator }}
@@ -43,7 +43,7 @@ jobs:
 
     - name: Configure CMake
       if: success()
-      uses: DiligentGraphics/github-action/configure-cmake@v42
+      uses: DiligentGraphics/github-action/configure-cmake@v43
       with:
         generator:  ${{ inputs.cmake_generator }}
         vs-arch:    ${{ inputs.toolset }}
@@ -53,27 +53,27 @@ jobs:
     - name: Build
       id:   build
       if: success()
-      uses: DiligentGraphics/github-action/build@v42
+      uses: DiligentGraphics/github-action/build@v43
 
     - name: RadientTest
       if:   ${{ success() && inputs.name != 'UWP'}}
-      uses: DiligentGraphics/github-action/run-radient-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-tests@v43
 
     - name: DiligentFXGPUTest D3D11
       if:   ${{ (success() || failure() && steps.build.outcome == 'success') && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v42
+      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v43
       with:
         mode: d3d11_sw
 
     - name: DiligentFXGPUTest D3D12
       if:   ${{ (success() || failure() && steps.build.outcome == 'success') && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v42
+      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v43
       with:
         mode: d3d12_sw
 
     - name: DiligentFXGPUTest WebGPU
       if:   ${{ (success() || failure() && steps.build.outcome == 'success') && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v42
+      uses: DiligentGraphics/github-action/run-fx-gpu-tests@v43
       with:
         mode: wgpu
 
@@ -81,19 +81,19 @@ jobs:
       # NB: it is essential to include failure() to override the default status check of success()
       #     that is automatically applied to if conditions that don't contain a status check function.
       if:   ${{ (success() || failure() && steps.build.outcome == 'success') && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v43
       with:
         mode: d3d11_sw
 
     - name: RadientGPUTest D3D12
       if:   ${{ (success() || failure() && steps.build.outcome == 'success') && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v43
       with:
         mode: d3d12_sw
 
     - name: RadientGPUTest WebGPU
       if:   ${{ (success() || failure() && steps.build.outcome == 'success') && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-gpu-tests@v43
       with:
         mode: wgpu
 
@@ -118,7 +118,7 @@ jobs:
 
     - name: RadientRenderTest D3D11
       if: ${{ (success() || failure()) && steps.build.outcome == 'success' && steps.radient_test_data.outcome == 'success' && steps.gltf_sample_assets.outcome == 'success' && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-radient-render-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-render-tests@v43
       with:
         mode:              d3d11_sw
         models-path:       ${{github.workspace}}/glTF-Sample-Assets
@@ -127,7 +127,7 @@ jobs:
 
     - name: RadientRenderTest D3D12
       if: ${{ (success() || failure()) && steps.build.outcome == 'success' && steps.radient_test_data.outcome == 'success' && steps.gltf_sample_assets.outcome == 'success' && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-radient-render-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-render-tests@v43
       with:
         mode:              d3d12_sw
         models-path:       ${{github.workspace}}/glTF-Sample-Assets
@@ -136,7 +136,7 @@ jobs:
 
     - name: RadientRenderTest WebGPU
       if: ${{ (success() || failure()) && steps.build.outcome == 'success' && steps.radient_test_data.outcome == 'success' && steps.gltf_sample_assets.outcome == 'success' && inputs.name == 'Win10' }}
-      uses: DiligentGraphics/github-action/run-radient-render-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-render-tests@v43
       with:
         mode:              wgpu
         models-path:       ${{github.workspace}}/glTF-Sample-Assets

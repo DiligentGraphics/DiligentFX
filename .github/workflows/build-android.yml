@@ -22,20 +22,20 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: DiligentGraphics/github-action/checkout@v42
+      uses: DiligentGraphics/github-action/checkout@v43
 
     - name: Set up build environment
-      uses: DiligentGraphics/github-action/setup-build-env@v42
+      uses: DiligentGraphics/github-action/setup-build-env@v43
       with:
         platform: Android
 
     - name: Set up Java binding generation
-      uses: DiligentGraphics/github-action/setup-java-bindings@v42
+      uses: DiligentGraphics/github-action/setup-java-bindings@v43
       with:
         java-home: ${{env.JAVA_HOME}}
 
     - name: Configure CMake
-      uses: DiligentGraphics/github-action/configure-cmake@v42
+      uses: DiligentGraphics/github-action/configure-cmake@v43
       with:
         generator: Ninja
         build-type: ${{matrix.build_type}}
@@ -48,7 +48,7 @@ jobs:
 
     # configure-cmake enables -Werror. Reuse its build for JNI and the CPU suite.
     - name: Build
-      uses: DiligentGraphics/github-action/build@v42
+      uses: DiligentGraphics/github-action/build@v43
       with:
         target: RadientTest RadientJNI Radient-JavaClasses DiligentFX-IncludeTest
 
@@ -59,7 +59,7 @@ jobs:
 
     - name: Test Radient on Android
       if: matrix.arch == 'x86_64'
-      uses: DiligentGraphics/github-action/run-radient-android-tests@v42
+      uses: DiligentGraphics/github-action/run-radient-android-tests@v43
       with:
         artifact-name: RadientAndroid-${{matrix.arch}}-${{matrix.build_type}}
 
@@ -75,6 +75,6 @@ jobs:
       run: test "${{ needs.build.result }}" = success
 
     - name: Check individual jobs across attempts
-      uses: DiligentGraphics/github-action/check-ci-status@v42
+      uses: DiligentGraphics/github-action/check-ci-status@v43
       with:
         expected-jobs: 3 # 3 Android builds

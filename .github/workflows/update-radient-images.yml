@@ -49,7 +49,7 @@ jobs:
     steps:
     - name: Prepare Radient golden images
       id: prepare
-      uses: DiligentGraphics/github-action/prepare-golden-images@v42
+      uses: DiligentGraphics/github-action/prepare-golden-images@v43
       with:
         project: Radient
         source: ${{ inputs.source }}
@@ -69,7 +69,7 @@ jobs:
       contents: read
     steps:
     - name: Publish Radient golden images
-      uses: DiligentGraphics/github-action/publish-golden-images@v42
+      uses: DiligentGraphics/github-action/publish-golden-images@v43
       with:
         project: Radient
         test-data-branch: radient

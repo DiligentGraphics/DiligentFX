@@ -27,18 +27,18 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: DiligentGraphics/github-action/checkout@v42
+      uses: DiligentGraphics/github-action/checkout@v43
 
     - name: Set up build environment
       if: success()
-      uses: DiligentGraphics/github-action/setup-build-env@v42
+      uses: DiligentGraphics/github-action/setup-build-env@v43
       with:
         platform:        ${{ matrix.platform }}
         cmake-generator: ${{ matrix.cmake_generator }}
 
     - name: Configure CMake
       if: success()
-      uses: DiligentGraphics/github-action/configure-cmake@v42
+      uses: DiligentGraphics/github-action/configure-cmake@v43
       with:
         generator:  ${{ matrix.cmake_generator }}
         vs-arch:    ${{ matrix.toolset }}
@@ -47,7 +47,7 @@ jobs:
 
     - name: Build
       if: success()
-      uses: DiligentGraphics/github-action/build@v42
+      uses: DiligentGraphics/github-action/build@v43
 
     - name: Run MSVC Code Analysis
       uses: DiligentGraphics/msvc-code-analysis-action@main
@@ -87,6 +87,6 @@ jobs:
       run: test "${{ needs.run-analysis.result }}" = success
 
     - name: Check individual jobs across attempts
-      uses: DiligentGraphics/github-action/check-ci-status@v42
+      uses: DiligentGraphics/github-action/check-ci-status@v43
       with:
         expected-jobs: 1 # 1 analysis job

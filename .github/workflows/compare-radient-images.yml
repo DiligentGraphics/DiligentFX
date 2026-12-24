@@ -35,7 +35,7 @@ jobs:
         sparse-checkout: GoldenImages
 
     - name: Compare Radient captures
-      uses: DiligentGraphics/github-action/compare-golden-images@v42
+      uses: DiligentGraphics/github-action/compare-golden-images@v43
       with:
         captures-path: Captures
         references-path: RadientTestData/GoldenImages
