@@ -7,16 +7,18 @@ struct GLTF_TransformedVertex
     float3 Normal;
 };
 
+float Determinant3x3(float3x3 M)
+{
+    // The same formula works with HLSL rows and GLSL columns.
+    return dot(cross(M[0], M[1]), M[2]);
+}
+
 float3x3 InverseTranspose3x3(float3x3 M)
 {
-    // Note that in HLSL, M_t[0] is the first row, while in GLSL, it is the 
-    // first column. Luckily, determinant and inverse matrix can be equally 
-    // defined through both rows and columns.
-    float det = dot(cross(M[0], M[1]), M[2]);
     float3x3 adjugate = float3x3(cross(M[1], M[2]),
                                  cross(M[2], M[0]),
                                  cross(M[0], M[1]));
-    return adjugate / det;
+    return adjugate / Determinant3x3(M);
 }
 
 GLTF_TransformedVertex GLTF_TransformVertex(in float3   Pos,

@@ -1883,7 +1883,7 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
     //    float4 Joint0  : ATTRIB4;
     //    float4 Weight0 : ATTRIB5;
     //    float4 Color   : ATTRIB6; // May be float3
-    //    float3 Tangent : ATTRIB7;
+    //    float4 Tangent : ATTRIB7; // May be float3
     //};
     struct VSAttribInfo
     {
@@ -1897,18 +1897,23 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
     InputLayout = m_Settings.InputLayout;
     InputLayout.ResolveAutoOffsetsAndStrides();
 
-    Uint32 NumColorComp = 4;
-    if (PSOFlags & PSO_FLAG_USE_VERTEX_COLORS)
+    Uint32 NumColorComp   = 4;
+    Uint32 NumTangentComp = 4;
+    if (PSOFlags & (PSO_FLAG_USE_VERTEX_COLORS | PSO_FLAG_USE_VERTEX_TANGENTS))
     {
         for (Uint32 i = 0; i < InputLayout.GetNumElements(); ++i)
         {
             const LayoutElement& Elem = InputLayout[i];
-            if (Elem.InputIndex == VERTEX_ATTRIB_ID_COLOR)
+            if (Elem.InputIndex == VERTEX_ATTRIB_ID_COLOR && (PSOFlags & PSO_FLAG_USE_VERTEX_COLORS))
             {
                 NumColorComp = Elem.NumComponents;
                 DEV_CHECK_ERR(NumColorComp == 3 || NumColorComp == 4, "Color attribute must have 3 or 4 components");
                 DEV_CHECK_ERR(!m_Settings.PackVertexColors || NumColorComp == 4, "Packed color attribute must have 4 components");
-                break;
+            }
+            else if (Elem.InputIndex == VERTEX_ATTRIB_ID_TANGENT && (PSOFlags & PSO_FLAG_USE_VERTEX_TANGENTS))
+            {
+                NumTangentComp = Elem.NumComponents;
+                DEV_CHECK_ERR(NumTangentComp == 3 || NumTangentComp == 4, "Tangent attribute must have 3 or 4 components");
             }
         }
     }
@@ -1922,7 +1927,7 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
     constexpr VSAttribInfo VSTexCoord1Attrib{VERTEX_ATTRIB_ID_TEXCOORD1, "UV1",     VT_FLOAT32, 2, PSO_FLAG_USE_TEXCOORD1};
     constexpr VSAttribInfo VSJointsAttrib   {VERTEX_ATTRIB_ID_JOINTS,    "Joint0",  VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
     constexpr VSAttribInfo VSWeightsAttrib  {VERTEX_ATTRIB_ID_WEIGHTS,   "Weight0", VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
-    constexpr VSAttribInfo VSTangentAttrib  {VERTEX_ATTRIB_ID_TANGENT,   "Tangent", VT_FLOAT32, 3, PSO_FLAG_USE_VERTEX_TANGENTS};
+    const     VSAttribInfo VSTangentAttrib  {VERTEX_ATTRIB_ID_TANGENT,   "Tangent", VT_FLOAT32, NumTangentComp, PSO_FLAG_USE_VERTEX_TANGENTS};
 
     const     VSAttribInfo VSColorAttribF     {VERTEX_ATTRIB_ID_COLOR, "Color",  VT_FLOAT32, NumColorComp, PSO_FLAG_USE_VERTEX_COLORS}; // float3 or float4
     constexpr VSAttribInfo VSColorPackedAttrib{VERTEX_ATTRIB_ID_COLOR, "Color",  VT_UINT8,   4,            PSO_FLAG_USE_VERTEX_COLORS}; // float4 (normalized uint8x4)
@@ -2032,7 +2037,7 @@ std::string PBR_Renderer::GetVSOutputStruct(PSO_FLAGS PSOFlags, bool UseVkPointS
     //     float3 Normal      : NORMAL;
     //     float2 UV0         : UV0;
     //     float2 UV1         : UV1;
-    //     float3 Tangent     : TANGENT;
+    //     float4 Tangent     : TANGENT;
     //     float4 PrevClipPos : PREV_CLIP_POS;
     // };
 
@@ -2059,7 +2064,7 @@ std::string PBR_Renderer::GetVSOutputStruct(PSO_FLAGS PSOFlags, bool UseVkPointS
     }
     if (PSOFlags & PSO_FLAG_USE_VERTEX_TANGENTS)
     {
-        ss << "    float3 Tangent  : TANGENT;" << std::endl;
+        ss << "    float4 Tangent  : TANGENT;" << std::endl;
     }
     if (PSOFlags & PSO_FLAG_COMPUTE_MOTION_VECTORS)
     {

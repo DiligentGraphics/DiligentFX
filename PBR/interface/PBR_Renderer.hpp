@@ -374,9 +374,12 @@ public:
         ///                     float4 Joint0  : ATTRIB4; // If PSO_FLAG_USE_JOINTS is set
         ///                     float4 Weight0 : ATTRIB5; // If PSO_FLAG_USE_JOINTS is set
         ///                     float4 Color   : ATTRIB6; // If PSO_FLAG_USE_VERTEX_COLORS is set
-        ///                     float3 Tangent : ATTRIB7; // If PSO_FLAG_USE_VERTEX_TANGENTS is set
+        ///                     float4 Tangent : ATTRIB7; // If PSO_FLAG_USE_VERTEX_TANGENTS is set
         ///                     uint VertexID  : SV_VertexID; // If PSO_FLAG_USE_MORPH_TARGETS is set
         ///                 };
+        ///
+        ///             Color and Tangent also accept float3. The vertex shader assumes
+        ///             opaque alpha and a tangent handedness of +1 when omitted.
         InputLayoutDesc InputLayout;
 
         /// Conversion mode applied to diffuse, specular and emissive textures.

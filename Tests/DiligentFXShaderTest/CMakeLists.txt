@@ -23,6 +23,7 @@ set(TEST_SOURCES
     src/PostFXCommonTest.cpp
     include/ShaderTest.hpp
     shaders/RenderPBR/LightingContext.fxh
+    shaders/RenderPBR/VSInputStruct.generated
     shaders/RenderPBR/VSOutputStruct.generated
     shaders/RenderPBR/PSOutputStruct.generated
     shaders/RenderPBR/PSMainFooter.generated
@@ -163,8 +164,17 @@ add_cpu_shader(PBRCompositionNoIBL shaders/PBRComposition.slang
     INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
     DEFINES ${PBR_COMPOSITION_DEFINES} USE_IBL=0
 )
+set(PBR_ANISOTROPY_DEFINES
+    PBR_MAX_LIGHTS=1 USE_IBL=0 ENABLE_ANISOTROPY=1
+    USE_NORMAL_MAP=1 USE_TEXCOORD0=1 PBR_NUM_TEXTURE_ATTRIBUTES=1 NormalTextureAttribId=0
+)
 add_cpu_shader(PBRNormalMappedAnisotropy shaders/PBRAnisotropy.slang
     INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
-    DEFINES PBR_MAX_LIGHTS=1 USE_IBL=0 ENABLE_ANISOTROPY=1
-            USE_NORMAL_MAP=1 USE_TEXCOORD0=1 PBR_NUM_TEXTURE_ATTRIBUTES=1 NormalTextureAttribId=0
+    DEFINES ${PBR_ANISOTROPY_DEFINES} USE_VERTEX_TANGENTS=0
 )
+foreach(COMPONENTS 3 4)
+    add_cpu_shader(PBRAnisotropyFloat${COMPONENTS}Tangent shaders/PBRAnisotropy.slang
+        INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
+        DEFINES ${PBR_ANISOTROPY_DEFINES} USE_VERTEX_TANGENTS=1 TANGENT_COMPONENTS=${COMPONENTS}
+    )
+endforeach()

@@ -47,6 +47,16 @@ namespace Anisotropy
 #include <PBRNormalMappedAnisotropy.inc>
 }
 
+namespace Float3Tangent
+{
+#include <PBRAnisotropyFloat3Tangent.inc>
+}
+
+namespace Float4Tangent
+{
+#include <PBRAnisotropyFloat4Tangent.inc>
+}
+
 using PixelShader = decltype(&WithIBL::ShadePixel);
 
 struct Pixel
@@ -129,6 +139,47 @@ TEST(PBRComposition, NormalAlongAnisotropyTangent)
     const float Lighting  = Anisotropy::ShadeMetal(0, 0, {1, 0, 0}, {1, 0, 0}, &Isotropic);
     EXPECT_GT(Isotropic, 0);
     EXPECT_NEAR(Lighting, Isotropic, 1e-5f * Isotropic);
+}
+
+// At 45 degrees, mirroring V swaps the two diagonal axes. Tilting the normal
+// toward X rotates both axes by the same angle about Y.
+TEST(PBRComposition, AnisotropyHandedness)
+{
+    const float Diagonal = std::sqrt(0.5f);
+    for (const float3& Normal : {float3{0, 0, 1}, float3{0.6f, 0, 0.8f}})
+    {
+        for (float Sign : {1.f, -1.f})
+        {
+            SCOPED_TRACE(Sign);
+            const float3 Expected{Normal.z * Diagonal, Sign * Diagonal, -Normal.x * Diagonal};
+            ExpectNear(Float4Tangent::AnisotropyAxis(Normal, Sign, 1), Expected);
+            ExpectNear(Anisotropy::AnisotropyAxis(Normal, Sign, 1), Expected);
+        }
+    }
+}
+
+// Mirroring the model reverses the sign once, cancelling an authored or UV mirror.
+TEST(PBRComposition, MirroredAnisotropyTransform)
+{
+    const float3 Normal{0, 0, 1};
+    const float  Diagonal = std::sqrt(0.5f);
+    for (float Sign : {1.f, -1.f})
+    {
+        const float3 Expected{Diagonal, -Sign * Diagonal, 0};
+        ExpectNear(Float4Tangent::AnisotropyAxis(Normal, Sign, -1), Expected);
+        ExpectNear(Anisotropy::AnisotropyAxis(Normal, Sign, -1), Expected);
+    }
+}
+
+// A three-component vertex input has implicit positive handedness before transformation.
+TEST(PBRComposition, LegacyAnisotropyTangent)
+{
+    const float3 Normal{0.6f, 0, 0.8f};
+    for (float ScaleY : {1.f, -1.f})
+    {
+        ExpectNear(Float3Tangent::AnisotropyAxis(Normal, -1, ScaleY),
+                   Float4Tangent::AnisotropyAxis(Normal, 1, ScaleY));
+    }
 }
 
 // Without lights or IBL, glass still transmits the tinted background at its material weight.

@@ -13,7 +13,7 @@
 //    float4 Joint0  : ATTRIB4;
 //    float4 Weight0 : ATTRIB5;
 //    float4 Color   : ATTRIB6; // May be float3
-//    float3 Tangent : ATTRIB7;
+//    float4 Tangent : ATTRIB7; // May be float3
 //    uint VertexID  : SV_VertexID; // If USE_MORPH_TARGETS
 //};
 
@@ -26,7 +26,7 @@
 //     float3 Normal      : NORMAL;
 //     float2 UV0         : UV0;
 //     float2 UV1         : UV1;
-//     float3 Tangent     : TANGENT;
+//     float4 Tangent     : TANGENT;
 //     float4 PrevClipPos : PREV_CLIP_POS;
 // };
 
@@ -118,6 +118,16 @@ float4 GetVertexColor(float3 Color)
 float4 GetVertexColor(float4 Color)
 {
     return Color;
+}
+
+float4 GetVertexTangent(float3 Tangent)
+{
+    return float4(Tangent, 1.0);
+}
+
+float4 GetVertexTangent(float4 Tangent)
+{
+    return Tangent;
 }
 
 #if PACK_VERTEX_NORMALS
@@ -233,7 +243,7 @@ void main(in  VSInput  VSIn,
 #endif
 
 #if USE_VERTEX_TANGENTS
-    float3 Tangent = VSIn.Tangent;
+    float4 Tangent = GetVertexTangent(VSIn.Tangent);
 #endif
 
 #if MAX_ACTIVE_MORPH_TARGET_COUNT > 0 && USE_MORPH_TARGETS
@@ -252,7 +262,7 @@ void main(in  VSInput  VSIn,
 #   endif
 #   if USE_VERTEX_TANGENTS
         if (MorphTarget.TangentDeltaOffset != INVALID_MORPH_TARGET_DATA_OFFSET)
-            Tangent += LoadMorphTargetDelta(MorphTarget.TangentDeltaOffset, MorphVertexIndex) * MorphTarget.Weight;
+            Tangent.xyz += LoadMorphTargetDelta(MorphTarget.TangentDeltaOffset, MorphVertexIndex) * MorphTarget.Weight;
 #   endif
     }
 
@@ -296,7 +306,10 @@ void main(in  VSInput  VSIn,
 #endif
     
 #if USE_VERTEX_TANGENTS
-    VSOut.Tangent  = normalize(mul(Tangent, float3x3(Transform[0].xyz, Transform[1].xyz, Transform[2].xyz)));
+    // A mirrored transform reverses the handedness of the tangent frame.
+    float3x3 TangentTransform = float3x3(Transform[0].xyz, Transform[1].xyz, Transform[2].xyz);
+    VSOut.Tangent.xyz = normalize(mul(Tangent.xyz, TangentTransform));
+    VSOut.Tangent.w   = Determinant3x3(TangentTransform) < 0.0 ? -Tangent.w : Tangent.w;
 #endif
 
 #ifdef USE_GL_POINT_SIZE

@@ -1,0 +1,6 @@
+struct VSInput
+{
+    float3 Pos;
+    float2 UV0;
+    vector<float, TANGENT_COMPONENTS> Tangent;
+};

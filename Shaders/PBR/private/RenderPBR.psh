@@ -23,6 +23,7 @@
 //     float3 Normal   : NORMAL;
 //     float2 UV0      : UV0;
 //     float2 UV1      : UV1;
+//     float4 Tangent  : TANGENT;
 // };
 
 #include "PSOutputStruct.generated"
@@ -313,12 +314,14 @@ AnisotropyShadingInfo ReadAnisotropyProperties(in VSOutput              VSOut,
     Anisotropy.Direction = Direction;
     Anisotropy.Strength  = PackedAnisotropy.z;
     
-    float3 Tangent;
+    // Decode the direction in the geometric frame before rotating it to the shading normal.
+    float3 Axis;
 #   if USE_VERTEX_TANGENTS
     {
         float3 SurfaceNormal = NormalInfo.Normal * NormalInfo.Face;
-        Tangent = normalize(VSOut.Tangent - SurfaceNormal * dot(SurfaceNormal, VSOut.Tangent));
-        Tangent *= NormalInfo.Face;
+        float3 Tangent       = normalize(VSOut.Tangent.xyz - SurfaceNormal * dot(SurfaceNormal, VSOut.Tangent.xyz));
+        float3 Bitangent     = cross(SurfaceNormal, Tangent) * VSOut.Tangent.w;
+        Axis = (Direction.x * Tangent + Direction.y * Bitangent) * NormalInfo.Face;
     }
 #   else
     {
@@ -329,23 +332,22 @@ AnisotropyShadingInfo ReadAnisotropyProperties(in VSOutput              VSOut,
         float d = NMUVInfo.dUV_dx.x * NMUVInfo.dUV_dy.y - NMUVInfo.dUV_dy.x * NMUVInfo.dUV_dx.y;
         if (d != 0.0)
         {
-            Tangent = PerturbNormal(NormalInfo,
-                                    NMUVInfo.dUV_dx,
-                                    NMUVInfo.dUV_dy,
-                                    float3(1.0, 0.0, 0.0),
-                                    true);
+            // Use both UV derivatives to preserve mirrored frames. Normal-map Y
+            // points opposite to dP/dV, while anisotropy Y points along dP/dV.
+            Axis = PerturbNormal(NormalInfo,
+                                 NMUVInfo.dUV_dx,
+                                 NMUVInfo.dUV_dy,
+                                 float3(Direction.x, -Direction.y, 0.0),
+                                 true);
         }
         else
         {
-            float3 UnusedBitangent;
-            BasisFromNormal(NormalInfo.Normal, Tangent, UnusedBitangent);
+            float3 Tangent, Bitangent;
+            BasisFromNormal(NormalInfo.Normal, Tangent, Bitangent);
+            Axis = Direction.x * Tangent - Direction.y * Bitangent * NormalInfo.Face;
         }
     }
 #   endif
-
-    // Decode the anisotropy direction in the geometric tangent frame.
-    float3 Bitangent = cross(NormalInfo.Normal, Tangent) * NormalInfo.Face;
-    float3 Axis      = Direction.x * Tangent + Direction.y * Bitangent;
 
 #   if USE_NORMAL_MAP
     // Apply the shortest rotation from the geometric normal to the shading normal.
