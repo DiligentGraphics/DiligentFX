@@ -333,12 +333,11 @@ AnisotropyShadingInfo ReadAnisotropyProperties(in VSOutput              VSOut,
         float d = NMUVInfo.dUV_dx.x * NMUVInfo.dUV_dy.y - NMUVInfo.dUV_dy.x * NMUVInfo.dUV_dx.y;
         if (d != 0.0)
         {
-            // Use both UV derivatives to preserve mirrored frames. Normal-map Y
-            // points opposite to dP/dV, while anisotropy Y points along dP/dV.
+            // Anisotropy and the normal map share the same tangent frame.
             Axis = PerturbNormal(NormalInfo,
                                  NMUVInfo.dUV_dx,
                                  NMUVInfo.dUV_dy,
-                                 float3(Direction.x, -Direction.y, 0.0),
+                                 float3(Direction, 0.0),
                                  true);
         }
         else

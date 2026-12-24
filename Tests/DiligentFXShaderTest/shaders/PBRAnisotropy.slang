@@ -55,12 +55,11 @@ SurfaceShadingInfo GetMetalShading(float Strength, float Rotation, float3 View, 
     NormalInfo.dPos_dx = float3(1, 0, 0);
     NormalInfo.dPos_dy = float3(0, ScaleY, 0);
     LightingContext.NormalMapUVInfo UV = (LightingContext.NormalMapUVInfo)0;
+    // On this XY plane, glTF's positive bitangent points toward decreasing V.
     UV.dUV_dx = float2(1, 0);
+    UV.dUV_dy = float2(0, -Handedness);
 #if USE_VERTEX_TANGENTS
     VSOut.Tangent = TransformTangent(Handedness, ScaleY);
-    UV.dUV_dy = float2(0, 1);
-#else
-    UV.dUV_dy = float2(0, Handedness);
 #endif
 
     SurfaceShadingInfo Shading = (SurfaceShadingInfo)0;

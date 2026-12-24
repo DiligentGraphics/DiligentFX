@@ -123,7 +123,6 @@ TEST(PBRComposition, NormalMappedAnisotropy)
 }
 
 // Rotating the normal tilt and anisotropy together leaves the highlight unchanged.
-// The normal map's positive Y points opposite to the geometric bitangent.
 TEST(PBRComposition, RotatedNormalMappedAnisotropy)
 {
     constexpr float Z         = 0.995f;
@@ -131,7 +130,7 @@ TEST(PBRComposition, RotatedNormalMappedAnisotropy)
     const float     Rotation  = std::atan2(0.8f, 0.6f);
     float           Isotropic = 0;
     const float     AlongX    = Anisotropy::ShadeMetal(0.25f, 0, {0, 0, 1}, {Tilt, 0, Z}, &Isotropic);
-    const float     Rotated   = Anisotropy::ShadeMetal(0.25f, Rotation, {0, 0, 1}, {0.6f * Tilt, -0.8f * Tilt, Z}, &Isotropic);
+    const float     Rotated   = Anisotropy::ShadeMetal(0.25f, Rotation, {0, 0, 1}, {0.6f * Tilt, 0.8f * Tilt, Z}, &Isotropic);
     EXPECT_GT(AlongX, Isotropic);
     EXPECT_NEAR(Rotated, AlongX, 1e-5f * AlongX);
 }
@@ -167,29 +166,32 @@ TEST(PBRComposition, AnisotropyHandedness)
 TEST(PBRComposition, AnisotropyUVSelection)
 {
     const float  Diagonal = std::sqrt(0.5f);
-    const float3 Positive{Diagonal, Diagonal, 0};
-    const float3 Negative{Diagonal, -Diagonal, 0};
+    const float3 PositiveV{Diagonal, -Diagonal, 0};
+    const float3 NegativeV{Diagonal, Diagonal, 0};
     float        Selector = 0;
-    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, 0.25f, -1, &Selector), Positive);
-    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, 1.f, -1, &Selector), Positive);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, 0.25f, -1, &Selector), PositiveV);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, 1.f, -1, &Selector), PositiveV);
     EXPECT_EQ(Selector, -1.f);
-    ExpectNear(AnisotropyUV::AnisotropyAxis(-0.25f, -1.f, -1, &Selector), Negative);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(-0.25f, -1.f, -1, &Selector), NegativeV);
 
     // An explicit normal map selector still controls the tangent frame.
-    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, -1.f, 0, &Selector), Positive);
-    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, -1.f, 1, &Selector), Negative);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, -1.f, 0, &Selector), PositiveV);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, -1.f, 1, &Selector), NegativeV);
 }
 
 // Mirroring the model reverses the sign once, cancelling an authored or UV mirror.
 TEST(PBRComposition, MirroredAnisotropyTransform)
 {
-    const float3 Normal{0, 0, 1};
-    const float  Diagonal = std::sqrt(0.5f);
-    for (float Sign : {1.f, -1.f})
+    const float Diagonal = std::sqrt(0.5f);
+    for (const float3& Normal : {float3{0, 0, 1}, float3{0, 0.6f, 0.8f}})
     {
-        const float3 Expected{Diagonal, -Sign * Diagonal, 0};
-        ExpectNear(Float4Tangent::AnisotropyAxis(Normal, Sign, -1), Expected);
-        ExpectNear(Anisotropy::AnisotropyAxis(Normal, Sign, -1), Expected);
+        for (float Sign : {1.f, -1.f})
+        {
+            SCOPED_TRACE(Sign);
+            const float3 Expected{Diagonal, -Sign * Normal.z * Diagonal, -Normal.y * Diagonal};
+            ExpectNear(Float4Tangent::AnisotropyAxis(Normal, Sign, -1), Expected);
+            ExpectNear(Anisotropy::AnisotropyAxis(Normal, Sign, -1), Expected);
+        }
     }
 }
 
@@ -199,7 +201,7 @@ TEST(PBRComposition, LegacyAnisotropyTangent)
     const float3 Normal{0.6f, 0, 0.8f};
     for (float ScaleY : {1.f, -1.f})
     {
-        ExpectNear(Float3Tangent::AnisotropyAxis(Normal, -1, ScaleY),
+        ExpectNear(Float3Tangent::AnisotropyAxis(Normal, 1, ScaleY),
                    Float4Tangent::AnisotropyAxis(Normal, 1, ScaleY));
     }
 }
