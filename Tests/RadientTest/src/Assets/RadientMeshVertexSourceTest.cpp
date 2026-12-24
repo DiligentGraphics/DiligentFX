@@ -656,15 +656,34 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksRGBWithOpaqueAlpha)
     ExpectFloat4Eq(Packed[1], RadientFloat4{0.f, 64.f / 255.f, 128.f / 255.f, 1.f});
 }
 
+// Preserve both right- and left-handed tangent frames in the packed stream.
 TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksDefaultTangentAttribute)
 {
     PackedDefaultAttribute Packed = PackDefaultAttribute(GetDefaultAttribute(GLTF::TangentAttributeName));
     ASSERT_TRUE(Packed.Source != nullptr);
-    ASSERT_FALSE(Packed.Buffer.empty());
-    EXPECT_EQ(Packed.Source->GetVertexStride(Packed.BufferIndex), 12u);
-    ExpectFloat3Eq(ReadValue<RadientFloat3>(Packed.Buffer, 0), RadientFloat3{1.f, 0.f, 0.f});
+    ASSERT_EQ(Packed.Buffer.size(), sizeof(DefaultTangents));
+    EXPECT_EQ(Packed.Source->GetVertexStride(Packed.BufferIndex), sizeof(RadientFloat4));
+    ExpectFloat4Eq(ReadValue<RadientFloat4>(Packed.Buffer, 0), DefaultTangents[0]);
+    ExpectFloat4Eq(ReadValue<RadientFloat4>(Packed.Buffer, sizeof(RadientFloat4)), DefaultTangents[1]);
     EXPECT_NE(Packed.Source->GetVertexAttribFlags() & PBR_Renderer::PSO_FLAG_USE_VERTEX_TANGENTS,
               PBR_Renderer::PSO_FLAG_NONE);
+}
+
+// Three-component tangents retain their direction and receive a positive sign on every vertex.
+TEST(RadientMeshVertexSourceDefaultAttributesTest, DefaultsMissingTangentHandedness)
+{
+    const std::array<RadientFloat3, 2> Tangents{{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}}};
+    VertexMeshData                     MeshData = MakeVertexMeshData(DefaultPositions);
+    MeshData.Add("TANGENT", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 3, False, Tangents);
+
+    RadientMeshVertexSource Source{MeshData.GetVertexData()};
+    ASSERT_EQ(Source.SetVertexAttributes(RadientDefaultVertexAttributes), RADIENT_STATUS_OK);
+
+    const Uint32                 BufferIndex = GetDefaultAttribute(GLTF::TangentAttributeName).BufferId;
+    std::array<RadientFloat4, 2> Packed{};
+    ASSERT_EQ(Source.PackVertexData(BufferIndex, {Packed.data(), sizeof(Packed)}), RADIENT_STATUS_OK);
+    ExpectFloat4Eq(Packed[0], RadientFloat4{1.f, 0.f, 0.f, 1.f});
+    ExpectFloat4Eq(Packed[1], RadientFloat4{0.f, 1.f, 0.f, 1.f});
 }
 
 TEST(RadientMeshVertexSourceTest, StagesOnlyPresentAttributeBuffers)
@@ -679,6 +698,8 @@ TEST(RadientMeshVertexSourceTest, StagesOnlyPresentAttributeBuffers)
     EXPECT_NE(Source.GetVertexAttribFlags() & PBR_Renderer::PSO_FLAG_USE_VERTEX_COLORS,
               PBR_Renderer::PSO_FLAG_NONE);
     EXPECT_EQ(Source.GetVertexAttribFlags() & PBR_Renderer::PSO_FLAG_USE_JOINTS,
+              PBR_Renderer::PSO_FLAG_NONE);
+    EXPECT_EQ(Source.GetVertexAttribFlags() & PBR_Renderer::PSO_FLAG_USE_VERTEX_TANGENTS,
               PBR_Renderer::PSO_FLAG_NONE);
     ASSERT_EQ(Source.GetVertexBufferCount(), 5u);
     EXPECT_EQ(Source.GetActiveVertexBufferMask(), (1u << 0) | (1u << 4));
@@ -721,7 +742,7 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksSeparateStreamsAndCombin
     ASSERT_EQ(Source.GetVertexBufferCount(), 7u);
     EXPECT_EQ(Source.GetActiveVertexBufferMask(), 0x7Fu);
 
-    const std::array<Uint32, 7>       Strides{12, 12, 8, 8, 16, 32, 12};
+    const std::array<Uint32, 7>       Strides{12, 12, 8, 8, 16, 32, 16};
     std::array<std::vector<Uint8>, 7> Buffers;
     for (Uint32 BufferIndex = 0; BufferIndex < Buffers.size(); ++BufferIndex)
     {
@@ -748,8 +769,7 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksSeparateStreamsAndCombin
                        RadientFloat4{static_cast<float>(Joints.x), static_cast<float>(Joints.y),
                                      static_cast<float>(Joints.z), static_cast<float>(Joints.w)});
         ExpectFloat4Eq(ReadValue<RadientFloat4>(Buffers[5], Vertex * 32 + 16), DefaultWeights[Vertex]);
-        const RadientFloat4& Tangent = DefaultTangents[Vertex];
-        ExpectFloat3Eq(ReadValue<RadientFloat3>(Buffers[6], Vertex * 12), RadientFloat3{Tangent.x, Tangent.y, Tangent.z});
+        ExpectFloat4Eq(ReadValue<RadientFloat4>(Buffers[6], Vertex * 16), DefaultTangents[Vertex]);
     }
 
     const RadientVertexLayoutDesc Layout = Source.GetVertexLayout();

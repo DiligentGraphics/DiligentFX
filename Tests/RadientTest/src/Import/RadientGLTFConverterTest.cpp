@@ -44,6 +44,7 @@
 #include "RadientMathTestHelpers.hpp"
 #include "RadientStandardMaterialParameters.h"
 #include "RadientSkinning.h"
+#include "Render/RadientVertexAttributes.hpp"
 #include "Scene/RadientSceneImpl.hpp"
 #include "Scene/RadientSceneState.hpp"
 #include "RadientTestAssetHelpers.hpp"
@@ -792,14 +793,14 @@ GLTF::TinyGltfPrimitiveView GetFirstPrimitive(const std::shared_ptr<GLTF::Docume
 
 const GLTF::VertexAttributeDesc& GetDefaultAttribute(const char* Name)
 {
-    for (const GLTF::VertexAttributeDesc& Attribute : GLTF::DefaultVertexAttributes)
+    for (const GLTF::VertexAttributeDesc& Attribute : RadientDefaultVertexAttributes)
     {
         if (std::strcmp(Attribute.Name, Name) == 0)
             return Attribute;
     }
 
     ADD_FAILURE() << "Unexpected default attribute name: " << (Name != nullptr ? Name : "<null>");
-    return GLTF::DefaultVertexAttributes[0];
+    return RadientDefaultVertexAttributes[0];
 }
 
 std::vector<GLTF::VertexAttributeDesc> MakeDestinationLayout(const char* AttributeName)
@@ -1465,6 +1466,7 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksColorAttribute)
         });
 }
 
+// Preserve the sign of each glTF tangent when packing the renderer's vertex layout.
 TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksTangentAttribute)
 {
     ExpectCreateMeshVertexDataPacksAttribute(
@@ -1475,7 +1477,10 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksTangentAttribute)
             false,
             MakeBytes(TestTangents)},
         [](const std::vector<Uint8>& Buffer) {
-            ExpectFloat3Eq(ReadValue<float3>(Buffer, 0), float3{1.f, 0.f, 0.f});
+            ASSERT_EQ(Buffer.size(), sizeof(TestTangents));
+            ExpectFloat4Eq(ReadValue<float4>(Buffer, 0), float4{1.f, 0.f, 0.f, 1.f});
+            ExpectFloat4Eq(ReadValue<float4>(Buffer, sizeof(float4)), float4{0.f, 1.f, 0.f, -1.f});
+            ExpectFloat4Eq(ReadValue<float4>(Buffer, 2 * sizeof(float4)), float4{0.f, 0.f, 1.f, 1.f});
         });
 }
 
