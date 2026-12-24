@@ -50,6 +50,7 @@ namespace
 constexpr Uint32 MeshVertexSourceCacheKeyVersion = 4;
 
 using RadientValidation::IsProductRepresentable;
+using DefaultComponents = GLTF::VertexAttributeDesc::DefaultComponents;
 
 VALUE_TYPE GetVertexValueType(RADIENT_VERTEX_COMPONENT_TYPE Type)
 {
@@ -76,30 +77,6 @@ bool IsActiveVertexBuffer(Uint32 ActiveVertexBufferMask, Uint32 BufferIndex)
 {
     return BufferIndex < sizeof(ActiveVertexBufferMask) * 8 &&
         (ActiveVertexBufferMask & (Uint32{1} << BufferIndex)) != 0;
-}
-
-// Packing and cache lookup must use the same trailing components of the default value.
-struct DefaultComponents
-{
-    const Uint8* pData      = nullptr;
-    Uint32       ByteOffset = 0;
-    Uint32       Count      = 0;
-
-    explicit operator bool() const noexcept
-    {
-        return Count != 0;
-    }
-};
-
-DefaultComponents GetDefaultComponents(const GLTF::VertexAttributeDesc& DstAttrib, Uint32 NumSrcComponents)
-{
-    if (DstAttrib.pDefaultValue == nullptr || NumSrcComponents >= DstAttrib.NumComponents)
-        return {};
-
-    const Uint32 ByteOffset = NumSrcComponents * GetValueSize(DstAttrib.ValueType);
-    return {static_cast<const Uint8*>(DstAttrib.pDefaultValue) + ByteOffset,
-            ByteOffset,
-            DstAttrib.NumComponents - NumSrcComponents};
 }
 
 struct VertexAttributeRange
@@ -324,7 +301,7 @@ std::string RadientMeshVertexSource::MakeCacheKey() const
         const GLTF::VertexAttributeDesc& DstAttrib        = *pDstAttrib;
         const auto                       SrcAttribIt      = m_SrcAttributes.find(DstAttrib.Name);
         const Uint32                     NumSrcComponents = SrcAttribIt != m_SrcAttributes.end() ? SrcAttribIt->second.NumComponents : 0;
-        const DefaultComponents          Defaults         = GetDefaultComponents(DstAttrib, NumSrcComponents);
+        const DefaultComponents          Defaults         = DstAttrib.GetDefaultComponents(NumSrcComponents);
 
         UpdateString(Hasher, DstAttrib.Name);
         Hasher.Update(DstAttrib.BufferId,
@@ -704,7 +681,7 @@ RADIENT_STATUS RadientMeshVertexSource::PackVertexData(Uint32          VertexBuf
                 return RADIENT_STATUS_INVALID_ARGUMENT;
         }
 
-        const DefaultComponents Defaults = GetDefaultComponents(DstAttrib, NumSrcComponents);
+        const DefaultComponents Defaults = DstAttrib.GetDefaultComponents(NumSrcComponents);
         if (Defaults)
         {
             const bool Written = GLTF::VertexDataConverter::WriteDefault({

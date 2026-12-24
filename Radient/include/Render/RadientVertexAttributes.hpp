@@ -33,9 +33,6 @@
 namespace Diligent
 {
 
-// Three-component tangents use a right-handed frame (w = +1).
-static constexpr float4 RadientDefaultVertexTangent{1, 0, 0, 1};
-
 // Shared by mesh packing and the renderer's input layout. Each optional
 // attribute has its own stream so absent attributes use no vertex storage.
 // Joint indices and weights are always used together and share one stream.
@@ -51,7 +48,7 @@ static constexpr std::array<GLTF::VertexAttributeDesc, 8> RadientDefaultVertexAt
         GLTF::VertexAttributeDesc{GLTF::JointsAttributeName,      5, VT_FLOAT32, 4},
         GLTF::VertexAttributeDesc{GLTF::WeightsAttributeName,     5, VT_FLOAT32, 4},
         GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 4, VT_FLOAT32, 4, &GLTF::DefaultVertexColor},
-        GLTF::VertexAttributeDesc{GLTF::TangentAttributeName,     6, VT_FLOAT32, 4, &RadientDefaultVertexTangent}
+        GLTF::VertexAttributeDesc{GLTF::TangentAttributeName,     6, VT_FLOAT32, 4, &GLTF::DefaultVertexTangent}
     };
 // clang-format on
 
