@@ -426,8 +426,8 @@ void SmithGGX_BRDF(in float3                 PointToLight,
     DiffuseContrib = float3(0.0, 0.0, 0.0);
     SpecContrib    = float3(0.0, 0.0, 0.0);
     NdotL          = angularInfo.NdotL;
-    // If one of the dot products is larger than zero, no division by zero can happen. Avoids black borders.
-    if (angularInfo.NdotL > 0.0 || angularInfo.NdotV > 0.0)
+    // A positive NdotL is sufficient even when NdotV clamps to zero at silhouettes.
+    if (NdotL > 0.0)
     {
         //           D(h,a) * G2(v,l,a) * F(v,h,f0)
         // f(v,l) = -------------------------------- = D(h,a) * Vis(v,l,a) * F(v,h,f0)

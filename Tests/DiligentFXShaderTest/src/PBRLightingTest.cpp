@@ -92,6 +92,21 @@ TEST(PBRLighting, Reciprocity)
     }
 }
 
+// Skip a light behind the surface, but keep front lighting when the shading normal faces away from the viewer.
+TEST(PBRLighting, BackFacingLight)
+{
+    const float3 Behind{0.8f, 0, -0.6f};
+    const BRDF   Back = Lighting::EvaluateBRDF(White, 0, 0.5f, 1.5f, Normal, Behind);
+    EXPECT_FLOAT_EQ(Back.NdotL, 0);
+    ExpectNear(Back.Diffuse, {0, 0, 0});
+    ExpectNear(Back.Specular, {0, 0, 0});
+
+    const BRDF Front = Lighting::EvaluateBRDF(White, 0, 0.5f, 1.5f, Behind, Normal);
+    EXPECT_FLOAT_EQ(Front.NdotL, 1);
+    EXPECT_GT(Front.Diffuse.x, 0);
+    EXPECT_GT(Front.Specular.x, 0);
+}
+
 // With both cosines zero, the BRDF must avoid the singular GGX visibility term.
 TEST(PBRLighting, GrazingDirections)
 {
