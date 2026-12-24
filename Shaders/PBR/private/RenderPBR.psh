@@ -112,8 +112,9 @@ NormalMapUVInfo GetNormalMapUVInfo(in VSOutput VSOut, in PBRMaterialTextureAttri
 {
     NormalMapUVInfo UVInfo;
     
+    // Keep -1 for a missing normal map, but use UV0 to reconstruct the anisotropy frame.
     UVInfo.Selector = UnpackPBRMaterialTextureUVSelector(TexAttribs.PackedProps);
-    UVInfo.UV       = SelectUV(VSOut, UVInfo.Selector);
+    UVInfo.UV       = SelectUV(VSOut, max(UVInfo.Selector, 0.0));
 
 #if ENABLE_TEXCOORD_TRANSFORM
     UVInfo.UV = TransformUV(UVInfo.UV, TexAttribs);

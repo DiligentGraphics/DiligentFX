@@ -47,6 +47,11 @@ namespace Anisotropy
 #include <PBRNormalMappedAnisotropy.inc>
 }
 
+namespace AnisotropyUV
+{
+#include <PBRAnisotropyUV.inc>
+}
+
 namespace Float3Tangent
 {
 #include <PBRAnisotropyFloat3Tangent.inc>
@@ -156,6 +161,23 @@ TEST(PBRComposition, AnisotropyHandedness)
             ExpectNear(Anisotropy::AnisotropyAxis(Normal, Sign, 1), Expected);
         }
     }
+}
+
+// Without a normal map, changing UV1 must not flip the axis reconstructed from UV0.
+TEST(PBRComposition, AnisotropyUVSelection)
+{
+    const float  Diagonal = std::sqrt(0.5f);
+    const float3 Positive{Diagonal, Diagonal, 0};
+    const float3 Negative{Diagonal, -Diagonal, 0};
+    float        Selector = 0;
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, 0.25f, -1, &Selector), Positive);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, 1.f, -1, &Selector), Positive);
+    EXPECT_EQ(Selector, -1.f);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(-0.25f, -1.f, -1, &Selector), Negative);
+
+    // An explicit normal map selector still controls the tangent frame.
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, -1.f, 0, &Selector), Positive);
+    ExpectNear(AnisotropyUV::AnisotropyAxis(0.25f, -1.f, 1, &Selector), Negative);
 }
 
 // Mirroring the model reverses the sign once, cancelling an authored or UV mirror.

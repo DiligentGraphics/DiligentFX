@@ -5,6 +5,9 @@ struct VSOutput
 #if USE_TEXCOORD0
     float2 UV0;
 #endif
+#if USE_TEXCOORD1
+    float2 UV1;
+#endif
 #if USE_VERTEX_TANGENTS
     float4 Tangent;
 #endif
