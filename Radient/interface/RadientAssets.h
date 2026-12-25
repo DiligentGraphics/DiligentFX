@@ -239,6 +239,8 @@ struct RadientMeshVertexData
     /// each; JOINTS_0 uses non-normalized unsigned integers or FLOAT32 components.
     /// Integer and FLOAT32 source components support conversion to the renderer's
     /// layout; FLOAT16 conversion is unsupported by the current renderer.
+    /// The default renderer accepts three-component normals or pre-encoded
+    /// octahedral NORMAL values in two normalized INT16 components.
     /// The default empty layout is invalid for vertex-data creation.
     RadientVertexLayoutDesc VertexLayout DEFAULT_INITIALIZER({});
 
@@ -419,6 +421,9 @@ struct RadientMeshGeometryDesc
     /// binding slot. ByteOffset is relative to a vertex record and excludes any
     /// GPU pool or allocation offset. The layout may differ from the source layout
     /// supplied during mesh creation, including attribute encodings and defaults.
+    /// A two-component normalized INT16 NORMAL uses octahedral encoding, with
+    /// (-1, -1) reserved for a zero normal. Packed COLOR_0 and TANGENT values
+    /// use four normalized UINT8 and INT16 components, respectively.
     /// The mesh owns the arrays and semantic strings for its lifetime.
     RadientVertexLayoutDesc VertexLayout DEFAULT_INITIALIZER({});
 

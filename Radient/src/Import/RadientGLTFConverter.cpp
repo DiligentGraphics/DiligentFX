@@ -26,6 +26,7 @@
 
 #include "Import/RadientGLTFConverter.hpp"
 
+#include "Assets/RadientVertexLayout.hpp"
 #include "Core/RadientValidation.hpp"
 #include "Math/RadientMath.hpp"
 #include "Math/RadientMeshUtils.hpp"
@@ -103,22 +104,6 @@ bool HasValidAccessorStorage(const GLTF::TinyGltfModelView& GltfModel, int Acces
 
     return Accessor.byteOffset <= View.byteLength &&
         RadientValidation::IsValidSubrange(View.byteOffset, View.byteLength, Model.buffers[View.buffer].data.size());
-}
-
-RADIENT_VERTEX_COMPONENT_TYPE ToRadientVertexComponentType(VALUE_TYPE Type)
-{
-    switch (Type)
-    {
-        case VT_INT8: return RADIENT_VERTEX_COMPONENT_TYPE_INT8;
-        case VT_UINT8: return RADIENT_VERTEX_COMPONENT_TYPE_UINT8;
-        case VT_INT16: return RADIENT_VERTEX_COMPONENT_TYPE_INT16;
-        case VT_UINT16: return RADIENT_VERTEX_COMPONENT_TYPE_UINT16;
-        case VT_INT32: return RADIENT_VERTEX_COMPONENT_TYPE_INT32;
-        case VT_UINT32: return RADIENT_VERTEX_COMPONENT_TYPE_UINT32;
-        case VT_FLOAT16: return RADIENT_VERTEX_COMPONENT_TYPE_FLOAT16;
-        case VT_FLOAT32: return RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32;
-        default: return RADIENT_VERTEX_COMPONENT_TYPE_UNKNOWN;
-    }
 }
 
 RADIENT_INDEX_TYPE ToRadientIndexType(VALUE_TYPE Type)

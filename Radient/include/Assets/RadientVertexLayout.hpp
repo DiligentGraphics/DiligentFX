@@ -27,11 +27,14 @@
 #pragma once
 
 #include "RadientVertexLayout.h"
+#include "GraphicsTypes.h"
 
 #include <vector>
 
 namespace Diligent
 {
+
+RADIENT_VERTEX_COMPONENT_TYPE ToRadientVertexComponentType(VALUE_TYPE Type);
 
 /// Explicit byte offsets and strides computed from a validated vertex layout.
 /// Stores numeric values only, with no references to client metadata.

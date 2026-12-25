@@ -33,6 +33,15 @@
 namespace Diligent
 {
 
+// Mesh assets and all renderers using them must agree on the stored formats.
+static constexpr bool RadientPackVertexNormals  = true;
+static constexpr bool RadientPackVertexColors   = true;
+static constexpr bool RadientPackVertexTangents = true;
+
+// Missing components are copied directly in the destination format.
+static constexpr Uint8 RadientPackedVertexColor[4]   = {255, 255, 255, 255};
+static constexpr Int16 RadientPackedVertexTangent[4] = {32767, 0, 0, 32767};
+
 // Shared by mesh packing and the renderer's input layout. Each optional
 // attribute has its own stream so absent attributes use no vertex storage.
 // Joint indices and weights are always used together and share one stream.
@@ -42,13 +51,19 @@ namespace Diligent
 static constexpr std::array<GLTF::VertexAttributeDesc, 8> RadientDefaultVertexAttributes =
     {
         GLTF::VertexAttributeDesc{GLTF::PositionAttributeName,    0, VT_FLOAT32, 3},
-        GLTF::VertexAttributeDesc{GLTF::NormalAttributeName,      1, VT_FLOAT32, 3},
+        RadientPackVertexNormals ?
+            GLTF::VertexAttributeDesc{GLTF::NormalAttributeName,  1, VT_INT16,   2, nullptr, true} :
+            GLTF::VertexAttributeDesc{GLTF::NormalAttributeName,  1, VT_FLOAT32, 3},
         GLTF::VertexAttributeDesc{GLTF::Texcoord0AttributeName,   2, VT_FLOAT32, 2},
         GLTF::VertexAttributeDesc{GLTF::Texcoord1AttributeName,   3, VT_FLOAT32, 2},
         GLTF::VertexAttributeDesc{GLTF::JointsAttributeName,      5, VT_FLOAT32, 4},
         GLTF::VertexAttributeDesc{GLTF::WeightsAttributeName,     5, VT_FLOAT32, 4},
-        GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 4, VT_FLOAT32, 4, &GLTF::DefaultVertexColor},
-        GLTF::VertexAttributeDesc{GLTF::TangentAttributeName,     6, VT_FLOAT32, 4, &GLTF::DefaultVertexTangent}
+        RadientPackVertexColors ?
+            GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 4, VT_UINT8,   4, RadientPackedVertexColor, true} :
+            GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 4, VT_FLOAT32, 4, &GLTF::DefaultVertexColor},
+        RadientPackVertexTangents ?
+            GLTF::VertexAttributeDesc{GLTF::TangentAttributeName, 6, VT_INT16,   4, RadientPackedVertexTangent, true} :
+            GLTF::VertexAttributeDesc{GLTF::TangentAttributeName, 6, VT_FLOAT32, 4, &GLTF::DefaultVertexTangent}
     };
 // clang-format on
 

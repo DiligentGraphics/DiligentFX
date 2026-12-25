@@ -646,6 +646,9 @@ RADIENT_STATUS RadientTesseraGeometryRenderer::CreateRenderer(IRenderDevice* pDe
     RendererCI.JointsBufferMode          = PBR_Renderer::JOINTS_BUFFER_MODE_STRUCTURED;
     RendererCI.CreateDefaultJointsBuffer = false;
     RendererCI.CreateDefaultTextures     = false;
+    RendererCI.PackVertexNormals         = RadientPackVertexNormals;
+    RendererCI.PackVertexColors          = RadientPackVertexColors;
+    RendererCI.PackVertexTangents        = RadientPackVertexTangents;
     RendererCI.PackMatrixRowMajor        = true;
     RendererCI.ShaderTexturesArrayMode   = PBR_Renderer::SHADER_TEXTURE_ARRAY_MODE_STATIC;
     RendererCI.MaterialTexturesArraySize = m_MaterialTextureSlotCount;

@@ -504,19 +504,19 @@ TEST(RadientMeshAssetManagerGPUTest, AllocatesOnlyActiveVertexBuffersAndPreserve
         }
     }
 
-    // POSITION and COLOR_0 occupy separate 12-byte and 16-byte streams.
+    // POSITION and COLOR_0 occupy separate 12-byte and 4-byte streams.
     // Absent attributes must not occupy storage in either the pool or reflection.
     const VertexPoolDesc& PoolDesc = pPool->GetDesc();
     ASSERT_EQ(PoolDesc.NumElements, 2u);
     EXPECT_EQ(PoolDesc.pElements[0].Size, 12u);
-    EXPECT_EQ(PoolDesc.pElements[1].Size, 16u);
+    EXPECT_EQ(PoolDesc.pElements[1].Size, 4u);
     EXPECT_GE(PoolDesc.VertexCount, 6u);
     ASSERT_NE(pPool->GetBuffer(0), nullptr);
     ASSERT_NE(pPool->GetBuffer(1), nullptr);
 
     BufferDesc ReadbackDesc;
     ReadbackDesc.Name           = "Compact vertex pool readback";
-    ReadbackDesc.Size           = 3u * (12u + 16u);
+    ReadbackDesc.Size           = 3u * (12u + 4u);
     ReadbackDesc.Usage          = USAGE_STAGING;
     ReadbackDesc.CPUAccessFlags = CPU_ACCESS_READ;
     RefCntAutoPtr<IBuffer> pReadbackBuffer;
@@ -531,32 +531,36 @@ TEST(RadientMeshAssetManagerGPUTest, AllocatesOnlyActiveVertexBuffersAndPreserve
         const RadientVertexLayoutDesc& Layout = Desc.pGeometries[0].VertexLayout;
         ASSERT_EQ(Layout.BufferCount, 2u);
         EXPECT_EQ(Layout.pBuffers[0].ByteStride, 12u);
-        EXPECT_EQ(Layout.pBuffers[1].ByteStride, 16u);
+        EXPECT_EQ(Layout.pBuffers[1].ByteStride, 4u);
         ASSERT_EQ(Layout.AttributeCount, 2u);
         EXPECT_STREQ(Layout.pAttributes[0].Semantic, "POSITION");
         EXPECT_EQ(Layout.pAttributes[0].BufferIndex, 0u);
         EXPECT_STREQ(Layout.pAttributes[1].Semantic, "COLOR_0");
         EXPECT_EQ(Layout.pAttributes[1].BufferIndex, 1u);
+        EXPECT_EQ(Layout.pAttributes[1].ComponentType, RADIENT_VERTEX_COMPONENT_TYPE_UINT8);
+        EXPECT_EQ(Layout.pAttributes[1].ComponentCount, 4u);
+        EXPECT_TRUE(Layout.pAttributes[1].Normalized);
 
         const RadientDrawableMeshResolveResult Result     = RadientMeshAssetManager::GetDrawableMesh(Meshes[MeshIndex], true);
         const Uint64                           BaseVertex = Result.pMesh->Geometries[0].BaseVertex;
         pContext->CopyBuffer(pPool->GetBuffer(0), BaseVertex * 12u, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
                              pReadbackBuffer, 0, 3u * 12u, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-        pContext->CopyBuffer(pPool->GetBuffer(1), BaseVertex * 16u, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
-                             pReadbackBuffer, 3u * 12u, 3u * 16u, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        pContext->CopyBuffer(pPool->GetBuffer(1), BaseVertex * 4u, RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
+                             pReadbackBuffer, 3u * 12u, 3u * 4u, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         pContext->WaitForIdle();
         MapHelper<Float32>   MappedData{pContext, pReadbackBuffer, MAP_READ, MAP_FLAG_DO_NOT_WAIT};
         const Float32* const pData = MappedData;
         ASSERT_NE(pData, nullptr);
+        const Uint8* const pColors = reinterpret_cast<const Uint8*>(pData + 9);
         for (Uint32 Vertex = 0; Vertex < Positions[MeshIndex].size(); ++Vertex)
         {
             EXPECT_FLOAT_EQ(pData[Vertex * 3 + 0], Positions[MeshIndex][Vertex].x);
             EXPECT_FLOAT_EQ(pData[Vertex * 3 + 1], Positions[MeshIndex][Vertex].y);
             EXPECT_FLOAT_EQ(pData[Vertex * 3 + 2], Positions[MeshIndex][Vertex].z);
-            EXPECT_FLOAT_EQ(pData[9 + Vertex * 4 + 0], Colors[Vertex].x);
-            EXPECT_FLOAT_EQ(pData[9 + Vertex * 4 + 1], Colors[Vertex].y);
-            EXPECT_FLOAT_EQ(pData[9 + Vertex * 4 + 2], Colors[Vertex].z);
-            EXPECT_FLOAT_EQ(pData[9 + Vertex * 4 + 3], Colors[Vertex].w);
+            EXPECT_FLOAT_EQ(pColors[Vertex * 4 + 0] / 255.f, Colors[Vertex].x);
+            EXPECT_FLOAT_EQ(pColors[Vertex * 4 + 1] / 255.f, Colors[Vertex].y);
+            EXPECT_FLOAT_EQ(pColors[Vertex * 4 + 2] / 255.f, Colors[Vertex].z);
+            EXPECT_FLOAT_EQ(pColors[Vertex * 4 + 3] / 255.f, Colors[Vertex].w);
         }
     }
 }

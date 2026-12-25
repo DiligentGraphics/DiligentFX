@@ -1381,6 +1381,7 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksPositionAttribute)
         });
 }
 
+// The three axis normals map to the center and two edges of the octahedral encoding.
 TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksNormalAttribute)
 {
     ExpectCreateMeshVertexDataPacksAttribute(
@@ -1391,7 +1392,8 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksNormalAttribute)
             false,
             MakeBytes(TestNormals)},
         [](const std::vector<Uint8>& Buffer) {
-            ExpectFloat3Eq(ReadValue<float3>(Buffer, 0), float3{0.f, 0.f, 1.f});
+            const std::array<Int16, 6> Expected{0, 0, 0, 32767, 32767, 0};
+            EXPECT_EQ(Buffer, MakeBytes(Expected));
         });
 }
 
@@ -1451,6 +1453,7 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksWeightsAttribute)
         });
 }
 
+// Preserve all channels of a glTF UNORM8 color stream without requantization.
 TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksColorAttribute)
 {
     ExpectCreateMeshVertexDataPacksAttribute(
@@ -1461,8 +1464,7 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksColorAttribute)
             true,
             MakeBytes(TestColors)},
         [](const std::vector<Uint8>& Buffer) {
-            ExpectFloat4Eq(ReadValue<float4>(Buffer, 0),
-                           float4{1.f, 128.f / 255.f, 64.f / 255.f, 32.f / 255.f});
+            EXPECT_EQ(Buffer, MakeBytes(TestColors));
         });
 }
 
@@ -1477,10 +1479,11 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksTangentAttribute)
             false,
             MakeBytes(TestTangents)},
         [](const std::vector<Uint8>& Buffer) {
-            ASSERT_EQ(Buffer.size(), sizeof(TestTangents));
-            ExpectFloat4Eq(ReadValue<float4>(Buffer, 0), float4{1.f, 0.f, 0.f, 1.f});
-            ExpectFloat4Eq(ReadValue<float4>(Buffer, sizeof(float4)), float4{0.f, 1.f, 0.f, -1.f});
-            ExpectFloat4Eq(ReadValue<float4>(Buffer, 2 * sizeof(float4)), float4{0.f, 0.f, 1.f, 1.f});
+            const std::array<Int16, 12> Expected{
+                32767, 0, 0, 32767,
+                0, 32767, 0, -32767,
+                0, 0, 32767, 32767};
+            EXPECT_EQ(Buffer, MakeBytes(Expected));
         });
 }
 

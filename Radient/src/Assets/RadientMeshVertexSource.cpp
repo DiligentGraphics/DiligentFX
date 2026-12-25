@@ -47,10 +47,11 @@ namespace Diligent
 namespace
 {
 
-constexpr Uint32 MeshVertexSourceCacheKeyVersion = 4;
+constexpr Uint32 MeshVertexSourceCacheKeyVersion = 5;
 
 using RadientValidation::IsProductRepresentable;
 using DefaultComponents = GLTF::VertexAttributeDesc::DefaultComponents;
+using GLTF::VertexDataConverter;
 
 VALUE_TYPE GetVertexValueType(RADIENT_VERTEX_COMPONENT_TYPE Type)
 {
@@ -71,6 +72,23 @@ VALUE_TYPE GetVertexValueType(RADIENT_VERTEX_COMPONENT_TYPE Type)
 bool IsAttributeName(const GLTF::VertexAttributeDesc& DstAttrib, const char* Name)
 {
     return DstAttrib.Name != nullptr && std::strcmp(DstAttrib.Name, Name) == 0;
+}
+
+bool IsPackedNormal(const GLTF::VertexAttributeDesc& Attribute)
+{
+    return Attribute.ValueType == VT_INT16 && Attribute.IsNormalized &&
+        Attribute.NumComponents == 2 && IsAttributeName(Attribute, GLTF::NormalAttributeName);
+}
+
+bool IsSupportedDestination(const GLTF::VertexAttributeDesc& Attribute)
+{
+    if (Attribute.ValueType == VT_FLOAT32 || IsPackedNormal(Attribute))
+        return true;
+    if (!Attribute.IsNormalized || Attribute.NumComponents != 4)
+        return false;
+
+    return (Attribute.ValueType == VT_UINT8 && IsAttributeName(Attribute, GLTF::VertexColorAttributeName)) ||
+        (Attribute.ValueType == VT_INT16 && IsAttributeName(Attribute, GLTF::TangentAttributeName));
 }
 
 bool IsActiveVertexBuffer(Uint32 ActiveVertexBufferMask, Uint32 BufferIndex)
@@ -306,6 +324,7 @@ std::string RadientMeshVertexSource::MakeCacheKey() const
         UpdateString(Hasher, DstAttrib.Name);
         Hasher.Update(DstAttrib.BufferId,
                       DstAttrib.ValueType,
+                      DstAttrib.IsNormalized,
                       DstAttrib.NumComponents,
                       DstAttrib.RelativeOffset,
                       NumSrcComponents,
@@ -346,9 +365,10 @@ RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(absl::Span<const GLT
     Uint32 MaxBufferId = 0;
     for (size_t AttribIndex = 0; AttribIndex < DstAttributes.size(); ++AttribIndex)
     {
-        const GLTF::VertexAttributeDesc& DstAttrib = DstAttributes[AttribIndex];
+        GLTF::VertexAttributeDesc& DstAttrib = DstAttributes[AttribIndex];
+        DstAttrib.IsNormalized               = VertexDataConverter::ResolveNormalization(DstAttrib.ValueType, DstAttrib.IsNormalized);
         if (DstAttrib.Name == nullptr || DstAttrib.Name[0] == '\0' ||
-            DstAttrib.ValueType != VT_FLOAT32 ||
+            !IsSupportedDestination(DstAttrib) ||
             DstAttrib.NumComponents == 0 ||
             DstAttrib.NumComponents > 4 ||
             DstAttrib.BufferId >= GLTF::ModelCreateInfo::MaxBuffers)
@@ -563,22 +583,21 @@ RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(absl::Span<const GLT
         StoredBufferIndices[BufferIndex] = static_cast<Uint32>(m_StoredBufferLayouts.size());
         m_StoredBufferLayouts.push_back({m_VertexStrides[BufferIndex]});
     }
-    for (const auto& Attribute : m_DstAttributes)
+    for (const GLTF::VertexAttributeDesc& Attribute : m_DstAttributes)
     {
         if (!IsVertexBufferActive(Attribute.BufferId))
             continue;
         m_StoredLayoutAttributes.push_back({Attribute.Name,
                                             StoredBufferIndices[Attribute.BufferId],
                                             Attribute.RelativeOffset,
-                                            RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32,
+                                            ToRadientVertexComponentType(Attribute.ValueType),
                                             Attribute.NumComponents,
-                                            False});
+                                            Attribute.IsNormalized});
     }
 
     // Find source buffers whose layouts already match the renderer's destination
     // buffers. Each matching source index lets PackVertexData use one memcpy;
-    // ~0u selects attribute-by-attribute packing and conversion instead. Temporary
-    // destination descriptors adapt the renderer's layout for the compatibility check.
+    // ~0u selects attribute-by-attribute packing and conversion instead.
     m_CopySourceBufferIndices.assign(m_VertexStrides.size(), ~0u);
     if (!m_SrcLayoutAttributes.empty())
     {
@@ -588,34 +607,18 @@ RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(absl::Span<const GLT
             m_SrcBufferLayouts.data(),
             static_cast<Uint32>(m_SrcBufferLayouts.size()),
         };
+        const RadientVertexLayoutDesc DestinationLayout = GetVertexLayout();
         for (Uint32 BufferIndex = 0; BufferIndex < m_VertexStrides.size(); ++BufferIndex)
         {
             if (!IsVertexBufferActive(BufferIndex))
                 continue;
-            std::vector<RadientVertexAttributeDesc> Attributes;
-            for (const auto& Attribute : m_DstAttributes)
-            {
-                if (Attribute.BufferId == BufferIndex)
-                {
-                    Attributes.push_back({
-                        Attribute.Name,
-                        0,
-                        Attribute.RelativeOffset,
-                        RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32,
-                        Attribute.NumComponents,
-                        False,
-                    });
-                }
-            }
-            const RadientVertexBufferLayoutDesc Buffer{m_VertexStrides[BufferIndex]};
-            const RadientVertexLayoutDesc       DestinationLayout{Attributes.data(), static_cast<Uint32>(Attributes.size()), &Buffer, 1};
             for (Uint32 SourceBuffer = 0; SourceBuffer < m_SrcBuffers.size(); ++SourceBuffer)
             {
                 // A whole-buffer copy requires the full span, including padding
                 // after the final vertex. Sources that omit this padding remain
                 // valid for attribute-by-attribute packing, but not for this copy.
                 if (m_SrcBuffers[SourceBuffer].GetSize() >= m_VertexBufferDataSizes[BufferIndex] &&
-                    AreVertexBuffersCompatible(SourceLayout, SourceBuffer, DestinationLayout, 0))
+                    AreVertexBuffersCompatible(SourceLayout, SourceBuffer, DestinationLayout, StoredBufferIndices[BufferIndex]))
                 {
                     m_CopySourceBufferIndices[BufferIndex] = SourceBuffer;
                     break;
@@ -664,8 +667,8 @@ RADIENT_STATUS RadientMeshVertexSource::PackVertexData(Uint32          VertexBuf
 
         if (SrcAttribIt != m_SrcAttributes.end())
         {
-            const SrcAttributeData& SrcAttrib = SrcAttribIt->second;
-            const bool              Written   = GLTF::VertexDataConverter::Write({
+            const SrcAttributeData&                 SrcAttrib = SrcAttribIt->second;
+            const VertexDataConverter::WriteAttribs Attribs{
                 SrcAttrib.pData,
                 SrcAttrib.Type,
                 SrcAttrib.NumComponents,
@@ -676,7 +679,11 @@ RADIENT_STATUS RadientMeshVertexSource::PackVertexData(Uint32          VertexBuf
                 m_VertexStrides[VertexBufferIndex],
                 m_VertexCount,
                 SrcAttrib.IsNormalized,
-            });
+                DstAttrib.IsNormalized,
+            };
+            const bool Written = IsPackedNormal(DstAttrib) ?
+                VertexDataConverter::WriteOctahedralNormals(Attribs) :
+                VertexDataConverter::Write(Attribs);
             if (!Written)
                 return RADIENT_STATUS_INVALID_ARGUMENT;
         }
