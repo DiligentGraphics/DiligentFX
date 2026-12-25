@@ -1,23 +1,7 @@
 #include "RenderPBR/LightingContext.fxh"
 
 #if USE_VERTEX_TANGENTS
-#include "VertexProcessing.fxh"
-
-// Run the vertex shader with the input width selected by the test layout.
-struct VertexContext
-{
-    PBRFrameAttribs     g_Frame;
-    PBRPrimitiveAttribs g_Primitive;
-
-#pragma warning(push)
-#pragma warning(disable: 15205)
-#undef PRIMITIVE
-#define cbuffer struct
-#define VERTEX_POS_PACK_MODE_64_BIT 1
-#include "RenderPBR.vsh"
-#undef cbuffer
-#pragma warning(pop)
-};
+#include "RenderPBR/VertexContext.fxh"
 
 float4 TransformTangent(float Handedness, float ScaleY)
 {

@@ -177,7 +177,6 @@ static std::shared_ptr<USD_Renderer> CreateUSDRenderer(const HnRenderDelegate::C
     USDRendererCI.EnableClearCoat = true;
 
     USDRendererCI.AllowHotShaderReload = RenderDelegateCI.AllowHotShaderReload;
-    USDRendererCI.PackVertexNormals    = RenderDelegateCI.PackVertexNormals;
     USDRendererCI.VertexPosPackMode    = RenderDelegateCI.PackVertexPositions ?
         USD_Renderer::VERTEX_POS_PACK_MODE_64_BIT :
         USD_Renderer::VERTEX_POS_PACK_MODE_NONE;
@@ -259,8 +258,7 @@ static std::shared_ptr<USD_Renderer> CreateUSDRenderer(const HnRenderDelegate::C
     // clang-format off
     constexpr LayoutElement PosInputF3       {USD_Renderer::VERTEX_ATTRIB_ID_POSITION,  HnRenderPass::VERTEX_BUFFER_SLOT_POSITIONS,     3, VT_FLOAT32};       // float3 Pos     : ATTRIB0;
     constexpr LayoutElement PosInputPacked64 {USD_Renderer::VERTEX_ATTRIB_ID_POSITION,  HnRenderPass::VERTEX_BUFFER_SLOT_POSITIONS,     2, VT_UINT32, false}; // uint2  Pos     : ATTRIB0;
-    constexpr LayoutElement NormalInputF3    {USD_Renderer::VERTEX_ATTRIB_ID_NORMAL,    HnRenderPass::VERTEX_BUFFER_SLOT_NORMALS,       3, VT_FLOAT32};       // float3 Normal  : ATTRIB1;
-    constexpr LayoutElement NormalInputPacked{USD_Renderer::VERTEX_ATTRIB_ID_NORMAL,    HnRenderPass::VERTEX_BUFFER_SLOT_NORMALS,       1, VT_UINT32, false}; // uint   Normal  : ATTRIB1;
+    constexpr LayoutElement NormalInput      {USD_Renderer::VERTEX_ATTRIB_ID_NORMAL,    HnRenderPass::VERTEX_BUFFER_SLOT_NORMALS,       3, VT_FLOAT32};       // float3 Normal  : ATTRIB1;
     constexpr LayoutElement TexCoord0Input   {USD_Renderer::VERTEX_ATTRIB_ID_TEXCOORD0, HnRenderPass::VERTEX_BUFFER_SLOT_TEX_COORDS0,   2, VT_FLOAT32};       // float2 UV0     : ATTRIB2;
     constexpr LayoutElement TexCoord1Input   {USD_Renderer::VERTEX_ATTRIB_ID_TEXCOORD1, HnRenderPass::VERTEX_BUFFER_SLOT_TEX_COORDS1,   2, VT_FLOAT32};       // float2 UV1     : ATTRIB3;
     constexpr LayoutElement ColorInputF3     {USD_Renderer::VERTEX_ATTRIB_ID_COLOR,     HnRenderPass::VERTEX_BUFFER_SLOT_VERTEX_COLORS, 3, VT_FLOAT32};       // float3 Color   : ATTRIB6;
@@ -269,9 +267,8 @@ static std::shared_ptr<USD_Renderer> CreateUSDRenderer(const HnRenderDelegate::C
     constexpr LayoutElement WeightsInput     {USD_Renderer::VERTEX_ATTRIB_ID_WEIGHTS,   HnRenderPass::VERTEX_BUFFER_SLOT_VERTEX_JOINTS, 4, VT_FLOAT32};       // float4 Weight0 : ATTRIB5;
     // clang-format on
 
-    const LayoutElement& PosInput    = USDRendererCI.VertexPosPackMode == USD_Renderer::VERTEX_POS_PACK_MODE_64_BIT ? PosInputPacked64 : PosInputF3;
-    const LayoutElement& NormalInput = USDRendererCI.PackVertexNormals ? NormalInputPacked : NormalInputF3;
-    const LayoutElement& ColorInput  = USDRendererCI.PackVertexColors ? ColorInputPacked : ColorInputF3;
+    const LayoutElement& PosInput   = USDRendererCI.VertexPosPackMode == USD_Renderer::VERTEX_POS_PACK_MODE_64_BIT ? PosInputPacked64 : PosInputF3;
+    const LayoutElement& ColorInput = USDRendererCI.PackVertexColors ? ColorInputPacked : ColorInputF3;
 
     const LayoutElement Inputs[] =
         {

@@ -2,6 +2,9 @@ struct VSOutput
 {
     float4 ClipPos;
     float3 WorldPos;
+#if USE_VERTEX_NORMALS
+    float3 Normal;
+#endif
 #if USE_TEXCOORD0
     float2 UV0;
 #endif

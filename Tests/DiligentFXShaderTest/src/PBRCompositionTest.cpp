@@ -62,6 +62,41 @@ namespace Float4Tangent
 #include <PBRAnisotropyFloat4Tangent.inc>
 }
 
+namespace PackedNormals
+{
+#include <PBRPackedNormals.inc>
+}
+
+namespace PackedNormalsMorph
+{
+#include <PBRPackedNormalsMorph.inc>
+}
+
+// Decode SNORM16 pairs from WriteOctahedralNormals on both hemispheres and at the reserved corner.
+TEST(PBRComposition, OctahedralNormals)
+{
+    using PackedNormals::TransformNormal;
+    ExpectNear(TransformNormal({0, 0}), {0, 0, 1});
+    ExpectNear(TransformNormal({-1, 0}), {-1, 0, 0});
+    ExpectNear(TransformNormal({0, 1}), {0, 1, 0});
+    ExpectNear(TransformNormal({1, 1}), {0, 0, -1});
+    ExpectNear(TransformNormal({-1, -1}), {0, 0, 0});
+
+    const float Upper = 1.0f / std::sqrt(14.0f);
+    const float Lower = 1.0f / std::sqrt(6.0f);
+    ExpectNear(TransformNormal({5461 / 32767.f, -10922 / 32767.f}), {Upper, -2 * Upper, 3 * Upper}, 5e-5f);
+    ExpectNear(TransformNormal({-16384 / 32767.f, 24575 / 32767.f}), {-Lower, 2 * Lower, -Lower}, 5e-5f);
+}
+
+// Adding a unit Z delta to a unit equatorial normal must tilt it by 45 degrees.
+TEST(PBRComposition, OctahedralNormalMorph)
+{
+    float Delta[] = {0, 0, 1};
+    ExpectNear(PackedNormalsMorph::TransformNormal({16384 / 32767.f, 16384 / 32767.f}, {Delta, 3}),
+               {0.5f, 0.5f, std::sqrt(0.5f)}, 5e-5f);
+    ExpectNear(PackedNormalsMorph::TransformNormal({-1, -1}, {Delta, 3}), {0, 0, 1});
+}
+
 using PixelShader = decltype(&WithIBL::ShadePixel);
 
 struct Pixel

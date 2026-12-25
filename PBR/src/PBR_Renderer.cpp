@@ -1877,7 +1877,7 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
     //struct VSInput
     //{
     //    float3 Pos     : ATTRIB0;
-    //    float3 Normal  : ATTRIB1;
+    //    float3 Normal  : ATTRIB1; // float2 when packed
     //    float2 UV0     : ATTRIB2;
     //    float2 UV1     : ATTRIB3;
     //    float4 Joint0  : ATTRIB4;
@@ -1914,6 +1914,7 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
             {
                 NumTangentComp = Elem.NumComponents;
                 DEV_CHECK_ERR(NumTangentComp == 3 || NumTangentComp == 4, "Tangent attribute must have 3 or 4 components");
+                DEV_CHECK_ERR(!m_Settings.PackVertexTangents || NumTangentComp == 4, "Packed tangent attribute must have 4 components");
             }
         }
     }
@@ -1922,20 +1923,22 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
     constexpr VSAttribInfo VSPosAttribF3    {VERTEX_ATTRIB_ID_POSITION,  "Pos",     VT_FLOAT32, 3, PSO_FLAG_NONE}; // float3
     constexpr VSAttribInfo VSPosPack64Attrib{VERTEX_ATTRIB_ID_POSITION,  "Pos",     VT_UINT32,  2, PSO_FLAG_NONE}; // uint2
     constexpr VSAttribInfo VSNormAttribF3   {VERTEX_ATTRIB_ID_NORMAL,    "Normal",  VT_FLOAT32, 3, PSO_FLAG_USE_VERTEX_NORMALS}; // float3
-    constexpr VSAttribInfo VSNormPackAttrib {VERTEX_ATTRIB_ID_NORMAL,    "Normal",  VT_UINT32,  1, PSO_FLAG_USE_VERTEX_NORMALS}; // uint
+    constexpr VSAttribInfo VSNormPackAttrib {VERTEX_ATTRIB_ID_NORMAL,    "Normal",  VT_INT16,   2, PSO_FLAG_USE_VERTEX_NORMALS}; // float2 (octahedral SNORM16)
     constexpr VSAttribInfo VSTexCoord0Attrib{VERTEX_ATTRIB_ID_TEXCOORD0, "UV0",     VT_FLOAT32, 2, PSO_FLAG_USE_TEXCOORD0};
     constexpr VSAttribInfo VSTexCoord1Attrib{VERTEX_ATTRIB_ID_TEXCOORD1, "UV1",     VT_FLOAT32, 2, PSO_FLAG_USE_TEXCOORD1};
     constexpr VSAttribInfo VSJointsAttrib   {VERTEX_ATTRIB_ID_JOINTS,    "Joint0",  VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
     constexpr VSAttribInfo VSWeightsAttrib  {VERTEX_ATTRIB_ID_WEIGHTS,   "Weight0", VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
-    const     VSAttribInfo VSTangentAttrib  {VERTEX_ATTRIB_ID_TANGENT,   "Tangent", VT_FLOAT32, NumTangentComp, PSO_FLAG_USE_VERTEX_TANGENTS};
 
-    const     VSAttribInfo VSColorAttribF     {VERTEX_ATTRIB_ID_COLOR, "Color",  VT_FLOAT32, NumColorComp, PSO_FLAG_USE_VERTEX_COLORS}; // float3 or float4
-    constexpr VSAttribInfo VSColorPackedAttrib{VERTEX_ATTRIB_ID_COLOR, "Color",  VT_UINT8,   4,            PSO_FLAG_USE_VERTEX_COLORS}; // float4 (normalized uint8x4)
+    const     VSAttribInfo VSColorAttribF       {VERTEX_ATTRIB_ID_COLOR,   "Color",   VT_FLOAT32, NumColorComp,   PSO_FLAG_USE_VERTEX_COLORS};
+    constexpr VSAttribInfo VSColorPackedAttrib  {VERTEX_ATTRIB_ID_COLOR,   "Color",   VT_UINT8,   4,              PSO_FLAG_USE_VERTEX_COLORS};
+    const     VSAttribInfo VSTangentAttribF     {VERTEX_ATTRIB_ID_TANGENT, "Tangent", VT_FLOAT32, NumTangentComp, PSO_FLAG_USE_VERTEX_TANGENTS};
+    constexpr VSAttribInfo VSTangentPackedAttrib{VERTEX_ATTRIB_ID_TANGENT, "Tangent", VT_INT16,   4,              PSO_FLAG_USE_VERTEX_TANGENTS};
     // clang-format on
 
-    const VSAttribInfo& VSPosAttrib   = m_Settings.VertexPosPackMode == VERTEX_POS_PACK_MODE_64_BIT ? VSPosPack64Attrib : VSPosAttribF3;
-    const VSAttribInfo& VSNormAttrib  = m_Settings.PackVertexNormals ? VSNormPackAttrib : VSNormAttribF3;
-    const VSAttribInfo& VSColorAttrib = m_Settings.PackVertexColors ? VSColorPackedAttrib : VSColorAttribF;
+    const VSAttribInfo& VSPosAttrib     = m_Settings.VertexPosPackMode == VERTEX_POS_PACK_MODE_64_BIT ? VSPosPack64Attrib : VSPosAttribF3;
+    const VSAttribInfo& VSNormAttrib    = m_Settings.PackVertexNormals ? VSNormPackAttrib : VSNormAttribF3;
+    const VSAttribInfo& VSColorAttrib   = m_Settings.PackVertexColors ? VSColorPackedAttrib : VSColorAttribF;
+    const VSAttribInfo& VSTangentAttrib = m_Settings.PackVertexTangents ? VSTangentPackedAttrib : VSTangentAttribF;
 
     const std::array<VSAttribInfo, 8> VSAttribs =
         {
@@ -1968,6 +1971,7 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
                         AttribFound = true;
                         DEV_CHECK_ERR(Elem.NumComponents == Attrib.NumComponents, "Input layout element '", Attrib.Name, "' (index ", Attrib.Index, ") has ", Elem.NumComponents, " components, but shader expects ", Attrib.NumComponents);
                         DEV_CHECK_ERR(Elem.ValueType == Attrib.Type, "Input layout element '", Attrib.Name, "' (index ", Attrib.Index, ") has value type ", GetValueTypeString(Elem.ValueType), ", but shader expects ", GetValueTypeString(Attrib.Type));
+                        DEV_CHECK_ERR((Attrib.Type != VT_INT16 && Attrib.Type != VT_UINT8) || Elem.IsNormalized, "Packed attribute '", Attrib.Name, "' must be normalized");
                         break;
                     }
                 }
@@ -1977,13 +1981,12 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
             switch (Attrib.Type)
             {
                 case VT_FLOAT32:
+                case VT_INT16: // Must be normalized
+                case VT_UINT8: // Must be normalized
                     ss << "    float";
                     break;
                 case VT_UINT32:
                     ss << "     uint";
-                    break;
-                case VT_UINT8: // Must be normalized
-                    ss << "    float";
                     break;
                 default:
                     UNEXPECTED("Unexpected attribute type");

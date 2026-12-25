@@ -266,11 +266,15 @@ public:
         /// Whether to use skin pre-transform before applying joint transformations.
         bool UseSkinPreTransform = false;
 
-        /// Whether vertex normals are packed into a single 32-bit uint, see PackVertexNormal().
+        /// Whether vertex normals use octahedral encoding in two normalized Int16 components.
+        /// See GLTF::VertexDataConverter::WriteOctahedralNormals().
         bool PackVertexNormals = false;
 
-        /// Whether vertex colors are packed into a single 32-bit uint.
+        /// Whether vertex colors use four normalized Uint8 components.
         bool PackVertexColors = false;
+
+        /// Whether vertex tangents use four normalized Int16 components, including handedness.
+        bool PackVertexTangents = false;
 
         /// Vertex position packing mode, see VERTEX_POS_PACK_MODE.
         VERTEX_POS_PACK_MODE VertexPosPackMode = VERTEX_POS_PACK_MODE_NONE;
@@ -378,7 +382,8 @@ public:
         ///                     uint VertexID  : SV_VertexID; // If PSO_FLAG_USE_MORPH_TARGETS is set
         ///                 };
         ///
-        ///             Color and Tangent also accept float3. The vertex shader assumes
+        ///             Packed normals use float2. Packed colors and tangents use float4.
+        ///             Unpacked colors and tangents also accept float3. The vertex shader assumes
         ///             opaque alpha and a tangent handedness of +1 when omitted.
         InputLayoutDesc InputLayout;
 
@@ -1054,11 +1059,6 @@ public:
     const char*        GetJointTransformsVarName() const;
     static const char* GetMorphTargetDeltasVarName();
 
-    /// Packs normal into a single 32-bit uint.
-    ///
-    /// \remarks    The function assumes that the input vector is normalized.
-    static inline Uint32 PackVertexNormal(const float3& Normal);
-
     /// Packs vertex position into two 32-bit uints.
     ///
     /// \remarks    Bias and Scale are used to map the vertex position to the [0, 1] range as follows:
@@ -1287,17 +1287,6 @@ inline void PBR_Renderer::ProcessTexturAttribs(PBR_Renderer::PSO_FLAGS PSOFlags,
         Handler(AttribIndex++, AttribId);
         PSOFlags &= ~GetTextureAttribPSOFlag(AttribId);
     }
-}
-
-inline Uint32 PBR_Renderer::PackVertexNormal(const float3& Normal)
-{
-    if (Normal == float3{})
-        return ~0u;
-
-    Uint32 x = static_cast<Uint32>(clamp((Normal.x + 1.f) * 32767.f, 0.f, 65535.f));
-    Uint32 y = static_cast<Uint32>(clamp((Normal.y + 1.f) * 16383.f, 0.f, 32767.f));
-    Uint32 z = Normal.z >= 0 ? 0 : 1;
-    return x | (y << 16) | (z << 31);
 }
 
 inline void PBR_Renderer::PackVertexPos64(const float3& Pos, const float3& Bias, const float3& Scale, Uint32& U0, Uint32& U1)

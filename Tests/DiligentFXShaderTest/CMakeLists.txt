@@ -23,6 +23,7 @@ set(TEST_SOURCES
     src/PostFXCommonTest.cpp
     include/ShaderTest.hpp
     shaders/RenderPBR/LightingContext.fxh
+    shaders/RenderPBR/VertexContext.fxh
     shaders/RenderPBR/VSInputStruct.generated
     shaders/RenderPBR/VSOutputStruct.generated
     shaders/RenderPBR/PSOutputStruct.generated
@@ -137,6 +138,14 @@ set(PBR_COMPOSITION_INCLUDE_DIRS
     "${PBR_SHADER_INCLUDE_DIR}"
     "${PBR_SHADER_PRIVATE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/shaders/RenderPBR"
+)
+add_cpu_shader(PBRPackedNormals shaders/PBRPackedNormals.slang
+    INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
+    DEFINES USE_VERTEX_NORMALS=1 PACK_VERTEX_NORMALS=1
+)
+add_cpu_shader(PBRPackedNormalsMorph shaders/PBRPackedNormals.slang
+    INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}
+    DEFINES USE_VERTEX_NORMALS=1 PACK_VERTEX_NORMALS=1 USE_MORPH_TARGETS=1 MAX_ACTIVE_MORPH_TARGET_COUNT=1
 )
 add_cpu_shader(PBROcclusion shaders/PBROcclusion.slang
     INCLUDE_DIRS ${PBR_COMPOSITION_INCLUDE_DIRS}

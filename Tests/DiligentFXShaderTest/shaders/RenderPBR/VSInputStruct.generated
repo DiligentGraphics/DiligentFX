@@ -1,6 +1,18 @@
 struct VSInput
 {
     float3 Pos;
+#if USE_VERTEX_NORMALS
+#   if PACK_VERTEX_NORMALS
+    float2 Normal;
+#   else
+    float3 Normal;
+#   endif
+#endif
     float2 UV0;
+#if USE_VERTEX_TANGENTS
     vector<float, TANGENT_COMPONENTS> Tangent;
+#endif
+#if USE_MORPH_TARGETS
+    uint VertexID;
+#endif
 };

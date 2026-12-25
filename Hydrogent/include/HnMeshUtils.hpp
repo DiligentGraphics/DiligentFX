@@ -198,10 +198,6 @@ public:
     pxr::VtValue ConvertVertexPrimvarToFaceVarying(const pxr::VtValue& VertexData, size_t ValuesPerVertex = 1) const;
 
 
-    /// Pack vertex normals into 32-bit unsigned integers.
-    static pxr::VtValue PackVertexNormals(const pxr::SdfPath& MeshId, const pxr::VtValue& Normals);
-
-
     /// Pack positions into two 32-bit unsigned integers.
     /// The positions are scaled and biased to fit into the range [0, 1].
     /// The original positions can be recovered using the following formula:

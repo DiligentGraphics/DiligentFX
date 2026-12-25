@@ -7,7 +7,7 @@
 //struct VSInput
 //{
 //    float3 Pos     : ATTRIB0;
-//    float3 Normal  : ATTRIB1;
+//    float3 Normal  : ATTRIB1; // float2 when packed
 //    float2 UV0     : ATTRIB2;
 //    float2 UV1     : ATTRIB3;
 //    float4 Joint0  : ATTRIB4;
@@ -131,17 +131,20 @@ float4 GetVertexTangent(float4 Tangent)
 }
 
 #if PACK_VERTEX_NORMALS
-// Reverse of PBR_Renderer::PackVertexNormal()
-float3 GetNormal(in uint PackedNormal)
+float3 GetNormal(in float2 PackedNormal)
 {
-    float3 Normal = float3(0.0, 0.0, 0.0);
-    if (PackedNormal != 0xFFFFFFFFu)
-    {
-        Normal.x = float( PackedNormal         & 0xFFFFu) / 32767.0 - 1.0;
-        Normal.y = float((PackedNormal >> 16u) & 0x7FFFu) / 16383.0 - 1.0;
-        Normal.z = sqrt(max(1.0 - dot(Normal.xy, Normal.xy), 0.0));
-        Normal.z *= (PackedNormal & 0x80000000u) != 0u ? -1.0 : 1.0;
-    }
+    // WriteOctahedralNormals reserves this corner for zero normals.
+    if (PackedNormal.x == -1.0 && PackedNormal.y == -1.0)
+        return float3(0.0, 0.0, 0.0);
+
+    // Unfold the lower hemisphere of the octahedron.
+    float3 Normal = float3(PackedNormal, 1.0 - abs(PackedNormal.x) - abs(PackedNormal.y));
+    Normal.xy -= sign(Normal.xy) * max(-Normal.z, 0.0);
+
+#   if MAX_ACTIVE_MORPH_TARGET_COUNT > 0 && USE_MORPH_TARGETS
+    // Morph deltas require a unit base normal. Otherwise GLTF_TransformVertex normalizes it.
+    Normal = normalize(Normal);
+#   endif
     return Normal;
 }
 #else

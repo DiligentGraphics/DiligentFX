@@ -192,9 +192,6 @@ public:
         ///             has no effect and texture loading will be synchronous.
         bool AsyncTextureLoading = false;
 
-        /// Whether to pack float3 vertex normals into a 32-bit uint.
-        bool PackVertexNormals = false;
-
         /// Whether to pack float3 vertex positions into two 32-bit uints.
         bool PackVertexPositions = false;
 

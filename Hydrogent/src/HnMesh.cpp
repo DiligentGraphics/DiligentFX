@@ -390,9 +390,7 @@ static size_t GetPrimvarElementSize(const HnRenderDelegate* RenderDelegate, cons
     else if (Name == pxr::HdTokens->normals ||
              Role == pxr::HdPrimvarSchemaTokens->normal)
     {
-        return RenderDelegate->GetUSDRenderer()->GetSettings().PackVertexNormals ?
-            sizeof(Uint32) : // Normals are packed into a single uint
-            sizeof(float3);
+        return sizeof(float3);
     }
     else if (Name == pxr::HdTokens->displayColor ||
              Role == pxr::HdPrimvarSchemaTokens->color)
@@ -732,14 +730,6 @@ void HnMesh::PreprocessPrimvar(HnRenderDelegate* RenderDelegate, const pxr::TfTo
             Components::Transform& Transform = Registry.get<Components::Transform>(m_Entity);
             Transform.PosScale               = ToFloat3(UnpackScale);
             Transform.PosBias                = ToFloat3(UnpackBias);
-        }
-    }
-    else if (Name == pxr::HdTokens->normals)
-    {
-        VERIFY_EXPR(RenderDelegate != nullptr);
-        if (RenderDelegate != nullptr && RenderDelegate->GetUSDRenderer()->GetSettings().PackVertexNormals)
-        {
-            Primvar = HnMeshUtils::PackVertexNormals(GetId(), Primvar);
         }
     }
     else if (Name == pxr::HdTokens->displayColor)

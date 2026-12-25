@@ -455,29 +455,6 @@ pxr::VtValue HnMeshUtils::ConvertVertexPrimvarToFaceVarying(const pxr::VtValue& 
     }
 }
 
-pxr::VtValue HnMeshUtils::PackVertexNormals(const pxr::SdfPath& MeshId, const pxr::VtValue& Normals)
-{
-    if (!Normals.IsHolding<pxr::VtVec3fArray>())
-    {
-        LOG_ERROR_MESSAGE("Failed to pack vertex normals for mesh '", MeshId.GetString(), "': ", Normals.GetTypeName(), " is not supported");
-        return {};
-    }
-
-    const pxr::VtVec3fArray& NormalsArray = Normals.UncheckedGet<pxr::VtVec3fArray>();
-    pxr::VtIntArray          PackedNormals(NormalsArray.size());
-    Uint32*                  pPackedNormals = reinterpret_cast<Uint32*>(PackedNormals.data());
-    for (size_t i = 0; i < NormalsArray.size(); ++i)
-    {
-        float3 Normal = ToFloat3(NormalsArray[i]);
-        float  Length = length(Normal);
-        if (Length != 0)
-            Normal /= Length;
-
-        pPackedNormals[i] = PBR_Renderer::PackVertexNormal(Normal);
-    }
-    return pxr::VtValue::Take(PackedNormals);
-}
-
 pxr::VtValue HnMeshUtils::PackVertexPositions(const pxr::SdfPath& MeshId,
                                               const pxr::VtValue& Points,
                                               pxr::GfVec3f&       Scale,
