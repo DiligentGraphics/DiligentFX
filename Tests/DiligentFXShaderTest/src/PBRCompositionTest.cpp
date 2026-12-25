@@ -86,6 +86,7 @@ TEST(PBRComposition, OctahedralNormals)
     const float Lower = 1.0f / std::sqrt(6.0f);
     ExpectNear(TransformNormal({5461 / 32767.f, -10922 / 32767.f}), {Upper, -2 * Upper, 3 * Upper}, 5e-5f);
     ExpectNear(TransformNormal({-16384 / 32767.f, 24575 / 32767.f}), {-Lower, 2 * Lower, -Lower}, 5e-5f);
+    ExpectNear(TransformNormal({16384 / 32767.f, -24575 / 32767.f}), {Lower, -2 * Lower, -Lower}, 5e-5f);
 }
 
 // Adding a unit Z delta to a unit equatorial normal must tilt it by 45 degrees.
