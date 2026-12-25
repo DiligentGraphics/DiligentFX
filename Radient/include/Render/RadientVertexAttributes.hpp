@@ -34,9 +34,10 @@ namespace Diligent
 {
 
 // Mesh assets and all renderers using them must agree on the stored formats.
-static constexpr bool RadientPackVertexNormals  = true;
-static constexpr bool RadientPackVertexColors   = true;
-static constexpr bool RadientPackVertexTangents = true;
+static constexpr bool RadientPackVertexNormals      = true;
+static constexpr bool RadientPackVertexColors       = true;
+static constexpr bool RadientPackVertexTangents     = true;
+static constexpr bool RadientPackVertexSkinningData = true;
 
 // Missing components are copied directly in the destination format.
 static constexpr Uint8 RadientPackedVertexColor[4]   = {255, 255, 255, 255};
@@ -56,8 +57,12 @@ static constexpr std::array<GLTF::VertexAttributeDesc, 8> RadientDefaultVertexAt
             GLTF::VertexAttributeDesc{GLTF::NormalAttributeName,  1, VT_FLOAT32, 3},
         GLTF::VertexAttributeDesc{GLTF::Texcoord0AttributeName,   2, VT_FLOAT32, 2},
         GLTF::VertexAttributeDesc{GLTF::Texcoord1AttributeName,   3, VT_FLOAT32, 2},
-        GLTF::VertexAttributeDesc{GLTF::JointsAttributeName,      5, VT_FLOAT32, 4},
-        GLTF::VertexAttributeDesc{GLTF::WeightsAttributeName,     5, VT_FLOAT32, 4},
+        RadientPackVertexSkinningData ?
+            GLTF::VertexAttributeDesc{GLTF::JointsAttributeName,  5, VT_UINT16,  4} :
+            GLTF::VertexAttributeDesc{GLTF::JointsAttributeName,  5, VT_FLOAT32, 4},
+        RadientPackVertexSkinningData ?
+            GLTF::VertexAttributeDesc{GLTF::WeightsAttributeName, 5, VT_UINT16,  4, nullptr, true} :
+            GLTF::VertexAttributeDesc{GLTF::WeightsAttributeName, 5, VT_FLOAT32, 4},
         RadientPackVertexColors ?
             GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 4, VT_UINT8,   4, RadientPackedVertexColor, true} :
             GLTF::VertexAttributeDesc{GLTF::VertexColorAttributeName, 4, VT_FLOAT32, 4, &GLTF::DefaultVertexColor},

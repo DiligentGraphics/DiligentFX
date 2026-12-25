@@ -304,7 +304,7 @@ const std::array<float, 6> TestTexCoords1{
 const std::array<Uint8, 12> TestJoints{
     1, 2, 3, 4,
     5, 6, 7, 8,
-    9, 10, 11, 12};
+    0, 127, 128, 255};
 
 const std::array<float, 12> TestWeights{
     1.f, 0.f, 0.f, 0.f,
@@ -1425,6 +1425,7 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksTexCoord1Attribute)
         });
 }
 
+// Widen unsigned byte joint indices without normalizing or sign-extending them.
 TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksJointsAttribute)
 {
     ExpectCreateMeshVertexDataPacksAttribute(
@@ -1435,10 +1436,15 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksJointsAttribute)
             false,
             MakeBytes(TestJoints)},
         [](const std::vector<Uint8>& Buffer) {
-            ExpectFloat4Eq(ReadValue<float4>(Buffer, 0), float4{1.f, 2.f, 3.f, 4.f});
+            const std::array<Uint16, 12> Expected{
+                1, 2, 3, 4,
+                5, 6, 7, 8,
+                0, 127, 128, 255};
+            EXPECT_EQ(Buffer, MakeBytes(Expected));
         });
 }
 
+// Quantize each floating-point weight independently to the nearest UNORM16 value.
 TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksWeightsAttribute)
 {
     ExpectCreateMeshVertexDataPacksAttribute(
@@ -1449,7 +1455,53 @@ TEST(RadientGLTFConverterTest, CreateMeshVertexDataPacksWeightsAttribute)
             false,
             MakeBytes(TestWeights)},
         [](const std::vector<Uint8>& Buffer) {
-            ExpectFloat4Eq(ReadValue<float4>(Buffer, 0), float4{1.f, 0.f, 0.f, 0.f});
+            const std::array<Uint16, 12> Expected{
+                65535, 0, 0, 0,
+                16384, 16384, 16384, 16384,
+                0, 0, 32768, 32768};
+            EXPECT_EQ(Buffer, MakeBytes(Expected));
+        });
+}
+
+// UNORM8 weights expand exactly to UNORM16 by replicating each byte.
+TEST(RadientGLTFConverterTest, CreateMeshVertexDataExpandsUNorm8Weights)
+{
+    const std::array<Uint8, 12> Weights{
+        255, 0, 0, 0,
+        1, 2, 4, 248,
+        0, 0, 128, 127};
+    ExpectCreateMeshVertexDataPacksAttribute(
+        AttributeData{
+            GLTF::WeightsAttributeName,
+            TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE,
+            "VEC4",
+            true,
+            MakeBytes(Weights)},
+        [](const std::vector<Uint8>& Buffer) {
+            const std::array<Uint16, 12> Expected{
+                65535, 0, 0, 0,
+                257, 514, 1028, 63736,
+                0, 0, 32896, 32639};
+            EXPECT_EQ(Buffer, MakeBytes(Expected));
+        });
+}
+
+// Already packed UNORM16 weights must retain all bits.
+TEST(RadientGLTFConverterTest, CreateMeshVertexDataPreservesUNorm16Weights)
+{
+    const std::array<Uint16, 12> Weights{
+        65535, 0, 0, 0,
+        1, 2, 3, 65529,
+        0, 0, 32768, 32767};
+    ExpectCreateMeshVertexDataPacksAttribute(
+        AttributeData{
+            GLTF::WeightsAttributeName,
+            TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT,
+            "VEC4",
+            true,
+            MakeBytes(Weights)},
+        [&Weights](const std::vector<Uint8>& Buffer) {
+            EXPECT_EQ(Buffer, MakeBytes(Weights));
         });
 }
 

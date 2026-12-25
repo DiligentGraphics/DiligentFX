@@ -138,12 +138,15 @@ non-indexed geometry. A primitive's `FirstElement` and `ElementCount` select
 indices when index data is present, or vertices otherwise.
 
 Mesh creation requires a nonzero vertex count and a three-component `POSITION`.
-`JOINTS_0` and `WEIGHTS_0` appear together with four components each; joint
-indices use non-normalized unsigned integers or `FLOAT32` components. Other
-semantics can have one through four components. The default renderer accepts
-integer and `FLOAT32` input, including normalized 8-bit and 16-bit integers.
-Layouts can describe `FLOAT16` components, but the default renderer does not
-accept them as mesh input.
+For skinned meshes, supply `JOINTS_0` and `WEIGHTS_0` together. Each vertex
+has four non-normalized `UINT8` or `UINT16` indices into `RadientSkinDesc::pJoints`
+and four corresponding weights. Supply weights in `[0, 1]` that sum
+to 1 per vertex.
+
+Other semantics can have one through four components. The default renderer
+accepts integer and `FLOAT32` input, including normalized 8-bit and 16-bit
+integers. Layouts can describe `FLOAT16` components, but the default
+renderer does not accept them as mesh input.
 
 Supply `NORMAL` as an XYZ direction or an octahedral pair of normalized
 `INT16` components. A raw `INT16` pair specifies X and Y with Z set to zero.
@@ -212,7 +215,8 @@ When inspecting packed attributes, check `ComponentType`, `ComponentCount`,
 and `Normalized` together. A `NORMAL` reported as SNORM16 × 2 is an octahedral
 direction, with `(-1, -1)` reserved for a zero normal. A `COLOR_0` reported as
 UNORM8 × 4 contains RGBA. A `TANGENT` reported as SNORM16 × 4 contains XYZ and
-the handedness in W.
+the handedness in W. Read packed `JOINTS_0` as integer indices (UINT16 × 4)
+and packed `WEIGHTS_0` as normalized weights (UNORM16 × 4).
 
 `pPrimitives` contains primitive names, geometry indices, draw ranges, and default
 materials. Multiple primitives can share a geometry. `GeometryIndex` selects an

@@ -147,13 +147,17 @@ const std::array<RadientColorRGBA8, 2> DefaultColors{
     RadientColorRGBA8{0, 64, 128, 255}};
 const std::array<RadientBoneIndices4, 2> DefaultJoints{
     RadientBoneIndices4{1, 2, 3, 4},
-    RadientBoneIndices4{5, 6, 7, 8}};
+    RadientBoneIndices4{0, 256, 32768, 65535}};
 const std::array<RadientFloat4, 2> DefaultWeights{
     RadientFloat4{1.f, 0.f, 0.f, 0.f},
-    RadientFloat4{0.25f, 0.25f, 0.25f, 0.25f}};
+    RadientFloat4{0.f, 0.f, 0.5f, 0.5f}};
 
 constexpr std::array<Int16, 4> PackedNormals{0, 0, 32767, 32767};
 constexpr std::array<Int16, 8> PackedTangents{32767, 0, 0, 32767, 19660, -26214, 0, -32767};
+
+constexpr std::array<Uint16, 16> PackedSkinning{
+    1, 2, 3, 4, 65535, 0, 0, 0,
+    0, 256, 32768, 65535, 0, 0, 32768, 32768};
 
 GLTF::VertexAttributeDesc GetDefaultAttribute(const char* Name)
 {
@@ -644,23 +648,25 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, KeepsDefaultTexCoord1Attribut
               PBR_Renderer::PSO_FLAG_NONE);
 }
 
+// Joint indices retain their full unsigned 16-bit range in the shared stream.
 TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksDefaultJointsAttribute)
 {
     PackedDefaultAttribute Packed = PackDefaultAttribute(GetDefaultAttribute(GLTF::JointsAttributeName));
     ASSERT_TRUE(Packed.Source != nullptr);
-    ASSERT_FALSE(Packed.Buffer.empty());
-    EXPECT_EQ(Packed.Source->GetVertexStride(Packed.BufferIndex), 32u);
-    ExpectFloat4Eq(ReadValue<RadientFloat4>(Packed.Buffer, 0),
-                   RadientFloat4{1.f, 2.f, 3.f, 4.f});
+    EXPECT_EQ(Packed.Source->GetVertexStride(Packed.BufferIndex), 16u);
+    EXPECT_NE(Packed.Source->GetVertexAttribFlags() & PBR_Renderer::PSO_FLAG_USE_JOINTS,
+              PBR_Renderer::PSO_FLAG_NONE);
+    ExpectPackedData(Packed.Buffer, PackedSkinning);
 }
 
-TEST(RadientMeshVertexSourceTest, PacksFloat32Joints)
+// A custom floating-point destination must preserve the numeric joint indices.
+TEST(RadientMeshVertexSourceTest, ConvertsUint16JointsToFloat32)
 {
     const std::array<RadientFloat4, 2> Expected{
-        RadientFloat4{0.f, 1.f, 255.f, 1024.f},
-        RadientFloat4{2.f, 31.f, 512.f, 2048.f}};
-    auto MeshData = MakeVertexMeshData(DefaultPositions);
-    MeshData.Add("JOINTS_0", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 4, False, Expected);
+        RadientFloat4{1.f, 2.f, 3.f, 4.f},
+        RadientFloat4{0.f, 256.f, 32768.f, 65535.f}};
+    VertexMeshData MeshData = MakeVertexMeshData(DefaultPositions);
+    MeshData.Add("JOINTS_0", RADIENT_VERTEX_COMPONENT_TYPE_UINT16, 4, False, DefaultJoints);
     MeshData.Add("WEIGHTS_0", RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 4, False, DefaultWeights);
     RadientMeshVertexSource Source{MeshData.GetVertexData()};
     ASSERT_EQ(Source.GetStatus(), RADIENT_STATUS_OK);
@@ -676,13 +682,15 @@ TEST(RadientMeshVertexSourceTest, PacksFloat32Joints)
         ExpectFloat4Eq(ReadValue<RadientFloat4>(Packed, Vertex * 32 + 16), Expected[Vertex]);
 }
 
+// Each half weight rounds up independently, even though the sum then exceeds 65535.
 TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksDefaultWeightsAttribute)
 {
     PackedDefaultAttribute Packed = PackDefaultAttribute(GetDefaultAttribute(GLTF::WeightsAttributeName));
     ASSERT_TRUE(Packed.Source != nullptr);
-    ASSERT_FALSE(Packed.Buffer.empty());
-    EXPECT_EQ(Packed.Source->GetVertexStride(Packed.BufferIndex), 32u);
-    ExpectFloat4Eq(ReadValue<RadientFloat4>(Packed.Buffer, 16), RadientFloat4{1.f, 0.f, 0.f, 0.f});
+    EXPECT_EQ(Packed.Source->GetVertexStride(Packed.BufferIndex), 16u);
+    EXPECT_EQ(ReadValue<Uint16>(Packed.Buffer, 8), 65535u);
+    EXPECT_EQ(ReadValue<Uint16>(Packed.Buffer, 28), 32768u);
+    EXPECT_EQ(ReadValue<Uint16>(Packed.Buffer, 30), 32768u);
 }
 
 // Already normalized RGBA8 colors retain their exact bytes.
@@ -797,7 +805,7 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksSeparateStreamsAndCombin
     ASSERT_EQ(Source.GetVertexBufferCount(), 7u);
     EXPECT_EQ(Source.GetActiveVertexBufferMask(), 0x7Fu);
 
-    const std::array<Uint32, 7>       Strides{12, 4, 8, 8, 4, 32, 8};
+    const std::array<Uint32, 7>       Strides{12, 4, 8, 8, 4, 16, 8};
     std::array<std::vector<Uint8>, 7> Buffers;
     for (Uint32 BufferIndex = 0; BufferIndex < Buffers.size(); ++BufferIndex)
     {
@@ -811,6 +819,7 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksSeparateStreamsAndCombin
 
     ExpectPackedData(Buffers[1], PackedNormals);
     ExpectPackedData(Buffers[4], DefaultColors);
+    ExpectPackedData(Buffers[5], PackedSkinning);
     ExpectPackedData(Buffers[6], PackedTangents);
     for (Uint32 Vertex = 0; Vertex < 2; ++Vertex)
     {
@@ -818,11 +827,6 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksSeparateStreamsAndCombin
         ExpectFloat3Eq(ReadValue<RadientFloat3>(Buffers[0], Vertex * 12), DefaultPositions[Vertex]);
         ExpectFloat2Eq(ReadValue<RadientFloat2>(Buffers[2], Vertex * 8), DefaultTexCoords0[Vertex]);
         ExpectFloat2Eq(ReadValue<RadientFloat2>(Buffers[3], Vertex * 8), TexCoords1[Vertex]);
-        const RadientBoneIndices4& Joints = DefaultJoints[Vertex];
-        ExpectFloat4Eq(ReadValue<RadientFloat4>(Buffers[5], Vertex * 32),
-                       RadientFloat4{static_cast<float>(Joints.x), static_cast<float>(Joints.y),
-                                     static_cast<float>(Joints.z), static_cast<float>(Joints.w)});
-        ExpectFloat4Eq(ReadValue<RadientFloat4>(Buffers[5], Vertex * 32 + 16), DefaultWeights[Vertex]);
     }
 
     const RadientVertexLayoutDesc Layout = Source.GetVertexLayout();
@@ -836,8 +840,8 @@ TEST(RadientMeshVertexSourceDefaultAttributesTest, PacksSeparateStreamsAndCombin
         {"NORMAL", 1, 0, RADIENT_VERTEX_COMPONENT_TYPE_INT16, 2, True},
         {"TEXCOORD_0", 2, 0, RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 2, False},
         {"TEXCOORD_1", 3, 0, RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 2, False},
-        {"JOINTS_0", 5, 0, RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 4, False},
-        {"WEIGHTS_0", 5, 16, RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32, 4, False},
+        {"JOINTS_0", 5, 0, RADIENT_VERTEX_COMPONENT_TYPE_UINT16, 4, False},
+        {"WEIGHTS_0", 5, 8, RADIENT_VERTEX_COMPONENT_TYPE_UINT16, 4, True},
         {"COLOR_0", 4, 0, RADIENT_VERTEX_COMPONENT_TYPE_UINT8, 4, True},
         {"TANGENT", 6, 0, RADIENT_VERTEX_COMPONENT_TYPE_INT16, 4, True},
     }};

@@ -673,38 +673,42 @@ TEST(RadientAssetValidationTest, RejectsInvalidVertexLayoutsAndMissingBlobs)
     ExpectInvalidMeshCreateInfo("must not be null", [](auto&, auto& Data) { Data.VertexData[0] = nullptr; });
 }
 
+// Skinning requires four unnormalized UINT8 or UINT16 joint indices paired with four weights.
 TEST(RadientAssetValidationTest, ValidatesSkinningEncodings)
 {
-    MeshValidationData Data;
-    auto               CI                     = Data.MakeMeshCI();
+    MeshValidationData          Data;
+    RadientMeshCreateInfo       CI     = Data.MakeMeshCI();
+    RadientVertexAttributeDesc& Joints = Data.VertexAttributes[1];
+
     CI.VertexData.VertexLayout.AttributeCount = CI.VertexData.VertexLayout.BufferCount = 3;
     Data.VertexAttributes[2].ComponentType                                             = RADIENT_VERTEX_COMPONENT_TYPE_UINT8;
     Data.VertexAttributes[2].Normalized                                                = True;
     for (RADIENT_VERTEX_COMPONENT_TYPE Type : {RADIENT_VERTEX_COMPONENT_TYPE_UINT8,
-                                               RADIENT_VERTEX_COMPONENT_TYPE_UINT16,
+                                               RADIENT_VERTEX_COMPONENT_TYPE_UINT16})
+    {
+        SCOPED_TRACE(static_cast<int>(Type));
+        Joints.ComponentType = Type;
+        Joints.Normalized    = False;
+        EXPECT_TRUE(ValidateMeshCreateInfo(CI));
+
+        TestingEnvironment::ErrorScope Errors{"JOINTS_0 requires non-normalized UINT8 or UINT16 components"};
+        Joints.Normalized = True;
+        EXPECT_FALSE(ValidateMeshCreateInfo(CI));
+    }
+    Joints.Normalized = False;
+    for (RADIENT_VERTEX_COMPONENT_TYPE Type : {RADIENT_VERTEX_COMPONENT_TYPE_INT8,
+                                               RADIENT_VERTEX_COMPONENT_TYPE_INT16,
+                                               RADIENT_VERTEX_COMPONENT_TYPE_INT32,
                                                RADIENT_VERTEX_COMPONENT_TYPE_UINT32,
+                                               RADIENT_VERTEX_COMPONENT_TYPE_FLOAT16,
                                                RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32})
     {
         SCOPED_TRACE(static_cast<int>(Type));
-        Data.VertexAttributes[1].ComponentType = Type;
-        EXPECT_TRUE(ValidateMeshCreateInfo(CI));
-    }
-    Data.VertexAttributes[1].ComponentType = RADIENT_VERTEX_COMPONENT_TYPE_UINT8;
-    {
-        TestingEnvironment::ErrorScope Errors{"JOINTS_0 requires non-normalized unsigned integer or FLOAT32 components"};
-        Data.VertexAttributes[1].Normalized = True;
+        TestingEnvironment::ErrorScope Errors{"JOINTS_0 requires non-normalized UINT8 or UINT16 components"};
+        Joints.ComponentType = Type;
         EXPECT_FALSE(ValidateMeshCreateInfo(CI));
     }
-    Data.VertexAttributes[1].Normalized = False;
-    for (RADIENT_VERTEX_COMPONENT_TYPE Type : {RADIENT_VERTEX_COMPONENT_TYPE_INT8,
-                                               RADIENT_VERTEX_COMPONENT_TYPE_FLOAT16})
-    {
-        SCOPED_TRACE(static_cast<int>(Type));
-        TestingEnvironment::ErrorScope Errors{"JOINTS_0 requires non-normalized unsigned integer or FLOAT32 components"};
-        Data.VertexAttributes[1].ComponentType = Type;
-        EXPECT_FALSE(ValidateMeshCreateInfo(CI));
-    }
-    Data.VertexAttributes[1].ComponentType = RADIENT_VERTEX_COMPONENT_TYPE_UINT8;
+    Joints.ComponentType = RADIENT_VERTEX_COMPONENT_TYPE_UINT8;
     {
         TestingEnvironment::ErrorScope Errors{"JOINTS_0 and WEIGHTS_0 require four components"};
         Data.VertexAttributes[2].ComponentCount = 3;

@@ -109,10 +109,8 @@ std::string ValidateMeshVertexData(const RadientMeshVertexData& VertexData,
             return "JOINTS_0 and WEIGHTS_0 require four components.";
         if (Joints->Normalized ||
             (Joints->ComponentType != RADIENT_VERTEX_COMPONENT_TYPE_UINT8 &&
-             Joints->ComponentType != RADIENT_VERTEX_COMPONENT_TYPE_UINT16 &&
-             Joints->ComponentType != RADIENT_VERTEX_COMPONENT_TYPE_UINT32 &&
-             Joints->ComponentType != RADIENT_VERTEX_COMPONENT_TYPE_FLOAT32))
-            return "JOINTS_0 requires non-normalized unsigned integer or FLOAT32 components.";
+             Joints->ComponentType != RADIENT_VERTEX_COMPONENT_TYPE_UINT16))
+            return "JOINTS_0 requires non-normalized UINT8 or UINT16 components.";
     }
     return {};
 }

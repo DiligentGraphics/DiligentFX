@@ -1880,7 +1880,7 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
     //    float3 Normal  : ATTRIB1; // float2 when packed
     //    float2 UV0     : ATTRIB2;
     //    float2 UV1     : ATTRIB3;
-    //    float4 Joint0  : ATTRIB4;
+    //    float4 Joint0  : ATTRIB4; // uint4 when packed
     //    float4 Weight0 : ATTRIB5;
     //    float4 Color   : ATTRIB6; // May be float3
     //    float4 Tangent : ATTRIB7; // May be float3
@@ -1892,6 +1892,7 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
         const VALUE_TYPE  Type;
         const Uint32      NumComponents;
         const PSO_FLAGS   Flag;
+        const bool        IsNormalized = false;
     };
 
     InputLayout = m_Settings.InputLayout;
@@ -1923,20 +1924,24 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
     constexpr VSAttribInfo VSPosAttribF3    {VERTEX_ATTRIB_ID_POSITION,  "Pos",     VT_FLOAT32, 3, PSO_FLAG_NONE}; // float3
     constexpr VSAttribInfo VSPosPack64Attrib{VERTEX_ATTRIB_ID_POSITION,  "Pos",     VT_UINT32,  2, PSO_FLAG_NONE}; // uint2
     constexpr VSAttribInfo VSNormAttribF3   {VERTEX_ATTRIB_ID_NORMAL,    "Normal",  VT_FLOAT32, 3, PSO_FLAG_USE_VERTEX_NORMALS}; // float3
-    constexpr VSAttribInfo VSNormPackAttrib {VERTEX_ATTRIB_ID_NORMAL,    "Normal",  VT_INT16,   2, PSO_FLAG_USE_VERTEX_NORMALS}; // float2 (octahedral SNORM16)
+    constexpr VSAttribInfo VSNormPackAttrib {VERTEX_ATTRIB_ID_NORMAL,    "Normal",  VT_INT16,   2, PSO_FLAG_USE_VERTEX_NORMALS, true}; // float2 (octahedral SNORM16)
     constexpr VSAttribInfo VSTexCoord0Attrib{VERTEX_ATTRIB_ID_TEXCOORD0, "UV0",     VT_FLOAT32, 2, PSO_FLAG_USE_TEXCOORD0};
     constexpr VSAttribInfo VSTexCoord1Attrib{VERTEX_ATTRIB_ID_TEXCOORD1, "UV1",     VT_FLOAT32, 2, PSO_FLAG_USE_TEXCOORD1};
-    constexpr VSAttribInfo VSJointsAttrib   {VERTEX_ATTRIB_ID_JOINTS,    "Joint0",  VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
-    constexpr VSAttribInfo VSWeightsAttrib  {VERTEX_ATTRIB_ID_WEIGHTS,   "Weight0", VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
+    constexpr VSAttribInfo VSJointsAttribF  {VERTEX_ATTRIB_ID_JOINTS,    "Joint0",  VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
+    constexpr VSAttribInfo VSJointsPacked   {VERTEX_ATTRIB_ID_JOINTS,    "Joint0",  VT_UINT16,  4, PSO_FLAG_USE_JOINTS};
+    constexpr VSAttribInfo VSWeightsAttribF {VERTEX_ATTRIB_ID_WEIGHTS,   "Weight0", VT_FLOAT32, 4, PSO_FLAG_USE_JOINTS};
+    constexpr VSAttribInfo VSWeightsPacked  {VERTEX_ATTRIB_ID_WEIGHTS,   "Weight0", VT_UINT16,  4, PSO_FLAG_USE_JOINTS, true};
 
     const     VSAttribInfo VSColorAttribF       {VERTEX_ATTRIB_ID_COLOR,   "Color",   VT_FLOAT32, NumColorComp,   PSO_FLAG_USE_VERTEX_COLORS};
-    constexpr VSAttribInfo VSColorPackedAttrib  {VERTEX_ATTRIB_ID_COLOR,   "Color",   VT_UINT8,   4,              PSO_FLAG_USE_VERTEX_COLORS};
+    constexpr VSAttribInfo VSColorPackedAttrib  {VERTEX_ATTRIB_ID_COLOR,   "Color",   VT_UINT8,   4,              PSO_FLAG_USE_VERTEX_COLORS, true};
     const     VSAttribInfo VSTangentAttribF     {VERTEX_ATTRIB_ID_TANGENT, "Tangent", VT_FLOAT32, NumTangentComp, PSO_FLAG_USE_VERTEX_TANGENTS};
-    constexpr VSAttribInfo VSTangentPackedAttrib{VERTEX_ATTRIB_ID_TANGENT, "Tangent", VT_INT16,   4,              PSO_FLAG_USE_VERTEX_TANGENTS};
+    constexpr VSAttribInfo VSTangentPackedAttrib{VERTEX_ATTRIB_ID_TANGENT, "Tangent", VT_INT16,   4,              PSO_FLAG_USE_VERTEX_TANGENTS, true};
     // clang-format on
 
     const VSAttribInfo& VSPosAttrib     = m_Settings.VertexPosPackMode == VERTEX_POS_PACK_MODE_64_BIT ? VSPosPack64Attrib : VSPosAttribF3;
     const VSAttribInfo& VSNormAttrib    = m_Settings.PackVertexNormals ? VSNormPackAttrib : VSNormAttribF3;
+    const VSAttribInfo& VSJointsAttrib  = m_Settings.PackVertexSkinningData ? VSJointsPacked : VSJointsAttribF;
+    const VSAttribInfo& VSWeightsAttrib = m_Settings.PackVertexSkinningData ? VSWeightsPacked : VSWeightsAttribF;
     const VSAttribInfo& VSColorAttrib   = m_Settings.PackVertexColors ? VSColorPackedAttrib : VSColorAttribF;
     const VSAttribInfo& VSTangentAttrib = m_Settings.PackVertexTangents ? VSTangentPackedAttrib : VSTangentAttribF;
 
@@ -1971,26 +1976,19 @@ void PBR_Renderer::GetVSInputStructAndLayout(PSO_FLAGS         PSOFlags,
                         AttribFound = true;
                         DEV_CHECK_ERR(Elem.NumComponents == Attrib.NumComponents, "Input layout element '", Attrib.Name, "' (index ", Attrib.Index, ") has ", Elem.NumComponents, " components, but shader expects ", Attrib.NumComponents);
                         DEV_CHECK_ERR(Elem.ValueType == Attrib.Type, "Input layout element '", Attrib.Name, "' (index ", Attrib.Index, ") has value type ", GetValueTypeString(Elem.ValueType), ", but shader expects ", GetValueTypeString(Attrib.Type));
-                        DEV_CHECK_ERR((Attrib.Type != VT_INT16 && Attrib.Type != VT_UINT8) || Elem.IsNormalized, "Packed attribute '", Attrib.Name, "' must be normalized");
+                        if (Attrib.Type == VT_INT16 || Attrib.Type == VT_UINT8 || Attrib.Type == VT_UINT16)
+                        {
+                            DEV_CHECK_ERR(Elem.IsNormalized == Attrib.IsNormalized, "Incorrect normalization for packed attribute '", Attrib.Name, "'");
+                        }
                         break;
                     }
                 }
                 DEV_CHECK_ERR(AttribFound, "Input layout does not contain attribute '", Attrib.Name, "' (index ", Attrib.Index, ")");
             }
 #endif
-            switch (Attrib.Type)
-            {
-                case VT_FLOAT32:
-                case VT_INT16: // Must be normalized
-                case VT_UINT8: // Must be normalized
-                    ss << "    float";
-                    break;
-                case VT_UINT32:
-                    ss << "     uint";
-                    break;
-                default:
-                    UNEXPECTED("Unexpected attribute type");
-            }
+            const bool FloatInput = Attrib.Type == VT_FLOAT32 || Attrib.IsNormalized;
+            VERIFY_EXPR(FloatInput || Attrib.Type == VT_UINT16 || Attrib.Type == VT_UINT32);
+            ss << (FloatInput ? "    float" : "     uint");
             if (Attrib.NumComponents > 1)
             {
                 ss << Attrib.NumComponents;

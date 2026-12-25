@@ -10,7 +10,7 @@
 //    float3 Normal  : ATTRIB1; // float2 when packed
 //    float2 UV0     : ATTRIB2;
 //    float2 UV1     : ATTRIB3;
-//    float4 Joint0  : ATTRIB4;
+//    float4 Joint0  : ATTRIB4; // uint4 when packed
 //    float4 Weight0 : ATTRIB5;
 //    float4 Color   : ATTRIB6; // May be float3
 //    float4 Tangent : ATTRIB7; // May be float3
@@ -208,7 +208,8 @@ void main(in  VSInput  VSIn,
     int PrevFirstJoint = Primitive.Transforms.Skinning.PrevFirstJoint;
     if (JointCount > 0)
     {
-        // Mesh is skinned
+        // For affine joints, the homogeneous divide in GLTF_TransformVertex
+        // cancels small deviations from unit weight sum after quantization.
         float4x4 SkinMat = 
             VSIn.Weight0.x * GetJointMatrix(int(VSIn.Joint0.x), FirstJoint) +
             VSIn.Weight0.y * GetJointMatrix(int(VSIn.Joint0.y), FirstJoint) +

@@ -84,11 +84,15 @@ bool IsSupportedDestination(const GLTF::VertexAttributeDesc& Attribute)
 {
     if (Attribute.ValueType == VT_FLOAT32 || IsPackedNormal(Attribute))
         return true;
-    if (!Attribute.IsNormalized || Attribute.NumComponents != 4)
+    if (Attribute.NumComponents != 4)
         return false;
 
-    return (Attribute.ValueType == VT_UINT8 && IsAttributeName(Attribute, GLTF::VertexColorAttributeName)) ||
-        (Attribute.ValueType == VT_INT16 && IsAttributeName(Attribute, GLTF::TangentAttributeName));
+    if (Attribute.ValueType == VT_UINT16)
+        return IsAttributeName(Attribute, Attribute.IsNormalized ? GLTF::WeightsAttributeName : GLTF::JointsAttributeName);
+
+    return Attribute.IsNormalized &&
+        ((Attribute.ValueType == VT_UINT8 && IsAttributeName(Attribute, GLTF::VertexColorAttributeName)) ||
+         (Attribute.ValueType == VT_INT16 && IsAttributeName(Attribute, GLTF::TangentAttributeName)));
 }
 
 bool IsActiveVertexBuffer(Uint32 ActiveVertexBufferMask, Uint32 BufferIndex)

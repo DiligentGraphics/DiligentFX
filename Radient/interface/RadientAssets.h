@@ -236,7 +236,8 @@ struct RadientMeshVertexData
     /// Layout of the source vertex buffers. Automatic offsets and strides are
     /// resolved before reading. A three-component POSITION attribute is required.
     /// JOINTS_0 and WEIGHTS_0, when present, occur together with four components
-    /// each; JOINTS_0 uses non-normalized unsigned integers or FLOAT32 components.
+    /// each. JOINTS_0 uses non-normalized UINT8 or UINT16 indices into
+    /// RadientSkinDesc::pJoints. Supply weights in [0, 1] that sum to 1 per vertex.
     /// Integer and FLOAT32 source components support conversion to the renderer's
     /// layout; FLOAT16 conversion is unsupported by the current renderer.
     /// The default renderer accepts three-component normals or pre-encoded
@@ -424,6 +425,8 @@ struct RadientMeshGeometryDesc
     /// A two-component normalized INT16 NORMAL uses octahedral encoding, with
     /// (-1, -1) reserved for a zero normal. Packed COLOR_0 and TANGENT values
     /// use four normalized UINT8 and INT16 components, respectively.
+    /// Packed JOINTS_0 uses four non-normalized UINT16 indices and packed
+    /// WEIGHTS_0 uses four normalized UINT16 components (UNORM16).
     /// The mesh owns the arrays and semantic strings for its lifetime.
     RadientVertexLayoutDesc VertexLayout DEFAULT_INITIALIZER({});
 

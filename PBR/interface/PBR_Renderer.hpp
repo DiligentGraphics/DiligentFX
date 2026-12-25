@@ -276,6 +276,10 @@ public:
         /// Whether vertex tangents use four normalized Int16 components, including handedness.
         bool PackVertexTangents = false;
 
+        /// Whether joint indices and weights use four Uint16 components each.
+        /// Indices are unnormalized and weights are normalized.
+        bool PackVertexSkinningData = false;
+
         /// Vertex position packing mode, see VERTEX_POS_PACK_MODE.
         VERTEX_POS_PACK_MODE VertexPosPackMode = VERTEX_POS_PACK_MODE_NONE;
 
@@ -382,7 +386,8 @@ public:
         ///                     uint VertexID  : SV_VertexID; // If PSO_FLAG_USE_MORPH_TARGETS is set
         ///                 };
         ///
-        ///             Packed normals use float2. Packed colors and tangents use float4.
+        ///             Packed normals use float2. Packed joint indices use uint4.
+        ///             Packed joint weights, colors and tangents use float4.
         ///             Unpacked colors and tangents also accept float3. The vertex shader assumes
         ///             opaque alpha and a tangent handedness of +1 when omitted.
         InputLayoutDesc InputLayout;
