@@ -595,8 +595,8 @@ RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(absl::Span<const GLT
                                             Attribute.IsNormalized});
     }
 
-    // Find source buffers whose layouts already match the renderer's destination
-    // buffers. Each matching source index lets PackVertexData use one memcpy;
+    // Check the resolved strides first to avoid validating both layouts for every pair.
+    // A matching source index lets PackVertexData use one memcpy.
     // ~0u selects attribute-by-attribute packing and conversion instead.
     m_CopySourceBufferIndices.assign(m_VertexStrides.size(), ~0u);
     if (!m_SrcLayoutAttributes.empty())
@@ -617,7 +617,8 @@ RADIENT_STATUS RadientMeshVertexSource::SetVertexAttributes(absl::Span<const GLT
                 // A whole-buffer copy requires the full span, including padding
                 // after the final vertex. Sources that omit this padding remain
                 // valid for attribute-by-attribute packing, but not for this copy.
-                if (m_SrcBuffers[SourceBuffer].GetSize() >= m_VertexBufferDataSizes[BufferIndex] &&
+                if (m_SrcBufferLayouts[SourceBuffer].ByteStride == m_VertexStrides[BufferIndex] &&
+                    m_SrcBuffers[SourceBuffer].GetSize() >= m_VertexBufferDataSizes[BufferIndex] &&
                     AreVertexBuffersCompatible(SourceLayout, SourceBuffer, DestinationLayout, StoredBufferIndices[BufferIndex]))
                 {
                     m_CopySourceBufferIndices[BufferIndex] = SourceBuffer;
