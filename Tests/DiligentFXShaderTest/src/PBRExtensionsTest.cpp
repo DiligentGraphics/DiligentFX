@@ -372,6 +372,34 @@ TEST(PBRIridescence, PartialMetal)
     }
 }
 
+// The base and clearcoat GGX response is independent of environment radiance,
+// even when the environment has no green light.
+TEST(PBRLighting, SpecularIBLResponse)
+{
+    ConstantTexture GGX{SLANG_TEXTURE_2D, {0.75f, 0.25f, 0, 0}};
+    ConstantTexture Environment{SLANG_TEXTURE_CUBE, {2, 0, 0.5f, 1}};
+    for (float CoatFactor : {0.f, 0.5f})
+    {
+        SCOPED_TRACE(CoatFactor);
+        float3       Remaining;
+        const float3 Response = WithIBL::SpecularIBLResponse(CoatFactor, {&GGX}, {&Environment}, {}, &Remaining);
+
+        // The LUT maps F0 to 0.75 * F0 + 0.25. Sheen passes 75% of the
+        // base reflection, and material occlusion halves both reflections.
+        const float  UnderCoat = 1 - 0.04f * CoatFactor;
+        const float3 BaseGGX{0.37f, 0.31f, 0.25f};
+        for (size_t c = 0; c < 3; ++c)
+        {
+            EXPECT_NEAR(Response[c], 0.5f * (UnderCoat * 0.75f * BaseGGX[c] + CoatFactor * 0.28f), Epsilon);
+        }
+
+        // Scaled, occluded environment radiance is (4, 0, 0.25). Red sheen
+        // reflects 25%, green emission is independent of it and blue diffuse
+        // receives 63% of the light that passes through the sheen.
+        ExpectNear(Remaining, {UnderCoat, UnderCoat * 0.5f, UnderCoat * 0.25f * 0.75f * 0.63f});
+    }
+}
+
 // At normal incidence a half-strength coat covers 2% of every underlying layer.
 // At 60 degrees a full coat covers 7% and adds its entire lighting contribution.
 TEST(PBRClearCoat, LayerComposition)

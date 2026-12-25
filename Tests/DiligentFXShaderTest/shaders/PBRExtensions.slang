@@ -43,7 +43,7 @@ export __extern_cpp float TransmissionWeight(float IOR, float3 Specular, float3 
     ApplyIBL(Shading, 0.0, float2(1, 0), GGX, Sampler, Environment, Sampler,
              Environment, Sampler, Environment, Sampler, Lighting);
 #endif
-    Reflected = ResolveLighting(Shading, Lighting);
+    Reflected = ResolveLighting(Shading, Lighting).Color;
 
     TransmissionContext Context = (TransmissionContext)0;
     return Context.GetTransmissionWeight(Shading, Lighting);
@@ -175,6 +175,34 @@ export __extern_cpp float3 IridescentIBL(float Metallic, float SpecularColor, fl
     return Reflectance;
 }
 
+// Separate red sheen, green emission and blue diffuse lighting from the GGX reflection.
+export __extern_cpp float3 SpecularIBLResponse(float CoatFactor, Texture2D GGX, TextureCube Environment,
+                                              SamplerState Sampler, out float3 RemainingLighting)
+{
+    SurfaceShadingInfo Shading = (SurfaceShadingInfo)0;
+    Shading.View                     = float3(0, 0, 1);
+    Shading.BaseLayer.Normal         = Shading.View;
+    Shading.BaseLayer.NdotV          = 1.0;
+    Shading.BaseLayer.Srf            = GetSurfaceReflectanceMR(float3(0, 0, 1), 0.0, 0.25, 0.16, float3(1, 0.5, 0), 1.0);
+    Shading.Anisotropy.Bitangent     = float3(0, 1, 0);
+    Shading.Sheen.Color              = float3(0.5, 0, 0);
+    Shading.Sheen.Roughness          = 0.5;
+    Shading.Sheen.DirectionalAlbedoV = 0.5;
+    Shading.Clearcoat.Normal         = Shading.View;
+    Shading.Clearcoat.Factor         = CoatFactor;
+    Shading.Clearcoat.Srf            = GetSurfaceReflectanceClearCoat(0.5, 1.5);
+    Shading.Emissive                 = float3(0, 0.5, 0);
+    Shading.IBLScale                 = float3(4, 3, 1);
+    Shading.Occlusion                = 0.5;
+
+    SurfaceLightingInfo Lighting = GetDefaultSurfaceLightingInfo();
+    ApplyIBL(Shading, 0.0, float2(1, 0), GGX, Sampler, Environment, Sampler,
+             Environment, Sampler, Environment, Sampler, Lighting);
+    ResolvedLighting Resolved = ResolveLighting(Shading, Lighting);
+    RemainingLighting = Resolved.Color - Resolved.SpecularIBL;
+    return Resolved.SpecularIBLResponse;
+}
+
 // Give each underlying layer a different channel to check how the coat covers them.
 export __extern_cpp float3 ResolveClearCoat(float Factor, float3 View)
 {
@@ -189,6 +217,6 @@ export __extern_cpp float3 ResolveClearCoat(float Factor, float3 View)
     Lighting.TransmittedRadiance = float3(0, 1, 0);
     Lighting.Sheen.Punctual      = float3(0, 0, 1);
     Lighting.Clearcoat.Punctual  = float3(0.4, 0.2, 0.1);
-    return ResolveLighting(Shading, Lighting);
+    return ResolveLighting(Shading, Lighting).Color;
 }
 #endif

@@ -74,5 +74,5 @@ export __extern_cpp float3 ShadePixel(float3 BaseColor, float IOR, float Transmi
         VSOut, Material, Context.GetTextureMipBias(0), float4(BaseColor, 1), NormalInfo, NoMap, NoMap);
     SurfaceLightingInfo Lighting = GetDefaultSurfaceLightingInfo();
     Context.AccumulateLighting(VSOut, BaseColor, Shading, Lighting);
-    return ResolveLighting(Shading, Lighting);
+    return ResolveLighting(Shading, Lighting).Color;
 }

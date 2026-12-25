@@ -322,18 +322,20 @@ float3 GetSpecularIBL_GGX(in SurfaceReflectanceInfo SrfInfo,
     return SpecularLight * GetIBLSingleScattering(SrfInfo, IBLInfo);
 }
 
-// Specular component of the image-based light (IBL) using the split-sum approximation.
+// Expose the GGX response before multiplying it by the incoming radiance.
 float3 GetSpecularIBL_GGX(in SurfaceReflectanceInfo SrfInfo,
                           in IBLSamplingInfo        IBLInfo,
                           in float2                 EnvironmentRotation,
                           in TextureCube            PrefilteredEnvMap,
                           in SamplerState           PrefilteredEnvMap_sampler,
-                          in float                  PrefilteredEnvMapLastMip)
+                          in float                  PrefilteredEnvMapLastMip,
+                          out float3                SpecularIBLResponse)
 {
     float  lod                  = SrfInfo.PerceptualRoughness * PrefilteredEnvMapLastMip;
     float3 EnvironmentDirection = RotateDirectionAroundY(IBLInfo.L, EnvironmentRotation);
     float3 SpecularLight        = SamplePrefilteredEnvMap(PrefilteredEnvMap, PrefilteredEnvMap_sampler, EnvironmentDirection, lod);
-    return GetSpecularIBL_GGX(SrfInfo, IBLInfo, SpecularLight);
+    SpecularIBLResponse = GetIBLSingleScattering(SrfInfo, IBLInfo);
+    return SpecularLight * SpecularIBLResponse;
 }
 
 // Remove the metallic contribution while keeping the original dielectric film response.
@@ -629,6 +631,9 @@ struct LayerLightingInfo
     float3 Punctual;
     float3 DiffuseIBL;
     float3 SpecularIBL;
+
+    // Single-scattering GGX response, including attenuation by sheen on the base layer.
+    float3 SpecularIBLResponse;
 };
 
 struct SurfaceLightingInfo
@@ -652,9 +657,10 @@ struct SurfaceLightingInfo
 LayerLightingInfo GetDefaultLayerLightingInfo()
 {
     LayerLightingInfo Lighting;
-    Lighting.Punctual    = float3(0.0, 0.0, 0.0);
-    Lighting.DiffuseIBL  = float3(0.0, 0.0, 0.0);
-    Lighting.SpecularIBL = float3(0.0, 0.0, 0.0);
+    Lighting.Punctual            = float3(0.0, 0.0, 0.0);
+    Lighting.DiffuseIBL          = float3(0.0, 0.0, 0.0);
+    Lighting.SpecularIBL         = float3(0.0, 0.0, 0.0);
+    Lighting.SpecularIBLResponse = float3(0.0, 0.0, 0.0);
     return Lighting;
 }
 
@@ -844,14 +850,16 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
         }
 #       endif
 
-        SrfLighting.Base.SpecularIBL =
-            GetSpecularIBL_GGX(Shading.BaseLayer.Srf, IBLInfo, EnvironmentRotation, PrefilteredEnvMap, PrefilteredEnvMap_sampler, PrefilteredCubeLastMip);
+        SrfLighting.Base.SpecularIBL = GetSpecularIBL_GGX(
+            Shading.BaseLayer.Srf, IBLInfo, EnvironmentRotation, PrefilteredEnvMap, PrefilteredEnvMap_sampler,
+            PrefilteredCubeLastMip, SrfLighting.Base.SpecularIBLResponse);
     }
 #   if ENABLE_SHEEN
     {
         float AlbedoScaling = GetSheenAlbedoScaling(Shading.Sheen);
-        SrfLighting.Base.DiffuseIBL  *= AlbedoScaling;
-        SrfLighting.Base.SpecularIBL *= AlbedoScaling;
+        SrfLighting.Base.DiffuseIBL          *= AlbedoScaling;
+        SrfLighting.Base.SpecularIBL         *= AlbedoScaling;
+        SrfLighting.Base.SpecularIBLResponse *= AlbedoScaling;
 
         SrfLighting.Sheen.SpecularIBL =
             GetSpecularIBL_Charlie(Shading.Sheen.Color, Shading.Sheen.Roughness, saturate(Shading.Sheen.DirectionalAlbedoV),
@@ -866,8 +874,9 @@ void ApplyIBL(in SurfaceShadingInfo Shading,
             Shading.Clearcoat.Srf, PreintegratedGGX, PreintegratedGGX_sampler,
             Shading.Clearcoat.Normal, Shading.View);
 
-        SrfLighting.Clearcoat.SpecularIBL =
-            GetSpecularIBL_GGX(Shading.Clearcoat.Srf, IBLInfo, EnvironmentRotation, PrefilteredEnvMap, PrefilteredEnvMap_sampler, PrefilteredCubeLastMip);
+        SrfLighting.Clearcoat.SpecularIBL = GetSpecularIBL_GGX(
+            Shading.Clearcoat.Srf, IBLInfo, EnvironmentRotation, PrefilteredEnvMap, PrefilteredEnvMap_sampler,
+            PrefilteredCubeLastMip, SrfLighting.Clearcoat.SpecularIBLResponse);
     }
 #   endif
 }
@@ -912,6 +921,14 @@ float3 GetSheenLighting(in SurfaceShadingInfo  Shading,
 #endif
 
 #if ENABLE_CLEAR_COAT
+float GetClearcoatAttenuation(in SurfaceShadingInfo Shading)
+{
+    // Clamp NdotV as in GetClearcoatIBLSamplingInfo to avoid artifacts on back-facing clearcoat normals.
+    float NdotV   = max(dot(Shading.Clearcoat.Normal, Shading.View), 0.1);
+    float Fresnel = SchlickReflection(NdotV, Shading.Clearcoat.Srf.Reflectance0.x, Shading.Clearcoat.Srf.Reflectance90.x);
+    return 1.0 - Shading.Clearcoat.Factor * Fresnel;
+}
+
 float3 GetClearcoatIBL(in SurfaceShadingInfo  Shading,
                        in SurfaceLightingInfo SrfLighting)
 {
@@ -925,39 +942,50 @@ float3 GetClearcoatLighting(in SurfaceShadingInfo  Shading,
 }
 #endif
 
-float3 ResolveLighting(in SurfaceShadingInfo  Shading,
-                       in SurfaceLightingInfo SrfLighting)
+struct ResolvedLighting
 {
-    float3 Color = GetBaseLayerLighting(Shading, SrfLighting) + Shading.Emissive;
+    float3 Color;
+    // Base and clearcoat GGX lighting and their response to unit incoming radiance.
+    float3 SpecularIBL;
+    float3 SpecularIBLResponse;
+    float  ClearcoatAttenuation;
+};
+
+float3 GetSpecularIBLResponse(in SurfaceShadingInfo  Shading,
+                              in SurfaceLightingInfo SrfLighting,
+                              in float               ClearcoatAttenuation)
+{
+    float3 Response = SrfLighting.Base.SpecularIBLResponse;
+#if ENABLE_CLEAR_COAT
+    Response = Response * ClearcoatAttenuation + SrfLighting.Clearcoat.SpecularIBLResponse * Shading.Clearcoat.Factor;
+#endif
+    return Response * Shading.Occlusion;
+}
+
+ResolvedLighting ResolveLighting(in SurfaceShadingInfo  Shading,
+                                 in SurfaceLightingInfo SrfLighting)
+{
+    ResolvedLighting Result;
+    Result.Color                = GetBaseLayerLighting(Shading, SrfLighting) + Shading.Emissive;
+    Result.SpecularIBL          = GetBaseLayerSpecularIBL(Shading, SrfLighting);
+    Result.ClearcoatAttenuation = 1.0;
 
 #if ENABLE_TRANSMISSION
-    Color += SrfLighting.TransmittedRadiance;
+    Result.Color += SrfLighting.TransmittedRadiance;
 #endif
 
 #if ENABLE_SHEEN
-    {
-        Color += GetSheenLighting(Shading, SrfLighting);
-    }
+    Result.Color += GetSheenLighting(Shading, SrfLighting);
 #endif
 
 #if ENABLE_CLEAR_COAT
-    {
-        // Clear coat layer is applied on top of everything
-    
-        float ccNdotV = dot(Shading.Clearcoat.Normal, Shading.View);
-    
-        // Do not allow clear coat normal to face away from the view direction as this
-        // produces artifacts (see https://github.com/DiligentGraphics/DiligentFX/issues/27).
-        ccNdotV = max(ccNdotV, 0.1);
-    
-        float ClearcoatFresnel = SchlickReflection(ccNdotV, Shading.Clearcoat.Srf.Reflectance0.x, Shading.Clearcoat.Srf.Reflectance90.x);
-        Color =
-            Color * (1.0 - Shading.Clearcoat.Factor * ClearcoatFresnel) +
-            GetClearcoatLighting(Shading, SrfLighting);
-    }
+    Result.ClearcoatAttenuation = GetClearcoatAttenuation(Shading);
+    Result.Color                = Result.Color * Result.ClearcoatAttenuation + GetClearcoatLighting(Shading, SrfLighting);
+    Result.SpecularIBL          = Result.SpecularIBL * Result.ClearcoatAttenuation + GetClearcoatIBL(Shading, SrfLighting);
 #endif
 
-    return Color;
+    Result.SpecularIBLResponse = GetSpecularIBLResponse(Shading, SrfLighting, Result.ClearcoatAttenuation);
+    return Result;
 }
 
 #ifdef DEBUG_VIEW

@@ -629,16 +629,20 @@ PSOutput main(in VSOutput VSOut,
     SurfaceShadingInfo Shading = GetSurfaceShadingInfo(VSOut, g_Material, MipBias, BaseColor, NormalInfo, NMUVInfo, ClearCoatNMUVInfo);
     SurfaceLightingInfo SrfLighting = GetDefaultSurfaceLightingInfo();
 
-    float4 OutColor;
+    ResolvedLighting Resolved;
     if (BasicAttribs.Workflow != PBR_WORKFLOW_UNLIT)
     {
         AccumulateLighting(VSOut, BaseColor.rgb, Shading, SrfLighting);
-        OutColor = float4(ResolveLighting(Shading, SrfLighting), BaseColor.a);
+        Resolved = ResolveLighting(Shading, SrfLighting);
     }
     else
     {
-        OutColor = BaseColor;
+        Resolved.Color                = BaseColor.rgb;
+        Resolved.SpecularIBL          = float3(0.0, 0.0, 0.0);
+        Resolved.SpecularIBLResponse  = float3(0.0, 0.0, 0.0);
+        Resolved.ClearcoatAttenuation = 1.0;
     }
+    float4 OutColor = float4(Resolved.Color, BaseColor.a);
 
 #if ENABLE_TONE_MAPPING
     {
