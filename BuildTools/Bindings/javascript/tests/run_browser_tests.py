@@ -1,6 +1,6 @@
 """Run a shared JavaScript test suite in headless Chrome, Chromium, or Edge.
 
-Only the module, suite, browser harness, and explicitly supplied asset directories are served.
+Only the module, suite, browser harness, Core WebGPU helper, and explicitly supplied assets are served.
 The browser posts structured results; missing results, startup errors, and test
 failures all fail the command. No browser automation package is required.
 """
@@ -78,9 +78,13 @@ def run(args, *, extra_roots=None, test_config=None, entry_point="/harness/run_t
                 self.end_headers()
                 self.wfile.write(page)
                 return
-            parts = path.lstrip("/").split("/", 1)
-            root = roots.get(parts[0])
-            file = (root / parts[1]).resolve() if root and len(parts) == 2 else None
+            if path == "/webgpu.mjs":
+                root = Path(__file__).resolve().parents[5] / "DiligentCore/Tests/TestFramework/browser"
+                file = root / "webgpu.mjs"
+            else:
+                parts = path.lstrip("/").split("/", 1)
+                root = roots.get(parts[0])
+                file = (root / parts[1]).resolve() if root and len(parts) == 2 else None
             if file is None or not file.is_relative_to(root) or not file.is_file():
                 self.send_error(404)
                 return

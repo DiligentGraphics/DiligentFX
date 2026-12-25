@@ -238,7 +238,7 @@ try {
     const expected = selected.flatMap(({caseCaptures}) => caseCaptures.map(capture => capture.image));
     await post("/capture-manifest", expected);
     await progress(`Rendering ${selected.length} cases / ${expected.length} images at ${options.width}x${options.height} in one browser session`);
-    const {default: createBrowser} = await import("/generated/RadientBrowser.mjs");
+    const {default: createBrowser} = await import("./create_test_browser.mjs");
     const canvas = document.createElement("canvas");
     canvas.width = options.width;
     canvas.height = options.height;

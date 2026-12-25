@@ -184,6 +184,26 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
 }
 
 export function registerTests({test, assert}) {
+    test("WebGPU startup retries a cancelled device request and a missing adapter but propagates other errors", async t => {
+        const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
+        const cancelled = new DOMException("Failed to execute 'requestDevice' on 'GPUAdapter': " +
+            "A valid external Instance reference no longer exists.", "OperationError");
+        const invalidLimits = new DOMException("Unsupported device limits", "OperationError");
+        const requestAdapter = GPU.prototype.requestAdapter;
+        t.after(() => { GPU.prototype.requestAdapter = requestAdapter; });
+        let attempts = 0;
+        GPU.prototype.requestAdapter = async () => {
+            if (++attempts === 2) return null;
+            return {
+                features: new Set(), limits: {},
+                async requestDevice() { throw attempts === 1 ? cancelled : invalidLimits; },
+            };
+        };
+        const error = await createTestBrowser().catch(reason => reason);
+        assert.equal(attempts, 3, `Unexpected number of adapter requests before ${error}`);
+        assert.equal(error, invalidLimits, "The third attempt must propagate the device limits error");
+    });
+
     for (const [name, options, injectFailure] of [
         ["initial Wasm memory allocation failure", {}, t => {
             // Fail the initial allocation without exhausting actual memory.
@@ -203,7 +223,7 @@ export function registerTests({test, assert}) {
         }}],
     ]) {
         test(`WebGPU initialization releases workers, timers, and device after ${name}`, async t => {
-            const {default: createRadientBrowser} = await import("/generated/RadientBrowser.mjs");
+            const {default: createRadientBrowser} = await import("./render/create_test_browser.mjs");
             const resources = trackInitializationResources(t);
             const injectedError = injectFailure?.(t);
             let initialized = false;
@@ -228,7 +248,7 @@ export function registerTests({test, assert}) {
         });
     }
     test("WebGPU engine presents without a canvas, presents multiple canvases, and reuses targets", async t => {
-        const {default: createRadientBrowser} = await import("/generated/RadientBrowser.mjs");
+        const {default: createRadientBrowser} = await import("./render/create_test_browser.mjs");
         let wasm;
         const browser = await createRadientBrowser({moduleOptions: {
             onRuntimeInitialized() { wasm = this; },
