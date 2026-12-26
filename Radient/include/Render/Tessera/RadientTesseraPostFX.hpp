@@ -44,6 +44,11 @@ class RadientPBRRenderer;
 class RadientTesseraPostFX
 {
 public:
+    explicit RadientTesseraPostFX(RadientTesseraCompositionPass::PSOCache& Cache) noexcept :
+        m_SurfaceCompositionPass{RadientTesseraCompositionPass::Output::IntermediateHDR, Cache},
+        m_FinalCompositionPass{RadientTesseraCompositionPass::Output::Final, Cache}
+    {}
+
     RADIENT_STATUS Prepare(IRenderDevice*                   pDevice,
                            IDeviceContext*                  pDeviceContext,
                            const RadientFrameRenderTargets& FrameTargets,
@@ -86,9 +91,9 @@ private:
     RefCntAutoPtr<IBuffer>          m_pFrameAttribsCB;
     bool                            m_ContextRequired = false;
     RadientTesseraSurfaceFXPipeline m_SurfacePipeline;
-    RadientTesseraCompositionPass   m_SurfaceCompositionPass{RadientTesseraCompositionPass::Output::IntermediateHDR};
+    RadientTesseraCompositionPass   m_SurfaceCompositionPass;
     RadientTesseraImageFXPipeline   m_ImagePipeline;
-    RadientTesseraCompositionPass   m_FinalCompositionPass{RadientTesseraCompositionPass::Output::Final};
+    RadientTesseraCompositionPass   m_FinalCompositionPass;
     bool                            m_ComposeBeforeImageFX = false;
 };
 

@@ -32,11 +32,12 @@
 #include "Utilities/interface/DiligentFXShaderSourceStreamFactory.hpp"
 
 #include "GraphicsUtilities.h"
+#include "HashUtils.hpp"
 #include "MapHelper.hpp"
 #include "ShaderMacroHelper.hpp"
 #include "CommonlyUsedStates.h"
 
-#include <vector>
+#include <utility>
 
 namespace Diligent
 {
@@ -72,21 +73,26 @@ bool RequiresOutputSRGBConversion(TEXTURE_FORMAT Format)
 
 } // namespace
 
+bool RadientTesseraCompositionPass::PipelineDesc::UsesPostProcessAttribs() const noexcept
+{
+    return ToneMappingMode > TONE_MAPPING_MODE_NONE || GridFlags != RADIENT_GRID_FLAG_NONE;
+}
+
+size_t RadientTesseraCompositionPass::PipelineDesc::Hasher::operator()(const PipelineDesc& Desc) const noexcept
+{
+    return ComputeHash(Desc.OutputFormat, Desc.ToneMappingMode, Desc.GridFlags, Desc.ConvertOutputToSRGB, Desc.SSAOEnabled, Desc.SSREnabled);
+}
+
 RADIENT_STATUS RadientTesseraCompositionPass::Prepare(IRenderDevice* pDevice, IDeviceContext* pContext, const PrepareInfo& Info)
 {
     if (Info.pColorSRV == nullptr || Info.pFrameAttribsCB == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
     PipelineDesc Desc;
-    Desc.pFrameAttribsCB = Info.pFrameAttribsCB;
-    Desc.SSAOEnabled     = Info.Surface.pSSAOSRV != nullptr;
-    Desc.SSREnabled      = Info.Surface.pSSRSRV != nullptr;
-    if (Desc.SSREnabled)
-    {
-        Desc.pPreintegratedGGXSRV = Info.Surface.pPreintegratedGGXSRV;
-        if (Desc.pPreintegratedGGXSRV == nullptr)
-            return RADIENT_STATUS_INVALID_OPERATION;
-    }
+    Desc.SSAOEnabled = Info.Surface.pSSAOSRV != nullptr;
+    Desc.SSREnabled  = Info.Surface.pSSRSRV != nullptr;
+    if (Desc.SSREnabled && Info.Surface.pPreintegratedGGXSRV == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
 
     if (m_Output == Output::IntermediateHDR)
     {
@@ -110,9 +116,12 @@ RADIENT_STATUS RadientTesseraCompositionPass::Prepare(IRenderDevice* pDevice, ID
 
     if (m_pPSO == nullptr || m_Pipeline != Desc)
     {
-        const RADIENT_STATUS Status = CreatePipelineState(pDevice, Desc);
-        if (RADIENT_FAILED(Status))
-            return Status;
+        ReleaseBindings();
+        m_pPSO = m_PSOCache.GetOrCreate(pDevice, Desc);
+        if (m_pPSO == nullptr)
+            return RADIENT_STATUS_FAILED;
+
+        m_Pipeline = Desc;
     }
     return PrepareBindings(Info);
 }
@@ -161,7 +170,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareOutputAttribs(IRenderDevice
     const HLSL::ToneMappingAttribs ToneMappingAttribs = RadientPostFX::MakeToneMappingAttribs(View.ToneMapping);
     Desc.ToneMappingMode                              = ToneMappingAttribs.iToneMappingMode;
     Desc.GridFlags                                    = View.Grid.Enabled ? View.Grid.Flags : RADIENT_GRID_FLAG_NONE;
-    if (Desc.ToneMappingMode <= TONE_MAPPING_MODE_NONE && Desc.GridFlags == RADIENT_GRID_FLAG_NONE)
+    if (!Desc.UsesPostProcessAttribs())
         return RADIENT_STATUS_OK;
 
     if (m_pPostProcessAttribsCB == nullptr)
@@ -198,17 +207,40 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareOutputAttribs(IRenderDevice
 
 RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo& Info)
 {
-    const RadientFrameRenderTargets& Targets = Info.Targets;
+    const RadientFrameRenderTargets& Targets              = Info.Targets;
+    IBuffer* const                   pFrameAttribsCB      = m_Pipeline.UsesFrameAttribs() ? Info.pFrameAttribsCB : nullptr;
+    ITextureView* const              pPreintegratedGGXSRV = m_Pipeline.SSREnabled ? Info.Surface.pPreintegratedGGXSRV : nullptr;
     if (m_pSRB == nullptr ||
         m_TargetVersion != Targets.GetVersion() ||
+        m_pBoundFrameAttribsCB != pFrameAttribsCB ||
+        m_pBoundPreintegratedGGXSRV != pPreintegratedGGXSRV ||
         m_pBoundColorSRV != Info.pColorSRV ||
         m_pBoundSSRSRV != Info.Surface.pSSRSRV ||
         m_pBoundSSAOSRV != Info.Surface.pSSAOSRV)
     {
         RefCntAutoPtr<IShaderResourceBinding> pSRB;
-        m_pPSO->CreateShaderResourceBinding(pSRB.GetAddressOfEmpty(), true);
+        m_pPSO->CreateShaderResourceBinding(pSRB.GetAddressOfEmpty());
         if (pSRB == nullptr)
             return RADIENT_STATUS_FAILED;
+
+        // Keep view resources in the SRB so cached PSOs can be shared across views.
+        if (m_Pipeline.UsesPostProcessAttribs())
+        {
+            IShaderResourceVariable* const pPostProcessAttribsVar =
+                pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "cbRadientPostProcessAttribs");
+            if (pPostProcessAttribsVar == nullptr || m_pPostProcessAttribsCB == nullptr)
+                return RADIENT_STATUS_INVALID_OPERATION;
+            pPostProcessAttribsVar->Set(m_pPostProcessAttribsCB);
+        }
+
+        if (pFrameAttribsCB != nullptr)
+        {
+            IShaderResourceVariable* const pFrameAttribsVar =
+                pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "cbFrameAttribs");
+            if (pFrameAttribsVar == nullptr)
+                return RADIENT_STATUS_INVALID_OPERATION;
+            pFrameAttribsVar->Set(pFrameAttribsCB);
+        }
 
         IShaderResourceVariable* const pColorVar =
             pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_ColorBuffer");
@@ -234,6 +266,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
             };
             const TextureBinding TextureBindings[] = {
                 {"g_SSR", Info.Surface.pSSRSRV},
+                {"g_PreintegratedGGX", pPreintegratedGGXSRV},
                 {"g_SpecularIBL", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_IBL)},
                 {"g_Normal", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_NORMAL)},
                 {"g_MaterialData", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL)},
@@ -249,11 +282,13 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
             }
         }
 
-        m_pSRB           = std::move(pSRB);
-        m_TargetVersion  = Targets.GetVersion();
-        m_pBoundColorSRV = Info.pColorSRV;
-        m_pBoundSSRSRV   = Info.Surface.pSSRSRV;
-        m_pBoundSSAOSRV  = Info.Surface.pSSAOSRV;
+        m_pSRB                      = std::move(pSRB);
+        m_TargetVersion             = Targets.GetVersion();
+        m_pBoundFrameAttribsCB      = pFrameAttribsCB;
+        m_pBoundPreintegratedGGXSRV = pPreintegratedGGXSRV;
+        m_pBoundColorSRV            = Info.pColorSRV;
+        m_pBoundSSRSRV              = Info.Surface.pSSRSRV;
+        m_pBoundSSAOSRV             = Info.Surface.pSSAOSRV;
     }
 
     if (m_Pipeline.GridFlags != RADIENT_GRID_FLAG_NONE)
@@ -268,10 +303,21 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientTesseraCompositionPass::CreatePipelineState(IRenderDevice* pDevice, const PipelineDesc& Desc)
+IPipelineState* RadientTesseraCompositionPass::PSOCache::GetOrCreate(IRenderDevice* pDevice, const PipelineDesc& Desc)
 {
-    ReleaseBindings();
+    const auto It = m_PSOs.find(Desc);
+    if (It != m_PSOs.end())
+        return It->second;
 
+    RefCntAutoPtr<IPipelineState> pPSO = CreatePipelineState(pDevice, Desc);
+    if (pPSO == nullptr)
+        return nullptr;
+
+    return m_PSOs.emplace(Desc, std::move(pPSO)).first->second;
+}
+
+RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePipelineState(IRenderDevice* pDevice, const PipelineDesc& Desc)
+{
     ShaderMacroHelper Macros;
     Macros.Add("TONE_MAPPING_MODE", Desc.ToneMappingMode);
     Macros.Add("CONVERT_OUTPUT_TO_SRGB", Desc.ConvertOutputToSRGB);
@@ -294,12 +340,15 @@ RADIENT_STATUS RadientTesseraCompositionPass::CreatePipelineState(IRenderDevice*
     ShaderCI.CompileFlags               = SHADER_COMPILE_FLAG_PACK_MATRIX_ROW_MAJOR;
     ShaderCI.pShaderSourceStreamFactory = &DiligentFXShaderSourceStreamFactory::GetInstance();
 
-    RefCntAutoPtr<IShader> pVS;
-    ShaderCI.Desc       = {"Radient full-screen triangle VS", SHADER_TYPE_VERTEX, true};
-    ShaderCI.EntryPoint = "FullScreenTriangleVS";
-    ShaderCI.FilePath   = "FullScreenTriangleVS.fx";
-    ShaderCI.Macros     = {};
-    pDevice->CreateShader(ShaderCI, pVS.GetAddressOfEmpty());
+    if (m_pVS == nullptr)
+    {
+        ShaderCI.Desc       = {"Radient full-screen triangle VS", SHADER_TYPE_VERTEX, true};
+        ShaderCI.EntryPoint = "FullScreenTriangleVS";
+        ShaderCI.FilePath   = "FullScreenTriangleVS.fx";
+        pDevice->CreateShader(ShaderCI, m_pVS.GetAddressOfEmpty());
+        if (m_pVS == nullptr)
+            return {};
+    }
 
     RefCntAutoPtr<IShader> pPS;
     ShaderCI.Desc       = {"Radient composition PS", SHADER_TYPE_PIXEL, true};
@@ -307,38 +356,11 @@ RADIENT_STATUS RadientTesseraCompositionPass::CreatePipelineState(IRenderDevice*
     ShaderCI.FilePath   = "RadientToneMapping.psh";
     ShaderCI.Macros     = Macros;
     pDevice->CreateShader(ShaderCI, pPS.GetAddressOfEmpty());
-    if (pVS == nullptr || pPS == nullptr)
-        return RADIENT_STATUS_FAILED;
+    if (pPS == nullptr)
+        return {};
 
-    const bool                              PostProcessAttribsRequired = Desc.ToneMappingMode > TONE_MAPPING_MODE_NONE || GridEnabled;
-    const bool                              FrameAttribsRequired       = PostProcessAttribsRequired || Desc.SSREnabled;
-    std::vector<ShaderResourceVariableDesc> Variables;
-    Variables.push_back({SHADER_TYPE_PIXEL, "g_ColorBuffer", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
-    if (Desc.SSAOEnabled)
-    {
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_SSAO", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
-    }
-    if (Desc.SSREnabled)
-    {
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_SSR", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_SpecularIBL", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_Normal", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_MaterialData", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_BaseColor", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE});
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_PreintegratedGGX", SHADER_RESOURCE_VARIABLE_TYPE_STATIC});
-    }
-    if (GridEnabled)
-    {
-        Variables.push_back({SHADER_TYPE_PIXEL, "g_GridDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU});
-    }
-    if (PostProcessAttribsRequired)
-    {
-        Variables.push_back({SHADER_TYPE_PIXEL, "cbRadientPostProcessAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC});
-    }
-    if (FrameAttribsRequired)
-    {
-        Variables.push_back({SHADER_TYPE_PIXEL, "cbFrameAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC});
-    }
+    const ShaderResourceVariableDesc GridDepth{
+        SHADER_TYPE_PIXEL, "g_GridDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU};
 
     ImmutableSamplerDesc PreintegratedGGXSampler;
     if (Desc.SSREnabled)
@@ -351,8 +373,9 @@ RADIENT_STATUS RadientTesseraCompositionPass::CreatePipelineState(IRenderDevice*
     GraphicsPipelineStateCreateInfo PSOCI;
     PSOCI.PSODesc.Name                                       = "Radient composition PSO";
     PSOCI.PSODesc.PipelineType                               = PIPELINE_TYPE_GRAPHICS;
-    PSOCI.PSODesc.ResourceLayout.Variables                   = Variables.data();
-    PSOCI.PSODesc.ResourceLayout.NumVariables                = static_cast<Uint32>(Variables.size());
+    PSOCI.PSODesc.ResourceLayout.DefaultVariableType         = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE;
+    PSOCI.PSODesc.ResourceLayout.Variables                   = GridEnabled ? &GridDepth : nullptr;
+    PSOCI.PSODesc.ResourceLayout.NumVariables                = GridEnabled ? 1u : 0u;
     PSOCI.PSODesc.ResourceLayout.ImmutableSamplers           = Desc.SSREnabled ? &PreintegratedGGXSampler : nullptr;
     PSOCI.PSODesc.ResourceLayout.NumImmutableSamplers        = Desc.SSREnabled ? 1u : 0u;
     PSOCI.GraphicsPipeline.NumRenderTargets                  = 1;
@@ -361,43 +384,11 @@ RADIENT_STATUS RadientTesseraCompositionPass::CreatePipelineState(IRenderDevice*
     PSOCI.GraphicsPipeline.RasterizerDesc.CullMode           = CULL_MODE_NONE;
     PSOCI.GraphicsPipeline.DepthStencilDesc.DepthEnable      = False;
     PSOCI.GraphicsPipeline.DepthStencilDesc.DepthWriteEnable = False;
-    PSOCI.pVS                                                = pVS;
+    PSOCI.pVS                                                = m_pVS;
     PSOCI.pPS                                                = pPS;
     RefCntAutoPtr<IPipelineState> pPSO;
     pDevice->CreateGraphicsPipelineState(PSOCI, pPSO.GetAddressOfEmpty());
-    if (pPSO == nullptr)
-        return RADIENT_STATUS_FAILED;
-
-    if (FrameAttribsRequired)
-    {
-        IShaderResourceVariable* const pFrameAttribsVar =
-            pPSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, "cbFrameAttribs");
-        if (pFrameAttribsVar == nullptr)
-            return RADIENT_STATUS_INVALID_OPERATION;
-        pFrameAttribsVar->Set(Desc.pFrameAttribsCB);
-    }
-
-    if (PostProcessAttribsRequired)
-    {
-        IShaderResourceVariable* const pPostProcessAttribsVar =
-            pPSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, "cbRadientPostProcessAttribs");
-        if (pPostProcessAttribsVar == nullptr || m_pPostProcessAttribsCB == nullptr)
-            return RADIENT_STATUS_INVALID_OPERATION;
-        pPostProcessAttribsVar->Set(m_pPostProcessAttribsCB);
-    }
-
-    if (Desc.SSREnabled)
-    {
-        IShaderResourceVariable* const pPreintegratedGGXVar =
-            pPSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedGGX");
-        if (pPreintegratedGGXVar == nullptr || Desc.pPreintegratedGGXSRV == nullptr)
-            return RADIENT_STATUS_INVALID_OPERATION;
-        pPreintegratedGGXVar->Set(Desc.pPreintegratedGGXSRV);
-    }
-
-    m_pPSO     = std::move(pPSO);
-    m_Pipeline = Desc;
-    return RADIENT_STATUS_OK;
+    return pPSO;
 }
 
 RADIENT_STATUS RadientTesseraCompositionPass::Execute(IDeviceContext* pContext, const RadientFrameRenderTargets& Targets, ITextureView* pColorSRV) const

@@ -92,8 +92,9 @@ private:
 
     struct ViewRenderState
     {
-        explicit ViewRenderState(IRadientView* pView) :
-            WeakView{pView}
+        ViewRenderState(IRadientView* pView, RadientTesseraCompositionPass::PSOCache& CompositionPSOs) :
+            WeakView{pView},
+            PostFX{CompositionPSOs}
         {}
 
         RefCntWeakPtr<IRadientView> WeakView;
@@ -119,9 +120,10 @@ private:
     RefCntAutoPtr<IThreadPool>             m_pThreadPool;
     RefCntAutoPtr<RadientAssetManagerImpl> m_pAssetManager;
 
-    RadientTesseraGeometryRenderer   m_GeometryRenderer;
-    RadientTesseraSkyboxPass         m_SkyboxPass;
-    RadientTesseraOITAttenuationPass m_OITAttenuationPass;
+    RadientTesseraGeometryRenderer          m_GeometryRenderer;
+    RadientTesseraSkyboxPass                m_SkyboxPass;
+    RadientTesseraOITAttenuationPass        m_OITAttenuationPass;
+    RadientTesseraCompositionPass::PSOCache m_CompositionPSOs;
 
     bool  m_EnableAsyncPipelineCompilation = true;
     float m_PostFXTransitionDuration       = 1.f;

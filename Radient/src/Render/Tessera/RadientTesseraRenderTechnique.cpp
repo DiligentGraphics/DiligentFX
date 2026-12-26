@@ -614,7 +614,7 @@ RadientTesseraRenderTechnique::ViewRenderState& RadientTesseraRenderTechnique::G
     if (ViewRenderState* pState = FindViewRenderState(pView))
         return *pState;
 
-    m_ViewRenderStates.push_back(std::make_unique<ViewRenderState>(pView));
+    m_ViewRenderStates.push_back(std::make_unique<ViewRenderState>(pView, m_CompositionPSOs));
     return *m_ViewRenderStates.back();
 }
 

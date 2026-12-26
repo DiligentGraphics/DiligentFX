@@ -27,6 +27,7 @@
 #pragma once
 
 #include "Render/RadientFrameRenderTargets.hpp"
+#include "Utilities/RadientAbseilFlatHashMap.hpp"
 #include "RadientView.h"
 
 #include "RefCntAutoPtr.hpp"
@@ -44,8 +45,11 @@ public:
         Final
     };
 
-    explicit RadientTesseraCompositionPass(Output Destination) noexcept :
-        m_Output{Destination}
+    class PSOCache;
+
+    RadientTesseraCompositionPass(Output Destination, PSOCache& Cache) noexcept :
+        m_Output{Destination},
+        m_PSOCache{Cache}
     {}
 
     struct SurfaceInputs
@@ -85,14 +89,15 @@ public:
 private:
     struct PipelineDesc
     {
-        TEXTURE_FORMAT     OutputFormat         = TEX_FORMAT_UNKNOWN;
-        Int32              ToneMappingMode      = -1;
-        RADIENT_GRID_FLAGS GridFlags            = RADIENT_GRID_FLAG_NONE;
-        bool               ConvertOutputToSRGB  = false;
-        bool               SSAOEnabled          = false;
-        bool               SSREnabled           = false;
-        IBuffer*           pFrameAttribsCB      = nullptr;
-        ITextureView*      pPreintegratedGGXSRV = nullptr;
+        TEXTURE_FORMAT     OutputFormat        = TEX_FORMAT_UNKNOWN;
+        Int32              ToneMappingMode     = -1;
+        RADIENT_GRID_FLAGS GridFlags           = RADIENT_GRID_FLAG_NONE;
+        bool               ConvertOutputToSRGB = false;
+        bool               SSAOEnabled         = false;
+        bool               SSREnabled          = false;
+
+        bool UsesPostProcessAttribs() const noexcept;
+        bool UsesFrameAttribs() const noexcept { return UsesPostProcessAttribs() || SSREnabled; }
 
         bool operator==(const PipelineDesc& Rhs) const noexcept
         {
@@ -101,23 +106,26 @@ private:
                 GridFlags == Rhs.GridFlags &&
                 ConvertOutputToSRGB == Rhs.ConvertOutputToSRGB &&
                 SSAOEnabled == Rhs.SSAOEnabled &&
-                SSREnabled == Rhs.SSREnabled &&
-                pFrameAttribsCB == Rhs.pFrameAttribsCB &&
-                (!SSREnabled || pPreintegratedGGXSRV == Rhs.pPreintegratedGGXSRV);
+                SSREnabled == Rhs.SSREnabled;
         }
 
         bool operator!=(const PipelineDesc& Rhs) const noexcept
         {
             return !(*this == Rhs);
         }
+
+        struct Hasher
+        {
+            size_t operator()(const PipelineDesc& Desc) const noexcept;
+        };
     };
 
     RADIENT_STATUS PrepareHDRTarget(IRenderDevice* pDevice, const RadientFrameRenderTargets& Targets, TEXTURE_FORMAT Format);
     RADIENT_STATUS PrepareOutputAttribs(IRenderDevice* pDevice, IDeviceContext* pContext, const RadientViewDesc& View, PipelineDesc& Desc);
-    RADIENT_STATUS CreatePipelineState(IRenderDevice* pDevice, const PipelineDesc& Desc);
     RADIENT_STATUS PrepareBindings(const PrepareInfo& Info);
 
     const Output m_Output;
+    PSOCache&    m_PSOCache;
 
     RefCntAutoPtr<IBuffer>  m_pPostProcessAttribsCB;
     RefCntAutoPtr<ITexture> m_pComposedColor;
@@ -126,10 +134,29 @@ private:
     PipelineDesc                          m_Pipeline;
     RefCntAutoPtr<IPipelineState>         m_pPSO;
     RefCntAutoPtr<IShaderResourceBinding> m_pSRB;
-    Uint32                                m_TargetVersion  = ~Uint32{0};
-    ITextureView*                         m_pBoundColorSRV = nullptr;
-    ITextureView*                         m_pBoundSSRSRV   = nullptr;
-    ITextureView*                         m_pBoundSSAOSRV  = nullptr;
+    Uint32                                m_TargetVersion             = ~Uint32{0};
+    IBuffer*                              m_pBoundFrameAttribsCB      = nullptr;
+    ITextureView*                         m_pBoundPreintegratedGGXSRV = nullptr;
+    ITextureView*                         m_pBoundColorSRV            = nullptr;
+    ITextureView*                         m_pBoundSSRSRV              = nullptr;
+    ITextureView*                         m_pBoundSSAOSRV             = nullptr;
+};
+
+/// Shared by all composition passes and views of one Tessera renderer.
+class RadientTesseraCompositionPass::PSOCache
+{
+public:
+    size_t GetSize() const noexcept { return m_PSOs.size(); }
+
+private:
+    friend class RadientTesseraCompositionPass;
+
+    IPipelineState*               GetOrCreate(IRenderDevice* pDevice, const PipelineDesc& Desc);
+    RefCntAutoPtr<IPipelineState> CreatePipelineState(IRenderDevice* pDevice, const PipelineDesc& Desc);
+
+    RefCntAutoPtr<IShader> m_pVS;
+
+    absl::flat_hash_map<PipelineDesc, RefCntAutoPtr<IPipelineState>, PipelineDesc::Hasher> m_PSOs;
 };
 
 } // namespace Diligent
