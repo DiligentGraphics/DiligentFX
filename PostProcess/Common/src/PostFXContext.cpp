@@ -246,6 +246,12 @@ void PostFXContext::PrepareResources(IRenderDevice* pDevice, const FrameDesc& De
     if (m_FrameDesc.Width == Desc.Width && m_FrameDesc.Height == Desc.Height)
         return;
 
+    // Skipped passes and inactive variants can otherwise retain inputs at the old resolution.
+    for (auto& Entry : m_RenderTech)
+    {
+        Entry.second.SRB.Release();
+    }
+
     m_FrameDesc = Desc;
 
     RenderDeviceWithCache_N Device{pDevice};
