@@ -99,69 +99,61 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
     m_BackBufferWidth  = FrameDesc.Width;
     m_BackBufferHeight = FrameDesc.Height;
 
-    bool Unorm16Supported                 = pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM).BindFlags & BIND_RENDER_TARGET;
-    m_BackBufferFormats.ConvolutionDepth  = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
-    m_BackBufferFormats.PrefileteredDepth = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
+    const bool HalfResolution        = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != 0;
+    const bool Unorm16Supported      = (pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM).BindFlags & BIND_RENDER_TARGET) != 0;
+    m_BackBufferFormats.DepthPyramid = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
 
     RenderDeviceWithCache_N Device{pDevice};
 
-    constexpr Uint32 DepthPrefilteredMipCount = SSAO_DEPTH_PREFILTERED_MAX_MIP + 1;
-    {
-        m_PrefilteredDepthMipMapRTV.clear();
-        m_PrefilteredDepthMipMapSRV.clear();
-
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::DepthPrefiltered";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferWidth / 2 : m_BackBufferWidth;
-        Desc.Height    = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferHeight / 2 : m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.PrefileteredDepth;
-        Desc.MipLevels = std::min(ComputeMipLevelsCount(m_BackBufferWidth, m_BackBufferHeight), DepthPrefilteredMipCount);
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-
-        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_PREFILTERED, Device.CreateTexture(Desc, nullptr));
-        m_PrefilteredDepthMipMapSRV.resize(Desc.MipLevels);
-        m_PrefilteredDepthMipMapRTV.resize(Desc.MipLevels);
-
-        for (Uint32 MipLevel = 0; MipLevel < Desc.MipLevels; MipLevel++)
+    const auto CreateMipViews = [&](RESOURCE_IDENTIFIER Id, std::vector<RefCntAutoPtr<ITextureView>>& RTVs, std::vector<RefCntAutoPtr<ITextureView>>& SRVs) {
+        ITexture* const pTexture  = m_Resources[Id].AsTexture();
+        const Uint32    MipLevels = pTexture->GetDesc().MipLevels;
+        RTVs.clear();
+        SRVs.clear();
+        RTVs.resize(MipLevels);
+        if (SupportedFeatures.TextureSubresourceViews)
         {
-            {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_RENDER_TARGET;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_DEPTH_PREFILTERED].AsTexture()->CreateView(ViewDesc, &m_PrefilteredDepthMipMapRTV[MipLevel]);
-            }
+            SRVs.resize(MipLevels);
+        }
+
+        for (Uint32 MipLevel = 0; MipLevel < MipLevels; ++MipLevel)
+        {
+            TextureViewDesc ViewDesc;
+            ViewDesc.ViewType        = TEXTURE_VIEW_RENDER_TARGET;
+            ViewDesc.MostDetailedMip = MipLevel;
+            ViewDesc.NumMipLevels    = 1;
+            pTexture->CreateView(ViewDesc, &RTVs[MipLevel]);
 
             if (SupportedFeatures.TextureSubresourceViews)
             {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_SHADER_RESOURCE;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_DEPTH_PREFILTERED].AsTexture()->CreateView(ViewDesc, &m_PrefilteredDepthMipMapSRV[MipLevel]);
+                ViewDesc.ViewType = TEXTURE_VIEW_SHADER_RESOURCE;
+                pTexture->CreateView(ViewDesc, &SRVs[MipLevel]);
             }
+        }
+    };
+
+    constexpr Uint32 DepthPrefilteredMipCount       = SSAO_DEPTH_PREFILTERED_MAX_MIP + 1;
+    constexpr Uint32 DepthHistoryConvolutedMipCount = SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP + 1;
+    {
+        TextureDesc Desc;
+        Desc.Name      = "ScreenSpaceAmbientOcclusion::DepthPrefiltered";
+        Desc.Type      = RESOURCE_DIM_TEX_2D;
+        Desc.Width     = HalfResolution ? m_BackBufferWidth / 2 : m_BackBufferWidth;
+        Desc.Height    = HalfResolution ? m_BackBufferHeight / 2 : m_BackBufferHeight;
+        Desc.Format    = m_BackBufferFormats.DepthPyramid;
+        Desc.MipLevels = std::min(ComputeMipLevelsCount(Desc.Width, Desc.Height), DepthPrefilteredMipCount);
+        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_PREFILTERED, Device.CreateTexture(Desc));
+        CreateMipViews(RESOURCE_IDENTIFIER_DEPTH_PREFILTERED, m_PrefilteredDepthMipMapRTV, m_PrefilteredDepthMipMapSRV);
+
+        if (!SupportedFeatures.TextureSubresourceViews)
+        {
+            Desc.Name = "ScreenSpaceAmbientOcclusion::DepthPrefilteredIntermediate";
+            m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_PREFILTERED_INTERMEDIATE, Device.CreateTexture(Desc));
         }
     }
 
-    if (!SupportedFeatures.TextureSubresourceViews)
     {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::DepthPrefilteredIntermediate";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferWidth / 2 : m_BackBufferWidth;
-        Desc.Height    = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferHeight / 2 : m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.PrefileteredDepth;
-        Desc.MipLevels = std::min(ComputeMipLevelsCount(m_BackBufferWidth, m_BackBufferHeight), DepthPrefilteredMipCount);
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_PREFILTERED_INTERMEDIATE, Device.CreateTexture(Desc));
-    }
-
-    constexpr Uint32 DepthHistoryConvolutedMipCount = SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP + 1;
-    {
-        m_ConvolutedHistoryMipMapRTV.clear();
-        m_ConvolutedHistoryMipMapSRV.clear();
-
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionHistoryConvoluted";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
@@ -170,98 +162,50 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         Desc.Format    = m_BackBufferFormats.Occlusion;
         Desc.MipLevels = std::min(ComputeMipLevelsCount(Desc.Width, Desc.Height), DepthHistoryConvolutedMipCount);
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED, Device.CreateTexture(Desc));
+        CreateMipViews(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED, m_ConvolutedHistoryMipMapRTV, m_ConvolutedHistoryMipMapSRV);
 
-        m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED, Device.CreateTexture(Desc, nullptr));
-        m_ConvolutedHistoryMipMapRTV.resize(Desc.MipLevels);
-        m_ConvolutedHistoryMipMapSRV.resize(Desc.MipLevels);
-
-        for (Uint32 MipLevel = 0; MipLevel < Desc.MipLevels; MipLevel++)
+        if (!SupportedFeatures.TextureSubresourceViews)
         {
-            {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_RENDER_TARGET;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED].AsTexture()->CreateView(ViewDesc, &m_ConvolutedHistoryMipMapRTV[MipLevel]);
-            }
-
-            if (SupportedFeatures.TextureSubresourceViews)
-            {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_SHADER_RESOURCE;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED].AsTexture()->CreateView(ViewDesc, &m_ConvolutedHistoryMipMapSRV[MipLevel]);
-            }
+            Desc.Name = "ScreenSpaceAmbientOcclusion::OcclusionConvolutedIntermediate";
+            m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED_INTERMEDIATE, Device.CreateTexture(Desc));
         }
     }
 
-    if (!SupportedFeatures.TextureSubresourceViews)
+    // Ambient occlusion is the last reader of prefiltered depth. History convolution
+    // rebuilds the depth pyramid with a different filter, always at full resolution.
+    if (!HalfResolution && DepthPrefilteredMipCount == DepthHistoryConvolutedMipCount)
     {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionConvolutedIntermediate";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.Occlusion;
-        Desc.MipLevels = std::min(ComputeMipLevelsCount(Desc.Width, Desc.Height), DepthPrefilteredMipCount);
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED_INTERMEDIATE, Device.CreateTexture(Desc));
+        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED, m_Resources[RESOURCE_IDENTIFIER_DEPTH_PREFILTERED].AsTexture());
+        m_ConvolutedDepthMipMapRTV = m_PrefilteredDepthMipMapRTV;
+        m_ConvolutedDepthMipMapSRV = m_PrefilteredDepthMipMapSRV;
+        if (!SupportedFeatures.TextureSubresourceViews)
+        {
+            m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED_INTERMEDIATE, m_Resources[RESOURCE_IDENTIFIER_DEPTH_PREFILTERED_INTERMEDIATE].AsTexture());
+        }
     }
-
+    else
     {
-        m_ConvolutedDepthMipMapRTV.clear();
-        m_ConvolutedDepthMipMapSRV.clear();
-
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceAmbientOcclusion::DepthConvoluted";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
         Desc.Width     = m_BackBufferWidth;
         Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.ConvolutionDepth;
+        Desc.Format    = m_BackBufferFormats.DepthPyramid;
         Desc.MipLevels = std::min(ComputeMipLevelsCount(Desc.Width, Desc.Height), DepthHistoryConvolutedMipCount);
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED, Device.CreateTexture(Desc));
+        CreateMipViews(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED, m_ConvolutedDepthMipMapRTV, m_ConvolutedDepthMipMapSRV);
 
-        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED, Device.CreateTexture(Desc, nullptr));
-        m_ConvolutedDepthMipMapRTV.resize(Desc.MipLevels);
-        m_ConvolutedDepthMipMapSRV.resize(Desc.MipLevels);
-
-        for (Uint32 MipLevel = 0; MipLevel < Desc.MipLevels; MipLevel++)
+        if (!SupportedFeatures.TextureSubresourceViews)
         {
-            {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_RENDER_TARGET;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED].AsTexture()->CreateView(ViewDesc, &m_ConvolutedDepthMipMapRTV[MipLevel]);
-            }
-
-            if (SupportedFeatures.TextureSubresourceViews)
-            {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_SHADER_RESOURCE;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED].AsTexture()->CreateView(ViewDesc, &m_ConvolutedDepthMipMapSRV[MipLevel]);
-            }
+            Desc.Name = "ScreenSpaceAmbientOcclusion::DepthConvolutedIntermediate";
+            m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED_INTERMEDIATE, Device.CreateTexture(Desc));
         }
     }
 
-    if (!SupportedFeatures.TextureSubresourceViews)
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::DepthConvolutedIntermediate";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.ConvolutionDepth;
-        Desc.MipLevels = std::min(ComputeMipLevelsCount(Desc.Width, Desc.Height), DepthHistoryConvolutedMipCount);
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED_INTERMEDIATE, Device.CreateTexture(Desc));
-    }
-
     m_Resources[RESOURCE_IDENTIFIER_DEPTH_CHECKERBOARD_HALF_RES].Release();
-    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    if (HalfResolution)
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceAmbientOcclusion::DepthCheckerboard";
@@ -277,15 +221,15 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceAmbientOcclusion::Occlusion";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferWidth / 2 : m_BackBufferWidth;
-        Desc.Height    = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferHeight / 2 : m_BackBufferHeight;
+        Desc.Width     = HalfResolution ? m_BackBufferWidth / 2 : m_BackBufferWidth;
+        Desc.Height    = HalfResolution ? m_BackBufferHeight / 2 : m_BackBufferHeight;
         Desc.Format    = m_BackBufferFormats.Occlusion;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION, Device.CreateTexture(Desc));
     }
 
     m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_UPSAMPLED].Release();
-    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    if (HalfResolution)
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceAmbientOcclusion::UpsampledOcclusion";
@@ -296,6 +240,10 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_UPSAMPLED, Device.CreateTexture(Desc));
     }
+
+    // Temporal accumulation consumes the full-resolution occlusion before history resampling overwrites it.
+    const RESOURCE_IDENTIFIER FullResOcclusion = HalfResolution ? RESOURCE_IDENTIFIER_OCCLUSION_UPSAMPLED : RESOURCE_IDENTIFIER_OCCLUSION;
+    m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESAMPLED, m_Resources[FullResOcclusion].AsTexture());
 
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_OCCLUSION_HISTORY1; TextureIdx++)
     {
@@ -327,17 +275,6 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         float                   ClearColor[] = {1.0, 0.0, 0.0, 0.0};
         pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, ClearColor);
         m_Resources.Insert(TextureIdx, pTexture);
-    }
-
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionHistoyResampled";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.Occlusion;
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESAMPLED, Device.CreateTexture(Desc));
     }
 
     {
@@ -556,7 +493,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                                      RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputePrefilteredDepthBuffer",
                                      VS, PS, ResourceLayout,
                                      {
-                                         m_BackBufferFormats.PrefileteredDepth,
+                                         m_BackBufferFormats.DepthPyramid,
                                      },
                                      TEX_FORMAT_UNKNOWN,
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
@@ -713,7 +650,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.Occlusion,
-                                         m_BackBufferFormats.ConvolutionDepth,
+                                         m_BackBufferFormats.DepthPyramid,
                                      },
                                      TEX_FORMAT_UNKNOWN,
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);

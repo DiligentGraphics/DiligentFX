@@ -260,9 +260,8 @@ private:
 
     struct
     {
-        TEXTURE_FORMAT PrefileteredDepth = TEX_FORMAT_R32_FLOAT;
+        TEXTURE_FORMAT DepthPyramid      = TEX_FORMAT_R32_FLOAT;
         TEXTURE_FORMAT CheckerBoardDepth = TEX_FORMAT_R32_FLOAT;
-        TEXTURE_FORMAT ConvolutionDepth  = TEX_FORMAT_R32_FLOAT;
         TEXTURE_FORMAT Occlusion         = TEX_FORMAT_R8_UNORM;
         TEXTURE_FORMAT HistoryLength     = TEX_FORMAT_R16_FLOAT;
 

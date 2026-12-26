@@ -184,6 +184,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
     }
 
     m_DepthStencilMaskDSVReadOnlyHalfRes.Release();
+    m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES].Release();
 
     if (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
     {
@@ -223,6 +224,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         m_Resources.Insert(RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF, Device.CreateTexture(Desc));
     }
 
+    float ClearColor[4] = {};
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::ResolvedRadiance";
@@ -232,6 +234,9 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_RESOLVED_RADIANCE, Device.CreateTexture(Desc));
+
+        // Temporal accumulation reads neighboring pixels outside the spatial reconstruction mask.
+        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE], ClearColor);
     }
 
     {
@@ -266,10 +271,8 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
-        RefCntAutoPtr<ITexture> pTexture     = Device.CreateTexture(Desc);
-        float                   ClearColor[] = {0.0, 0.0, 0.0, 0.0};
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, ClearColor);
-        m_Resources.Insert(TextureIdx, pTexture);
+        m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
+        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[TextureIdx], ClearColor);
     }
 
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_VARIANCE_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_VARIANCE_HISTORY1; TextureIdx++)
@@ -282,12 +285,13 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         Desc.Format    = TEX_FORMAT_R16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
-        RefCntAutoPtr<ITexture> pTexture     = Device.CreateTexture(Desc);
-        float                   ClearColor[] = {0.0, 0.0, 0.0, 0.0};
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, ClearColor);
-        m_Resources.Insert(TextureIdx, pTexture);
+        m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
+        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[TextureIdx], ClearColor);
     }
 
+    // Spatial reconstruction consumes the intersection radiance before bilateral cleanup
+    // clears and writes the full-resolution output. Half-resolution rays need a separate target.
+    if (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::Output";
@@ -296,12 +300,14 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         Desc.Height    = m_BackBufferHeight;
         Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-
-        RefCntAutoPtr<ITexture> pTexture     = Device.CreateTexture(Desc);
-        float                   ClearColor[] = {0.0, 0.0, 0.0, 0.0};
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, ClearColor);
-        m_Resources.Insert(RESOURCE_IDENTIFIER_OUTPUT, pTexture);
+        m_Resources.Insert(RESOURCE_IDENTIFIER_OUTPUT, Device.CreateTexture(Desc));
     }
+    else
+    {
+        m_Resources.Insert(RESOURCE_IDENTIFIER_OUTPUT, m_Resources[RESOURCE_IDENTIFIER_RADIANCE].AsTexture());
+    }
+
+    pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[RESOURCE_IDENTIFIER_OUTPUT], ClearColor);
 }
 
 POST_FX_EXECUTION_STATUS ScreenSpaceReflection::Execute(const RenderAttributes& RenderAttribs)
