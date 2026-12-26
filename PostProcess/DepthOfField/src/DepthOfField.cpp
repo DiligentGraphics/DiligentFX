@@ -172,6 +172,14 @@ DepthOfField::DepthOfField(IRenderDevice* pDevice, const CreateInfo& CI) :
 
 DepthOfField::~DepthOfField() {}
 
+void DepthOfField::ReleaseBindings()
+{
+    for (auto& Entry : m_RenderTech)
+    {
+        Entry.second.SRB.Release();
+    }
+}
+
 void DepthOfField::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
     DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
@@ -184,8 +192,7 @@ void DepthOfField::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDev
     if (m_BackBufferWidth == FrameDesc.Width && m_BackBufferHeight == FrameDesc.Height && m_FeatureFlags == FeatureFlags)
         return;
 
-    for (auto& Iter : m_RenderTech)
-        Iter.second.SRB.Release();
+    ReleaseBindings();
 
     m_BackBufferWidth  = FrameDesc.Width;
     m_BackBufferHeight = FrameDesc.Height;

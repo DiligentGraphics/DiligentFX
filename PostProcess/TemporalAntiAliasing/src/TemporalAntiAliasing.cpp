@@ -60,6 +60,14 @@ TemporalAntiAliasing::TemporalAntiAliasing(IRenderDevice* pDevice, const CreateI
 
 TemporalAntiAliasing::~TemporalAntiAliasing() = default;
 
+void TemporalAntiAliasing::ReleaseBindings()
+{
+    for (auto& Entry : m_AccumulationBuffers)
+    {
+        Entry.second.SRB.Release();
+    }
+}
+
 float2 TemporalAntiAliasing::GetJitterOffset(Uint32 AccumulationBufferIdx) const
 {
     const auto& Iter = m_AccumulationBuffers.find(AccumulationBufferIdx);

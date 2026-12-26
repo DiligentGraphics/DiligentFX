@@ -67,6 +67,12 @@ public:
         FEATURE_FLAG_ENABLE_KARIS_INVERSE = 1u << 1u
     };
 
+    /// Shared inputs to request from PostFXContext.
+    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources(FEATURE_FLAGS FeatureFlags)
+    {
+        return (FeatureFlags & FEATURE_FLAG_ENABLE_TEMPORAL_SMOOTHING) ? PostFXContext::RESOURCE_CLOSEST_MOTION : PostFXContext::RESOURCE_NONE;
+    }
+
     /// Render attributes.
     struct RenderAttributes
     {
@@ -108,6 +114,9 @@ public:
     DepthOfField(IRenderDevice* pDevice, const CreateInfo& CI);
 
     ~DepthOfField();
+
+    /// Drops cached bindings to shared inputs when the effect is disabled.
+    void ReleaseBindings();
 
     /// Prepares resources for the effect.
     void PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags);

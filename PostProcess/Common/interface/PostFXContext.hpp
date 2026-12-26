@@ -56,6 +56,17 @@ public:
         FEATURE_FLAG_TEMPORAL_UPSCALING   = 1u << 2u,
     };
 
+    /// Shared inputs consumed by post-processing effects.
+    enum RESOURCE_FLAGS : Uint32
+    {
+        RESOURCE_NONE              = 0u,
+        RESOURCE_BLUE_NOISE        = 1u << 0u,
+        RESOURCE_REPROJECTED_DEPTH = 1u << 1u,
+        RESOURCE_CLOSEST_MOTION    = 1u << 2u,
+        RESOURCE_PREVIOUS_DEPTH    = 1u << 3u,
+        RESOURCE_ALL               = RESOURCE_BLUE_NOISE | RESOURCE_REPROJECTED_DEPTH | RESOURCE_CLOSEST_MOTION | RESOURCE_PREVIOUS_DEPTH
+    };
+
     struct FrameDesc
     {
         Uint32 Index        = 0;
@@ -76,7 +87,7 @@ public:
         /// Device context that will record the rendering commands.
         IDeviceContext* pDeviceContext = nullptr;
 
-        /// Current depth buffer
+        /// Current depth buffer for reprojection and closest motion.
         ITextureView* pCurrDepthBufferSRV = nullptr;
 
         /// Previous depth buffer. Pass null to retain the depth saved by StoreDepthHistory().
@@ -134,19 +145,27 @@ public:
 
     ~PostFXContext();
 
-    void PrepareResources(IRenderDevice* pDevice, const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags);
+    /// Request the union of inputs needed by all stages of this frame.
+    void PrepareResources(IRenderDevice* pDevice, const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags, RESOURCE_FLAGS RequiredResources = RESOURCE_ALL);
 
+    /// Runs all requested passes in one stage. For multiple stages, use BeginFrame() and EnsureResources().
     void Execute(const RenderAttributes& RenderAttribs);
 
-    /// Saves depth for subsequent temporal passes. Call after Execute() and before modifying the depth buffer.
+    /// Updates the camera and prepares the requested pipelines without drawing.
+    /// Call after PrepareResources() and before EnsureResources() or StoreDepthHistory() each frame.
+    /// Execute() calls BeginFrame() automatically.
+    void BeginFrame(const RenderAttributes& RenderAttribs);
+
+    /// Computes only the requested inputs that have not yet been produced this frame.
+    void EnsureResources(const RenderAttributes& RenderAttribs, RESOURCE_FLAGS Resources);
+
+    /// Invalidates inputs affected by subsequent rendering, e.g. changes to depth or motion.
+    void InvalidateResources(RESOURCE_FLAGS Resources);
+
+    /// Saves depth for subsequent temporal passes. Call before modifying the source depth buffer.
     void StoreDepthHistory(IDeviceContext* pContext, ITextureView* pDepthSRV);
 
-    /// Recomputes depth in the previous camera's projection after additional geometry has been rendered.
-    void ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV);
-
-    /// Refreshes the motion of the closest surface after additional geometry has been rendered.
-    void ComputeClosestMotion(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMotionVectorsSRV);
-
+    /// Returns false after a configuration change until BeginFrame() confirms the requested pipelines are ready.
     bool IsPSOsReady() const;
 
     SHADER_COMPILE_FLAGS GetShaderCompileFlags(bool CompileAsynchronously) const;
@@ -214,9 +233,13 @@ private:
         RESOURCE_IDENTIFIER_COUNT
     };
 
+    void PrepareBlueNoiseResources(IRenderDevice* pDevice);
+
     bool PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags);
 
     void ComputeBlueNoiseTexture(const RenderAttributes& RenderAttribs);
+    void ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV);
+    void ComputeClosestMotion(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMotionVectorsSRV);
 
     RenderTechnique& GetRenderTechnique(RENDER_TECH RenderTech, FEATURE_FLAGS FeatureFlags, TEXTURE_FORMAT TextureFormat);
 
@@ -260,10 +283,13 @@ private:
     RefCntAutoPtr<IShader> m_pVSCopyTexture;
     RefCntAutoPtr<IShader> m_pPSCopyTexture;
 
-    FEATURE_FLAGS m_FeatureFlags = FEATURE_FLAG_NONE;
-    CreateInfo    m_Settings;
+    FEATURE_FLAGS  m_FeatureFlags      = FEATURE_FLAG_NONE;
+    RESOURCE_FLAGS m_RequiredResources = RESOURCE_NONE;
+    RESOURCE_FLAGS m_ValidResources    = RESOURCE_NONE;
+    CreateInfo     m_Settings;
 };
 
 DEFINE_FLAG_ENUM_OPERATORS(PostFXContext::FEATURE_FLAGS)
+DEFINE_FLAG_ENUM_OPERATORS(PostFXContext::RESOURCE_FLAGS)
 
 } // namespace Diligent

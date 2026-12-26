@@ -71,6 +71,14 @@ Bloom::Bloom(IRenderDevice* pDevice, const CreateInfo& CI) :
 
 Bloom::~Bloom() {}
 
+void Bloom::ReleaseBindings()
+{
+    for (auto& Entry : m_RenderTech)
+    {
+        Entry.second.SRB.Release();
+    }
+}
+
 void Bloom::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
     DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
@@ -87,8 +95,7 @@ void Bloom::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceCont
     if (m_BackBufferWidth == Width && m_BackBufferHeight == Height && m_FeatureFlags == FeatureFlags)
         return;
 
-    for (auto& Iter : m_RenderTech)
-        Iter.second.SRB.Release();
+    ReleaseBindings();
 
     m_BackBufferWidth  = Width;
     m_BackBufferHeight = Height;

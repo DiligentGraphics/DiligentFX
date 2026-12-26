@@ -43,7 +43,7 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     bool                             HasTransparentDrawables)
 {
     const RADIENT_STATUS ContextStatus = PrepareContext(
-        pDevice, Renderer.GetFrameAttribsCB(), View, FrameTargets, FrameIndex, TransitionDuration);
+        pDevice, pDeviceContext, Renderer.GetFrameAttribsCB(), View, FrameTargets, FrameIndex, TransitionDuration);
     if (RADIENT_FAILED(ContextStatus))
         return ContextStatus;
 
@@ -59,11 +59,13 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     if (RADIENT_FAILED(ImageFXStatus))
         return ImageFXStatus;
 
-    return PrepareComposition(pDevice, pDeviceContext, FrameTargets, View, Renderer, HasTransparentDrawables);
+    const RADIENT_STATUS CompositionStatus = PrepareComposition(pDevice, pDeviceContext, FrameTargets, View, Renderer, HasTransparentDrawables);
+    return CombineDependencyStatus(ContextStatus, CompositionStatus);
 }
 
 RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
     IRenderDevice*                   pDevice,
+    IDeviceContext*                  pDeviceContext,
     IBuffer*                         pFrameAttribs,
     const RadientViewDesc&           View,
     const RadientFrameRenderTargets& FrameTargets,
@@ -72,14 +74,14 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
 {
     m_ContextRequired = View.DebugVisualization == RADIENT_DEBUG_VISUALIZATION_NONE &&
         (View.SSAO.Enabled || View.SSR.Enabled || View.TemporalAntiAliasing.Enabled || View.DepthOfField.Enabled || View.Bloom.Enabled);
-    if (!m_ContextRequired)
+    if (!m_ContextRequired && !m_pContext)
         return RADIENT_STATUS_OK;
 
-    if (FrameTargets.GetDepthSRV() == nullptr ||
-        FrameTargets.GetPreviousDepthSRV() == nullptr ||
-        FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR) == nullptr)
+    m_SurfaceResources = m_ContextRequired ? RadientTesseraSurfaceFXPipeline::GetRequiredResources(View) : PostFXContext::RESOURCE_NONE;
+    m_ImageResources   = m_ContextRequired ? RadientTesseraImageFXPipeline::GetRequiredResources(View) : PostFXContext::RESOURCE_NONE;
+    if (!(m_SurfaceResources & PostFXContext::RESOURCE_PREVIOUS_DEPTH))
     {
-        return RADIENT_STATUS_INVALID_OPERATION;
+        m_HasOpaqueDepthHistory = false;
     }
 
     if (m_pContext == nullptr)
@@ -94,9 +96,25 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
     const PostFXContext::FEATURE_FLAGS PostFXFlags = FrameTargets.GetUseReverseDepth() ?
         PostFXContext::FEATURE_FLAG_REVERSED_DEPTH :
         PostFXContext::FEATURE_FLAG_NONE;
-    m_pContext->PrepareResources(pDevice, {FrameIndex, Size.Width, Size.Height}, PostFXFlags);
-    m_pFrameAttribsCB = pFrameAttribs;
-    return RADIENT_STATUS_OK;
+    const PostFXContext::RESOURCE_FLAGS Resources = m_SurfaceResources | m_ImageResources;
+    m_pContext->PrepareResources(pDevice, {FrameIndex, Size.Width, Size.Height}, PostFXFlags, Resources);
+    if (!m_ContextRequired)
+        return RADIENT_STATUS_OK;
+
+    if (pFrameAttribs == nullptr || pDeviceContext == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+    if ((Resources & PostFXContext::RESOURCE_CLOSEST_MOTION) &&
+        FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR) == nullptr)
+    {
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
+    PostFXContext::RenderAttributes Attribs;
+    Attribs.pDevice          = pDevice;
+    Attribs.pDeviceContext   = pDeviceContext;
+    Attribs.pCameraAttribsCB = pFrameAttribs;
+    m_pContext->BeginFrame(Attribs);
+    return m_pContext->IsPSOsReady() ? RADIENT_STATUS_OK : RADIENT_STATUS_PENDING;
 }
 
 RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
@@ -144,22 +162,18 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(
     const RadientFrameRenderTargets& FrameTargets,
     bool                             ResetTemporalHistory)
 {
-    const bool ResetOpaqueHistory = ResetTemporalHistory || !m_HasOpaqueDepthHistory;
-    m_HasOpaqueDepthHistory       = false;
     if (!m_SurfacePipeline.IsEnabled() || pDeviceContext == nullptr)
         return RADIENT_STATUS_OK;
 
-    // On reset, seed history with current opaque depth. Otherwise SSR and SSAO consume the last saved depth.
-    RADIENT_STATUS Status = ExecuteContext(
-        pDevice, pDeviceContext, FrameTargets, ResetOpaqueHistory ? FrameTargets.GetDepthSRV() : nullptr, m_SurfacePipeline.NeedsClosestMotion());
-    if (RADIENT_FAILED(Status) || Status == RADIENT_STATUS_OUT_OF_DATE)
-        return Status;
+    // Seed opaque history after a reset. Otherwise reuse the depth saved before transparency.
+    const bool ResetOpaqueHistory = ResetTemporalHistory || !m_HasOpaqueDepthHistory;
+    m_HasOpaqueDepthHistory       = false;
+    EnsureResources(pDeviceContext, FrameTargets, m_SurfaceResources, ResetOpaqueHistory ? FrameTargets.GetDepthSRV() : nullptr);
 
     const RADIENT_STATUS SurfaceFXStatus = m_SurfacePipeline.Execute(
         pDevice, pDeviceContext, GetActiveContext(), FrameTargets, ResetOpaqueHistory);
-    Status = CombineDependencyStatus(Status, SurfaceFXStatus);
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
-        return Status;
+        return SurfaceFXStatus;
 
     // Capture before transparency overwrites depth. The reset copy already contains this frame's depth.
     if (!ResetOpaqueHistory)
@@ -168,10 +182,10 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(
     }
     m_HasOpaqueDepthHistory = m_pContext->IsPSOsReady();
     if (!m_UseIntermediateColor)
-        return Status;
+        return SurfaceFXStatus;
 
     const RADIENT_STATUS CompositionStatus = m_SurfaceCompositionPass.Execute(pDeviceContext, FrameTargets, FrameTargets.GetSceneColorSRV());
-    return CombineDependencyStatus(Status, CompositionStatus);
+    return CombineDependencyStatus(SurfaceFXStatus, CompositionStatus);
 }
 
 RADIENT_STATUS RadientTesseraPostFX::ExecuteImageFX(
@@ -181,39 +195,21 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteImageFX(
     bool                             ResetTemporalHistory,
     bool                             DepthAndMotionChanged)
 {
-    // Without surface effects, prepare depth and motion history after transparent geometry as before.
-    RADIENT_STATUS Status = RADIENT_STATUS_OK;
-    if (!m_SurfacePipeline.IsEnabled())
+    if (m_ImagePipeline.IsEnabled() && pDeviceContext != nullptr)
     {
-        Status = ExecuteContext(pDevice, pDeviceContext, FrameTargets, nullptr, m_ImagePipeline.NeedsClosestMotion());
-        if (RADIENT_FAILED(Status) || Status == RADIENT_STATUS_OUT_OF_DATE)
-            return Status;
-    }
-    else if (pDeviceContext != nullptr)
-    {
-        // Reuse opaque inputs when blending submitted no draws. SSR alone defers closest motion to this point.
-        const bool ReprojectDepth       = m_ImagePipeline.NeedsReprojectedDepth() && DepthAndMotionChanged;
-        const bool ComputeClosestMotion = m_ImagePipeline.NeedsClosestMotion() && (DepthAndMotionChanged || !m_SurfacePipeline.NeedsClosestMotion());
-        if (ReprojectDepth || ComputeClosestMotion)
+        if (DepthAndMotionChanged)
         {
-            pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            m_pContext->InvalidateResources(PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_CLOSEST_MOTION);
         }
-        if (ReprojectDepth)
-        {
-            m_pContext->ComputeReprojectedDepth(pDeviceContext, FrameTargets.GetDepthSRV());
-        }
-        if (ComputeClosestMotion)
-        {
-            m_pContext->ComputeClosestMotion(pDeviceContext, FrameTargets.GetDepthSRV(), FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR));
-        }
+
+        EnsureResources(pDeviceContext, FrameTargets, m_ImageResources);
     }
 
     ITextureView*        pColorSRV     = m_UseIntermediateColor ? m_SurfaceCompositionPass.GetComposedColorSRV() : FrameTargets.GetSceneColorSRV();
     const RADIENT_STATUS ImageFXStatus = m_ImagePipeline.Execute(
         pDevice, pDeviceContext, GetActiveContext(), FrameTargets, pColorSRV, ResetTemporalHistory);
-    Status = CombineDependencyStatus(Status, ImageFXStatus);
     if (ImageFXStatus == RADIENT_STATUS_OUT_OF_DATE || ImageFXStatus == RADIENT_STATUS_INVALID_OPERATION)
-        return Status;
+        return ImageFXStatus;
 
     if (ITextureView* pImageColorSRV = m_ImagePipeline.GetOutputSRV())
     {
@@ -221,41 +217,23 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteImageFX(
     }
 
     const RADIENT_STATUS FinalStatus = m_FinalCompositionPass.Execute(pDeviceContext, FrameTargets, pColorSRV);
-    return CombineDependencyStatus(Status, FinalStatus);
+    return CombineDependencyStatus(ImageFXStatus, FinalStatus);
 }
 
-RADIENT_STATUS RadientTesseraPostFX::ExecuteContext(
-    IRenderDevice*                   pDevice,
+void RadientTesseraPostFX::EnsureResources(
     IDeviceContext*                  pDeviceContext,
     const RadientFrameRenderTargets& FrameTargets,
-    ITextureView*                    pPrevDepthSRV,
-    bool                             ComputeClosestMotion)
+    PostFXContext::RESOURCE_FLAGS    Resources,
+    ITextureView*                    pPrevDepthSRV)
 {
-    if (!m_ContextRequired || pDeviceContext == nullptr)
-        return RADIENT_STATUS_OK;
-
-    if (pDevice == nullptr || m_pContext == nullptr || m_pFrameAttribsCB == nullptr)
-        return RADIENT_STATUS_INVALID_OPERATION;
+    pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
     PostFXContext::RenderAttributes Attribs;
-    Attribs.pDevice             = pDevice;
     Attribs.pDeviceContext      = pDeviceContext;
     Attribs.pCurrDepthBufferSRV = FrameTargets.GetDepthSRV();
+    Attribs.pMotionVectorsSRV   = FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
     Attribs.pPrevDepthBufferSRV = pPrevDepthSRV;
-    Attribs.pCameraAttribsCB    = m_pFrameAttribsCB;
-    if (Attribs.pCurrDepthBufferSRV == nullptr)
-        return RADIENT_STATUS_OUT_OF_DATE;
-
-    if (ComputeClosestMotion)
-    {
-        Attribs.pMotionVectorsSRV = FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
-        if (Attribs.pMotionVectorsSRV == nullptr)
-            return RADIENT_STATUS_OUT_OF_DATE;
-    }
-
-    pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    m_pContext->Execute(Attribs);
-    return m_pContext->IsPSOsReady() ? RADIENT_STATUS_OK : RADIENT_STATUS_PENDING;
+    m_pContext->EnsureResources(Attribs, Resources);
 }
 
 } // namespace Diligent

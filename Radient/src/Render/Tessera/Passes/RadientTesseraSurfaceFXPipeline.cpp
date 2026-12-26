@@ -32,6 +32,20 @@
 namespace Diligent
 {
 
+PostFXContext::RESOURCE_FLAGS RadientTesseraSurfaceFXPipeline::GetRequiredResources(const RadientViewDesc& View)
+{
+    PostFXContext::RESOURCE_FLAGS Resources = PostFXContext::RESOURCE_NONE;
+    if (View.SSR.Enabled)
+    {
+        Resources |= ScreenSpaceReflection::GetRequiredResources();
+    }
+    if (View.SSAO.Enabled)
+    {
+        Resources |= ScreenSpaceAmbientOcclusion::GetRequiredResources();
+    }
+    return Resources;
+}
+
 RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*                   pDevice,
                                                         IDeviceContext*                  pContext,
                                                         PostFXContext*                   pPostFXContext,
@@ -41,7 +55,9 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
     const bool SSAOEnabled = pPostFXContext != nullptr && View.SSAO.Enabled;
     const bool SSREnabled  = pPostFXContext != nullptr && View.SSR.Enabled;
     if ((SSAOEnabled || SSREnabled) &&
-        Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_NORMAL) == nullptr)
+        (Targets.GetDepthSRV() == nullptr ||
+         Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_NORMAL) == nullptr ||
+         (SSREnabled && Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR) == nullptr)))
     {
         return RADIENT_STATUS_INVALID_OPERATION;
     }
@@ -62,6 +78,10 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
             m_ResetSSAO = true;
         }
     }
+    else if (m_SSAO.Enabled)
+    {
+        m_pSSAO->ReleaseBindings();
+    }
 
     if (SSREnabled)
     {
@@ -76,6 +96,10 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
         m_pSSR->PrepareResources(pDevice, pContext, pPostFXContext, ScreenSpaceReflection::FEATURE_FLAG_NONE);
         if (m_pSSR->GetSSRRadianceSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
+    }
+    else if (m_SSR.Enabled)
+    {
+        m_pSSR->ReleaseBindings();
     }
 
     m_SSAO          = View.SSAO;

@@ -64,6 +64,14 @@ ScreenSpaceReflection::ScreenSpaceReflection(IRenderDevice* pDevice, const Creat
 
 ScreenSpaceReflection::~ScreenSpaceReflection() = default;
 
+void ScreenSpaceReflection::ReleaseBindings()
+{
+    for (auto& Entry : m_RenderTech)
+    {
+        Entry.second.SRB.Release();
+    }
+}
+
 void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
     const PostFXContext::FrameDesc&               FrameDesc          = pPostFXContext->GetFrameDesc();
@@ -86,8 +94,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
     if (m_BackBufferWidth == FrameDesc.Width && m_BackBufferHeight == FrameDesc.Height)
         return;
 
-    for (auto& Iter : m_RenderTech)
-        Iter.second.SRB.Release();
+    ReleaseBindings();
 
     m_BackBufferWidth  = FrameDesc.Width;
     m_BackBufferHeight = FrameDesc.Height;

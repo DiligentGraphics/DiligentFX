@@ -75,6 +75,12 @@ public:
         FEATURE_FLAG_HALF_RESOLUTION = 1u << 1u
     };
 
+    /// Shared inputs to request from PostFXContext.
+    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources()
+    {
+        return PostFXContext::RESOURCE_BLUE_NOISE | PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_PREVIOUS_DEPTH;
+    }
+
     /// Render attributes.
     struct RenderAttributes
     {
@@ -125,6 +131,9 @@ public:
     ScreenSpaceReflection(IRenderDevice* pDevice, const CreateInfo& CI);
 
     ~ScreenSpaceReflection();
+
+    /// Drops cached bindings to shared inputs when the effect is disabled.
+    void ReleaseBindings();
 
     /// Prepares resources for the effect.
     void PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags);

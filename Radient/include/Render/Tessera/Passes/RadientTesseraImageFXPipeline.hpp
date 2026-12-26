@@ -43,6 +43,8 @@ namespace Diligent
 class RadientTesseraImageFXPipeline
 {
 public:
+    static PostFXContext::RESOURCE_FLAGS GetRequiredResources(const RadientViewDesc& View);
+
     RADIENT_STATUS Prepare(IRenderDevice*                   pDevice,
                            IDeviceContext*                  pContext,
                            PostFXContext*                   pPostFXContext,
@@ -57,13 +59,12 @@ public:
                            ITextureView*                    pColorSRV,
                            bool                             ResetTemporalHistory);
 
+    bool IsEnabled() const noexcept { return m_TemporalAntiAliasingEnabled || m_DepthOfFieldEnabled || m_BloomEnabled; }
+
     /// Returns the last enabled effect's output, or null when no image effects are enabled.
     ITextureView* GetOutputSRV() const;
 
     float2 GetCameraJitter() const noexcept;
-
-    bool NeedsReprojectedDepth() const noexcept { return m_TemporalAntiAliasingEnabled; }
-    bool NeedsClosestMotion() const noexcept { return m_TemporalAntiAliasingEnabled || (m_DepthOfFieldEnabled && m_DepthOfField.TemporalSmoothing); }
 
 private:
     std::unique_ptr<TemporalAntiAliasing> m_pTemporalAntiAliasing;

@@ -41,6 +41,8 @@ namespace Diligent
 class RadientTesseraSurfaceFXPipeline
 {
 public:
+    static PostFXContext::RESOURCE_FLAGS GetRequiredResources(const RadientViewDesc& View);
+
     RADIENT_STATUS Prepare(IRenderDevice*                   pDevice,
                            IDeviceContext*                  pContext,
                            PostFXContext*                   pPostFXContext,
@@ -54,9 +56,6 @@ public:
                            bool                             ResetTemporalHistory);
 
     bool IsEnabled() const noexcept { return m_SSR.Enabled || m_SSAO.Enabled; }
-
-    // SSR samples the original motion vectors directly.
-    bool NeedsClosestMotion() const noexcept { return m_SSAO.Enabled; }
 
     ITextureView* GetSSRRadianceSRV() const { return m_SSR.Enabled ? m_pSSR->GetSSRRadianceSRV() : nullptr; }
     ITextureView* GetAmbientOcclusionSRV() const { return m_SSAO.Enabled ? m_pSSAO->GetAmbientOcclusionSRV() : nullptr; }

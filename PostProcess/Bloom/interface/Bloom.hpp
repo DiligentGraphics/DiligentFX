@@ -62,6 +62,12 @@ public:
         FEATURE_FLAG_NONE = 0u
     };
 
+    /// Shared inputs to request from PostFXContext.
+    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources()
+    {
+        return PostFXContext::RESOURCE_NONE;
+    }
+
     /// Render attributes.
     struct RenderAttributes
     {
@@ -100,6 +106,9 @@ public:
     Bloom(IRenderDevice* pDevice, const CreateInfo& CI);
 
     ~Bloom();
+
+    /// Drops cached bindings to the input color texture when bloom is disabled.
+    void ReleaseBindings();
 
     /// Prepares the bloom effect for rendering.
     void PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags);

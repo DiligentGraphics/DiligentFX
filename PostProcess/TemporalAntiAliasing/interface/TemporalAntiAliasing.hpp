@@ -73,6 +73,13 @@ public:
         FEATURE_FLAG_YCOCG_COLOR_SPACE = 1u << 2u
     };
 
+    /// Shared inputs to request from PostFXContext.
+    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources(bool UseExternalPreviousDepth = false)
+    {
+        return PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_CLOSEST_MOTION |
+            (UseExternalPreviousDepth ? PostFXContext::RESOURCE_NONE : PostFXContext::RESOURCE_PREVIOUS_DEPTH);
+    }
+
     /// Render attributes that are passed to the effect.
     struct RenderAttributes
     {
@@ -117,6 +124,9 @@ public:
     TemporalAntiAliasing(IRenderDevice* pDevice, const CreateInfo& CI);
 
     ~TemporalAntiAliasing();
+
+    /// Drops cached bindings to shared inputs when the effect is disabled.
+    void ReleaseBindings();
 
     /// Returns the jitter offset for the specified accumulation buffer index.
     float2 GetJitterOffset(Uint32 AccumulationBufferIdx = 0) const;

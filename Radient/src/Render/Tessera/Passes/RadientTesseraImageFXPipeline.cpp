@@ -32,6 +32,25 @@
 namespace Diligent
 {
 
+PostFXContext::RESOURCE_FLAGS RadientTesseraImageFXPipeline::GetRequiredResources(const RadientViewDesc& View)
+{
+    PostFXContext::RESOURCE_FLAGS Resources = PostFXContext::RESOURCE_NONE;
+    if (View.TemporalAntiAliasing.Enabled)
+    {
+        // TAA uses the previous final depth from the frame targets, including transparency.
+        Resources |= TemporalAntiAliasing::GetRequiredResources(/*UseExternalPreviousDepth=*/true);
+    }
+    if (View.DepthOfField.Enabled)
+    {
+        Resources |= DepthOfField::GetRequiredResources(RadientPostFX::GetDepthOfFieldFeatureFlags(View.DepthOfField));
+    }
+    if (View.Bloom.Enabled)
+    {
+        Resources |= Bloom::GetRequiredResources();
+    }
+    return Resources;
+}
+
 RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*                   pDevice,
                                                       IDeviceContext*                  pContext,
                                                       PostFXContext*                   pPostFXContext,
@@ -46,6 +65,11 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*            
     const bool DepthOfFieldEnabled         = pPostFXContext != nullptr && DepthOfFieldDesc.Enabled;
     const bool BloomEnabled                = pPostFXContext != nullptr && BloomDesc.Enabled;
 
+    if ((TemporalAntiAliasingEnabled || DepthOfFieldEnabled) && Targets.GetDepthSRV() == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+    if (TemporalAntiAliasingEnabled && Targets.GetPreviousDepthSRV() == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+
     if (TemporalAntiAliasingEnabled)
     {
         if (m_pTemporalAntiAliasing == nullptr)
@@ -59,6 +83,10 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*            
                                                   TemporalAntiAliasing::FEATURE_FLAG_BICUBIC_FILTER);
         if (m_pTemporalAntiAliasing->GetAccumulatedFrameSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
+    }
+    else if (m_TemporalAntiAliasingEnabled)
+    {
+        m_pTemporalAntiAliasing->ReleaseBindings();
     }
 
     if (DepthOfFieldEnabled)
@@ -75,6 +103,10 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*            
         if (m_pDepthOfField->GetDepthOfFieldTextureSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
     }
+    else if (m_DepthOfFieldEnabled)
+    {
+        m_pDepthOfField->ReleaseBindings();
+    }
 
     if (BloomEnabled)
     {
@@ -89,6 +121,10 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*            
                                    Bloom::FEATURE_FLAG_NONE);
         if (m_pBloom->GetBloomTextureSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
+    }
+    else if (m_BloomEnabled)
+    {
+        m_pBloom->ReleaseBindings();
     }
 
     if (TemporalAntiAliasingEnabled &&

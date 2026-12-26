@@ -81,6 +81,13 @@ public:
         ALGORITHM_TYPE_VBAO = 2
     };
 
+    /// Shared inputs to request from PostFXContext.
+    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources()
+    {
+        return PostFXContext::RESOURCE_BLUE_NOISE | PostFXContext::RESOURCE_REPROJECTED_DEPTH |
+            PostFXContext::RESOURCE_CLOSEST_MOTION | PostFXContext::RESOURCE_PREVIOUS_DEPTH;
+    }
+
     /// Render attributes.
     struct RenderAttributes
     {
@@ -122,6 +129,9 @@ public:
     ScreenSpaceAmbientOcclusion(IRenderDevice* pDevice, const CreateInfo& CI);
 
     ~ScreenSpaceAmbientOcclusion();
+
+    /// Drops cached bindings to shared inputs when the effect is disabled.
+    void ReleaseBindings();
 
     /// Prepares the effect for rendering.
     void PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags);

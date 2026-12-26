@@ -31,7 +31,6 @@
 #include "Render/Tessera/Passes/RadientTesseraSurfaceFXPipeline.hpp"
 
 #include "PostProcess/Common/interface/PostFXContext.hpp"
-#include "RefCntAutoPtr.hpp"
 
 #include <memory>
 
@@ -79,6 +78,7 @@ public:
 
 private:
     RADIENT_STATUS PrepareContext(IRenderDevice*                   pDevice,
+                                  IDeviceContext*                  pDeviceContext,
                                   IBuffer*                         pFrameAttribs,
                                   const RadientViewDesc&           View,
                                   const RadientFrameRenderTargets& FrameTargets,
@@ -92,19 +92,19 @@ private:
                                       const RadientPBRRenderer&        Renderer,
                                       bool                             HasTransparentDrawables);
 
-    RADIENT_STATUS ExecuteContext(IRenderDevice*                   pDevice,
-                                  IDeviceContext*                  pDeviceContext,
-                                  const RadientFrameRenderTargets& FrameTargets,
-                                  ITextureView*                    pPrevDepthSRV,
-                                  bool                             ComputeClosestMotion);
+    void EnsureResources(IDeviceContext*                  pDeviceContext,
+                         const RadientFrameRenderTargets& FrameTargets,
+                         PostFXContext::RESOURCE_FLAGS    Resources,
+                         ITextureView*                    pPrevDepthSRV = nullptr);
 
-    // Retain resources while effects are disabled, but only expose a context prepared for this frame.
+    // Keep cached pipelines when effects are disabled. Expose only a context prepared for this frame.
     PostFXContext* GetActiveContext() const { return m_ContextRequired ? m_pContext.get() : nullptr; }
 
 private:
     std::unique_ptr<PostFXContext>  m_pContext;
-    RefCntAutoPtr<IBuffer>          m_pFrameAttribsCB;
-    bool                            m_ContextRequired = false;
+    bool                            m_ContextRequired  = false;
+    PostFXContext::RESOURCE_FLAGS   m_SurfaceResources = PostFXContext::RESOURCE_NONE;
+    PostFXContext::RESOURCE_FLAGS   m_ImageResources   = PostFXContext::RESOURCE_NONE;
     RadientTesseraSurfaceFXPipeline m_SurfacePipeline;
     RadientTesseraCompositionPass   m_SurfaceCompositionPass;
     RadientTesseraImageFXPipeline   m_ImagePipeline;

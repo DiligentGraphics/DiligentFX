@@ -25,6 +25,11 @@
  */
 
 #include "PostProcess/Common/interface/PostFXContext.hpp"
+#include "PostProcess/Bloom/interface/Bloom.hpp"
+#include "PostProcess/DepthOfField/interface/DepthOfField.hpp"
+#include "PostProcess/ScreenSpaceAmbientOcclusion/interface/ScreenSpaceAmbientOcclusion.hpp"
+#include "PostProcess/ScreenSpaceReflection/interface/ScreenSpaceReflection.hpp"
+#include "PostProcess/TemporalAntiAliasing/interface/TemporalAntiAliasing.hpp"
 
 #include "GPUTestingEnvironment.hpp"
 #include "gtest/gtest.h"
@@ -39,6 +44,113 @@ namespace HLSL
 namespace
 {
 
+RefCntAutoPtr<ITexture> CreateInput(IRenderDevice* pDevice, TEXTURE_FORMAT Format, Uint32 Size)
+{
+    TextureDesc Desc{"PostFX test input", RESOURCE_DIM_TEX_2D, Size, Size, 1, Format};
+    Desc.BindFlags = BIND_SHADER_RESOURCE;
+    RefCntAutoPtr<ITexture> pTexture;
+    pDevice->CreateTexture(Desc, nullptr, &pTexture);
+    return pTexture;
+}
+
+// Switch from bloom to SSR and then add TAA at the same resolution.
+// Shared inputs should be computed once until the underlying geometry changes.
+TEST(PostFXContextTest, DemandDrivenResources)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
+    IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
+    PostFXContext                               PostFX{pDevice, {}};
+
+    HLSL::CameraAttribs Camera{};
+    Camera.mViewProj = Camera.mViewProjInv = float4x4::Identity();
+    Camera.f4ViewportSize                  = {16.f, 16.f, 1.f / 16.f, 1.f / 16.f};
+    PostFXContext::RenderAttributes Attribs;
+    Attribs.pDevice        = pDevice;
+    Attribs.pDeviceContext = pContext;
+    Attribs.pCurrCamera = Attribs.pPrevCamera = &Camera;
+
+    // Blue noise uses DrawIndexed on D3D and Draw on other backends.
+    const auto DrawCount = [pContext]() {
+        const DeviceContextCommandCounters& Counters = pContext->GetStats().CommandCounters;
+        return Counters.Draw + Counters.DrawIndexed;
+    };
+
+    const Uint32 Before = DrawCount();
+    PostFX.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, Bloom::GetRequiredResources());
+    PostFX.Execute(Attribs);
+    EXPECT_TRUE(PostFX.IsPSOsReady());
+    EXPECT_EQ(DrawCount(), Before);
+    EXPECT_EQ(PostFX.Get2DBlueNoiseSRV(PostFXContext::BLUE_NOISE_DIMENSION_XY), nullptr);
+    EXPECT_EQ(PostFX.GetReprojectedDepth(), nullptr);
+    EXPECT_EQ(PostFX.GetPreviousDepth(), nullptr);
+    EXPECT_EQ(PostFX.GetClosestMotionVectors(), nullptr);
+
+    constexpr PostFXContext::RESOURCE_FLAGS SSR = ScreenSpaceReflection::GetRequiredResources();
+    constexpr PostFXContext::RESOURCE_FLAGS TAA = TemporalAntiAliasing::GetRequiredResources(/*UseExternalPreviousDepth=*/true);
+    EXPECT_EQ(ScreenSpaceAmbientOcclusion::GetRequiredResources(), SSR | PostFXContext::RESOURCE_CLOSEST_MOTION);
+    EXPECT_EQ(TemporalAntiAliasing::GetRequiredResources(), TAA | PostFXContext::RESOURCE_PREVIOUS_DEPTH);
+
+    RefCntAutoPtr<ITexture> pDepth  = CreateInput(pDevice, TEX_FORMAT_R32_FLOAT, 16);
+    RefCntAutoPtr<ITexture> pMotion = CreateInput(pDevice, TEX_FORMAT_RG16_FLOAT, 16);
+    ASSERT_NE(pDepth, nullptr);
+    ASSERT_NE(pMotion, nullptr);
+    Attribs.pCurrDepthBufferSRV = pDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    Attribs.pPrevDepthBufferSRV = Attribs.pCurrDepthBufferSRV;
+    Attribs.pMotionVectorsSRV   = pMotion->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    PostFX.PrepareResources(pDevice, {1, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, SSR);
+    // The bloom-only frame did not prepare a depth history pipeline.
+    ASSERT_FALSE(PostFX.IsPSOsReady());
+    PostFX.StoreDepthHistory(pContext, Attribs.pPrevDepthBufferSRV);
+    EXPECT_EQ(DrawCount(), Before);
+    PostFX.Execute(Attribs);
+    EXPECT_EQ(DrawCount(), Before + 3u);
+    EXPECT_EQ(PostFX.GetClosestMotionVectors(), nullptr);
+    RefCntAutoPtr<ITextureView> pHistory{PostFX.GetPreviousDepth()};
+    ASSERT_NE(pHistory, nullptr);
+
+    Attribs.pPrevDepthBufferSRV = nullptr;
+    PostFX.PrepareResources(pDevice, {2, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, SSR | TAA);
+    EXPECT_EQ(PostFX.GetPreviousDepth(), pHistory.RawPtr());
+    ASSERT_NE(PostFX.GetClosestMotionVectors(), nullptr);
+    const Uint32 FrameStart = DrawCount();
+    PostFX.BeginFrame(Attribs);
+    EXPECT_EQ(DrawCount(), FrameStart);
+    PostFX.EnsureResources(Attribs, SSR);
+    EXPECT_EQ(DrawCount(), FrameStart + 2u);
+    PostFX.EnsureResources(Attribs, TAA);
+    EXPECT_EQ(DrawCount(), FrameStart + 3u);
+    PostFX.EnsureResources(Attribs, SSR | TAA);
+    EXPECT_EQ(DrawCount(), FrameStart + 3u);
+
+    // Transparency changes depth and motion, while noise and opaque history stay valid.
+    PostFX.InvalidateResources(PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_CLOSEST_MOTION);
+    PostFX.EnsureResources(Attribs, SSR | TAA);
+    EXPECT_EQ(DrawCount(), FrameStart + 5u);
+
+    // TAA supplies its own previous depth and does not need blue noise.
+    PostFX.PrepareResources(pDevice, {3, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, TAA);
+    EXPECT_EQ(PostFX.GetPreviousDepth(), nullptr);
+    EXPECT_EQ(PostFX.Get2DBlueNoiseSRV(PostFXContext::BLUE_NOISE_DIMENSION_XY), nullptr);
+    PostFX.Execute(Attribs);
+    EXPECT_EQ(DrawCount(), FrameStart + 7u);
+
+    // The closest-motion shader also depends on the depth convention.
+    PostFX.PrepareResources(pDevice, {3, 16, 16}, PostFXContext::FEATURE_FLAG_REVERSED_DEPTH, TAA);
+    EXPECT_FALSE(PostFX.IsPSOsReady());
+
+    // Only temporal DoF needs motion. Neither variant needs reprojection.
+    PostFX.PrepareResources(pDevice, {4, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, DepthOfField::GetRequiredResources(DepthOfField::FEATURE_FLAG_ENABLE_TEMPORAL_SMOOTHING));
+    PostFX.Execute(Attribs);
+    EXPECT_EQ(PostFX.GetReprojectedDepth(), nullptr);
+    EXPECT_NE(PostFX.GetClosestMotionVectors(), nullptr);
+    EXPECT_EQ(DrawCount(), FrameStart + 8u);
+    PostFX.PrepareResources(pDevice, {5, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, DepthOfField::GetRequiredResources(DepthOfField::FEATURE_FLAG_NONE));
+    PostFX.Execute(Attribs);
+    EXPECT_EQ(PostFX.GetClosestMotionVectors(), nullptr);
+    EXPECT_EQ(DrawCount(), FrameStart + 8u);
+}
+
 // Skip closest motion and depth history after a resize. Their cached bindings
 // must release the old inputs even if the passes do not run again.
 TEST(PostFXContextTest, ReleasesSkippedPassInputsOnResize)
@@ -47,14 +159,6 @@ TEST(PostFXContextTest, ReleasesSkippedPassInputsOnResize)
     IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
     IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
     PostFXContext                               PostFX{pDevice, {}};
-
-    const auto CreateInput = [pDevice](TEXTURE_FORMAT Format, Uint32 Size) {
-        TextureDesc Desc{"PostFX test input", RESOURCE_DIM_TEX_2D, Size, Size, 1, Format};
-        Desc.BindFlags = BIND_SHADER_RESOURCE;
-        RefCntAutoPtr<ITexture> pTexture;
-        pDevice->CreateTexture(Desc, nullptr, &pTexture);
-        return pTexture;
-    };
 
     HLSL::CameraAttribs Camera{};
     Camera.mViewProj = Camera.mViewProjInv = float4x4::Identity();
@@ -74,9 +178,9 @@ TEST(PostFXContextTest, ReleasesSkippedPassInputsOnResize)
         return pContext->GetStats().CommandCounters.Draw - Before;
     };
 
-    RefCntAutoPtr<ITexture> pDepth   = CreateInput(TEX_FORMAT_R32_FLOAT, 16);
-    RefCntAutoPtr<ITexture> pHistory = CreateInput(TEX_FORMAT_R32_FLOAT, 16);
-    RefCntAutoPtr<ITexture> pMotion  = CreateInput(TEX_FORMAT_RG16_FLOAT, 16);
+    RefCntAutoPtr<ITexture> pDepth   = CreateInput(pDevice, TEX_FORMAT_R32_FLOAT, 16);
+    RefCntAutoPtr<ITexture> pHistory = CreateInput(pDevice, TEX_FORMAT_R32_FLOAT, 16);
+    RefCntAutoPtr<ITexture> pMotion  = CreateInput(pDevice, TEX_FORMAT_RG16_FLOAT, 16);
     ASSERT_NE(pDepth, nullptr);
     ASSERT_NE(pHistory, nullptr);
     ASSERT_NE(pMotion, nullptr);
@@ -90,7 +194,7 @@ TEST(PostFXContextTest, ReleasesSkippedPassInputsOnResize)
     const RefCntWeakPtr<ITexture> OldDepth{pDepth};
     const RefCntWeakPtr<ITexture> OldHistory{pHistory};
     const RefCntWeakPtr<ITexture> OldMotion{pMotion};
-    pDepth = CreateInput(TEX_FORMAT_R32_FLOAT, 8);
+    pDepth = CreateInput(pDevice, TEX_FORMAT_R32_FLOAT, 8);
     ASSERT_NE(pDepth, nullptr);
     pHistory.Release();
     pMotion.Release();
@@ -106,7 +210,7 @@ TEST(PostFXContextTest, ReleasesSkippedPassInputsOnResize)
     EXPECT_FALSE(OldMotion.IsValid());
 
     // Resume both passes with the resized inputs.
-    pMotion = CreateInput(TEX_FORMAT_RG16_FLOAT, 8);
+    pMotion = CreateInput(pDevice, TEX_FORMAT_RG16_FLOAT, 8);
     ASSERT_NE(pMotion, nullptr);
     Attribs.pPrevDepthBufferSRV = Attribs.pCurrDepthBufferSRV;
     Attribs.pMotionVectorsSRV   = pMotion->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
