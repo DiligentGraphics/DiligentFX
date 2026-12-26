@@ -39,7 +39,8 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     const RadientViewDesc&           View,
     const RadientPBRRenderer&        Renderer,
     Uint32                           FrameIndex,
-    float                            TransitionDuration)
+    float                            TransitionDuration,
+    bool                             HasTransparentDrawables)
 {
     const RADIENT_STATUS ContextStatus = PrepareContext(
         pDevice, Renderer.GetFrameAttribsCB(), View, FrameTargets, FrameIndex, TransitionDuration);
@@ -58,7 +59,11 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     if (RADIENT_FAILED(ImageFXStatus))
         return ImageFXStatus;
 
-    return PrepareComposition(pDevice, pDeviceContext, FrameTargets, View, Renderer);
+    // OIT leaves depth and motion unchanged. Conventional blending writes both after surface effects.
+    m_RefreshTemporalInputs = m_SurfacePipeline.IsEnabled() && HasTransparentDrawables &&
+        Renderer.GetSettings().OITLayerCount == 0 && m_ImagePipeline.NeedsClosestMotion();
+
+    return PrepareComposition(pDevice, pDeviceContext, FrameTargets, View, Renderer, HasTransparentDrawables);
 }
 
 RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
@@ -103,7 +108,8 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     IDeviceContext*                  pDeviceContext,
     const RadientFrameRenderTargets& FrameTargets,
     const RadientViewDesc&           View,
-    const RadientPBRRenderer&        Renderer)
+    const RadientPBRRenderer&        Renderer,
+    bool                             HasTransparentDrawables)
 {
     RadientTesseraCompositionPass::PrepareInfo Info{FrameTargets, View};
     Info.pFrameAttribsCB              = Renderer.GetFrameAttribsCB();
@@ -112,16 +118,17 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     Info.Surface.pSSAOSRV             = m_SurfacePipeline.GetAmbientOcclusionSRV();
     Info.Surface.pPreintegratedGGXSRV = Renderer.GetPreintegratedGGX_SRV();
 
-    // Fuse surface effects with final output unless an image effect needs the composed HDR color first.
+    // Fuse surface effects with final output unless transparency or image effects need the HDR result first.
     ITextureView* const pImageColorSRV = m_ImagePipeline.GetOutputSRV();
-    m_ComposeBeforeImageFX             = pImageColorSRV != nullptr && (Info.Surface.pSSRSRV != nullptr || Info.Surface.pSSAOSRV != nullptr);
-    if (m_ComposeBeforeImageFX)
+    m_UseIntermediateColor             = m_SurfacePipeline.IsEnabled() && (HasTransparentDrawables || pImageColorSRV != nullptr);
+    if (m_UseIntermediateColor)
     {
         const RADIENT_STATUS Status = m_SurfaceCompositionPass.Prepare(pDevice, pDeviceContext, Info);
         if (RADIENT_FAILED(Status))
             return Status;
 
-        Info.Surface = {};
+        Info.Surface   = {};
+        Info.pColorSRV = m_SurfaceCompositionPass.GetComposedColorSRV();
     }
     else
     {
@@ -135,35 +142,68 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     return m_FinalCompositionPass.Prepare(pDevice, pDeviceContext, Info);
 }
 
-RADIENT_STATUS RadientTesseraPostFX::Execute(
+RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(
     IRenderDevice*                   pDevice,
     IDeviceContext*                  pDeviceContext,
     const RadientFrameRenderTargets& FrameTargets,
     bool                             ResetTemporalHistory)
 {
-    RADIENT_STATUS Status = ExecuteContext(pDevice, pDeviceContext, FrameTargets, ResetTemporalHistory);
-    if (RADIENT_FAILED(Status))
+    const bool ResetOpaqueHistory = ResetTemporalHistory || !m_HasOpaqueDepthHistory;
+    m_HasOpaqueDepthHistory       = false;
+    if (!m_SurfacePipeline.IsEnabled() || pDeviceContext == nullptr)
+        return RADIENT_STATUS_OK;
+
+    // On reset, seed history with current opaque depth. Otherwise SSR and SSAO consume the last saved depth.
+    RADIENT_STATUS Status = ExecuteContext(pDevice, pDeviceContext, FrameTargets, ResetOpaqueHistory ? FrameTargets.GetDepthSRV() : nullptr);
+    if (RADIENT_FAILED(Status) || Status == RADIENT_STATUS_OUT_OF_DATE)
         return Status;
 
-    PostFXContext* const pActiveContext  = GetActiveContext();
     const RADIENT_STATUS SurfaceFXStatus = m_SurfacePipeline.Execute(
-        pDevice, pDeviceContext, pActiveContext, FrameTargets, ResetTemporalHistory);
+        pDevice, pDeviceContext, GetActiveContext(), FrameTargets, ResetOpaqueHistory);
     Status = CombineDependencyStatus(Status, SurfaceFXStatus);
-    if (RADIENT_FAILED(SurfaceFXStatus))
+    if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return Status;
 
-    ITextureView* pColorSRV = FrameTargets.GetSceneColorSRV();
-    if (m_ComposeBeforeImageFX)
+    // Capture before transparency overwrites depth. The reset copy already contains this frame's depth.
+    if (!ResetOpaqueHistory)
     {
-        const RADIENT_STATUS CompositionStatus = m_SurfaceCompositionPass.Execute(pDeviceContext, FrameTargets, pColorSRV);
-        if (CompositionStatus != RADIENT_STATUS_OK)
-            return CombineDependencyStatus(Status, CompositionStatus);
+        m_pContext->StoreDepthHistory(pDeviceContext, FrameTargets.GetDepthSRV());
+    }
+    m_HasOpaqueDepthHistory = m_pContext->IsPSOsReady();
+    if (!m_UseIntermediateColor)
+        return Status;
 
-        pColorSRV = m_SurfaceCompositionPass.GetComposedColorSRV();
+    const RADIENT_STATUS CompositionStatus = m_SurfaceCompositionPass.Execute(pDeviceContext, FrameTargets, FrameTargets.GetSceneColorSRV());
+    return CombineDependencyStatus(Status, CompositionStatus);
+}
+
+RADIENT_STATUS RadientTesseraPostFX::ExecuteImageFX(
+    IRenderDevice*                   pDevice,
+    IDeviceContext*                  pDeviceContext,
+    const RadientFrameRenderTargets& FrameTargets,
+    bool                             ResetTemporalHistory)
+{
+    // Without surface effects, prepare depth and motion history after transparent geometry as before.
+    RADIENT_STATUS Status = RADIENT_STATUS_OK;
+    if (!m_SurfacePipeline.IsEnabled())
+    {
+        Status = ExecuteContext(pDevice, pDeviceContext, FrameTargets, nullptr);
+        if (RADIENT_FAILED(Status) || Status == RADIENT_STATUS_OUT_OF_DATE)
+            return Status;
+    }
+    else if (m_RefreshTemporalInputs && pDeviceContext != nullptr)
+    {
+        pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        if (m_ImagePipeline.NeedsReprojectedDepth())
+        {
+            m_pContext->ComputeReprojectedDepth(pDeviceContext, FrameTargets.GetDepthSRV());
+        }
+        m_pContext->ComputeClosestMotion(pDeviceContext, FrameTargets.GetDepthSRV(), FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR));
     }
 
+    ITextureView*        pColorSRV     = m_UseIntermediateColor ? m_SurfaceCompositionPass.GetComposedColorSRV() : FrameTargets.GetSceneColorSRV();
     const RADIENT_STATUS ImageFXStatus = m_ImagePipeline.Execute(
-        pDevice, pDeviceContext, pActiveContext, FrameTargets, pColorSRV, ResetTemporalHistory);
+        pDevice, pDeviceContext, GetActiveContext(), FrameTargets, pColorSRV, ResetTemporalHistory);
     Status = CombineDependencyStatus(Status, ImageFXStatus);
     if (ImageFXStatus == RADIENT_STATUS_OUT_OF_DATE || ImageFXStatus == RADIENT_STATUS_INVALID_OPERATION)
         return Status;
@@ -181,7 +221,7 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteContext(
     IRenderDevice*                   pDevice,
     IDeviceContext*                  pDeviceContext,
     const RadientFrameRenderTargets& FrameTargets,
-    bool                             ResetTemporalHistory)
+    ITextureView*                    pPrevDepthSRV)
 {
     if (!m_ContextRequired || pDeviceContext == nullptr)
         return RADIENT_STATUS_OK;
@@ -193,11 +233,18 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteContext(
     Attribs.pDevice             = pDevice;
     Attribs.pDeviceContext      = pDeviceContext;
     Attribs.pCurrDepthBufferSRV = FrameTargets.GetDepthSRV();
-    Attribs.pPrevDepthBufferSRV = ResetTemporalHistory ? Attribs.pCurrDepthBufferSRV : FrameTargets.GetPreviousDepthSRV();
-    Attribs.pMotionVectorsSRV   = FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
+    Attribs.pPrevDepthBufferSRV = pPrevDepthSRV;
     Attribs.pCameraAttribsCB    = m_pFrameAttribsCB;
-    if (Attribs.pCurrDepthBufferSRV == nullptr || Attribs.pPrevDepthBufferSRV == nullptr || Attribs.pMotionVectorsSRV == nullptr)
+    if (Attribs.pCurrDepthBufferSRV == nullptr)
         return RADIENT_STATUS_OUT_OF_DATE;
+
+    // Defer closest motion until after blending if only image effects need it.
+    if (m_SurfacePipeline.NeedsClosestMotion() || (m_ImagePipeline.NeedsClosestMotion() && !m_RefreshTemporalInputs))
+    {
+        Attribs.pMotionVectorsSRV = FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
+        if (Attribs.pMotionVectorsSRV == nullptr)
+            return RADIENT_STATUS_OUT_OF_DATE;
+    }
 
     pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     m_pContext->Execute(Attribs);

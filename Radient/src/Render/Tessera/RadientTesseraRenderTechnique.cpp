@@ -234,8 +234,24 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         FrameStatus = CombineDependencyStatus(FrameStatus, ViewStatus);
     }
 
-    const PBR_Renderer::DebugViewType DebugView           = RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization);
-    const auto                        PrepareGeometryPass = [&](RadientTesseraGeometryPass& Pass) {
+    const bool           HasTransparentDrawables = !pSceneState->DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
+    const RADIENT_STATUS PostFXStatus            = ViewState.PostFX.Prepare(
+        Context.pDevice,
+        Context.pContext,
+        ViewState.FrameTargets,
+        ViewDesc,
+        *pPBRRenderer,
+        ViewState.FrameHistory.GetFrameIndex(),
+        m_PostFXTransitionDuration,
+        HasTransparentDrawables);
+    if (RADIENT_FAILED(PostFXStatus))
+        return PostFXStatus;
+    FrameStatus = CombineDependencyStatus(FrameStatus, PostFXStatus);
+
+    const PBR_Renderer::DebugViewType DebugView = RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization);
+    const bool                        UseOIT    = HasTransparentDrawables && pPBRRenderer->GetSettings().OITLayerCount > 0 &&
+        !RadientTesseraGeometryPass::ShouldBypassOIT(DebugView);
+    const auto PrepareGeometryPass = [&](RadientTesseraGeometryPass& Pass) {
         return Pass.Prepare(m_GeometryRenderer,
                             Context.pDevice,
                             Context.pContext,
@@ -249,9 +265,6 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
     if (RADIENT_FAILED(GeometryPassStatus))
         return GeometryPassStatus;
 
-    const bool UseOIT = pPBRRenderer->GetSettings().OITLayerCount > 0 &&
-        !RadientTesseraGeometryPass::ShouldBypassOIT(DebugView) &&
-        !pSceneState->DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
     if (UseOIT)
     {
         const RADIENT_STATUS TargetsStatus = ViewState.FrameTargets.PrepareOIT(*pPBRRenderer);
@@ -283,17 +296,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         m_SkyboxPass.Prepare(m_GeometryRenderer, Context.pDevice, ViewState.FrameTargets);
     if (RADIENT_FAILED(SkyboxStatus))
         return SkyboxStatus;
-    FrameStatus = CombineDependencyStatus(FrameStatus, SkyboxStatus);
-
-    const RADIENT_STATUS PostFXStatus = ViewState.PostFX.Prepare(
-        Context.pDevice,
-        Context.pContext,
-        ViewState.FrameTargets,
-        ViewDesc,
-        *pPBRRenderer,
-        ViewState.FrameHistory.GetFrameIndex(),
-        m_PostFXTransitionDuration);
-    return CombineDependencyStatus(FrameStatus, PostFXStatus);
+    return CombineDependencyStatus(FrameStatus, SkyboxStatus);
 }
 
 RADIENT_STATUS RadientTesseraRenderTechnique::BeginView(const RadientRenderContext& Context)
@@ -320,8 +323,6 @@ RADIENT_STATUS RadientTesseraRenderTechnique::BeginView(const RadientRenderConte
     pViewState->FrameHistory.BeginFrame(Context.RenderFrameID);
 
     const bool HasDrawables = !pSceneState->DrawableCache.GetDrawLists().IsEmpty();
-
-    pViewState->FrameTargets.ClearGBuffer(Context.pContext, ViewDesc.ClearColor);
 
     GLTF::ResourceManager* const pResourceManager = m_pAssetManager->GetResourceManager();
 
@@ -400,7 +401,9 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
 
     ViewRenderState&  ViewState   = *m_pActiveViewState;
     SceneRenderState& SceneState  = *m_pActiveSceneState;
-    RADIENT_STATUS    FrameStatus = RADIENT_STATUS_OK;
+    RADIENT_STATUS    FrameStatus = ViewState.FrameTargets.BindAndClearGBuffer(Context.pContext, pView->GetDesc().ClearColor);
+    if (FrameStatus != RADIENT_STATUS_OK)
+        return FrameStatus;
 
     const auto ExecuteGeometryPass = [&](RadientTesseraGeometryPass&           Pass,
                                          absl::Span<const RadientDrawListType> DrawListTypes,
@@ -428,32 +431,53 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
         FrameStatus                       = CombineDependencyStatus(FrameStatus, SkyboxStatus);
     }
 
-    if (SceneState.UseOIT)
-    {
-        const RadientPBRRenderer& Renderer    = *m_GeometryRenderer.GetRenderer();
-        const RADIENT_STATUS      ClearStatus = ViewState.FrameTargets.ClearOIT(Context.pContext, Renderer);
-        FrameStatus                           = CombineDependencyStatus(FrameStatus, ClearStatus);
+    const bool           ResetTemporalHistory = !ViewState.FrameHistory.HasCameraHistory();
+    const RADIENT_STATUS SurfaceFXStatus      = ViewState.PostFX.ExecuteSurfaceFX(
+        Context.pDevice, Context.pContext, ViewState.FrameTargets, ResetTemporalHistory);
+    FrameStatus = CombineDependencyStatus(FrameStatus, SurfaceFXStatus);
+    if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
+        return FrameStatus;
 
-        // A skipped batch does not invalidate the layers collected for other geometry.
-        if (ClearStatus == RADIENT_STATUS_OK &&
-            ExecuteGeometryPass(SceneState.OITLayersPass, {RadientDrawListType::Transparent}, m_pFrameSRB) == RADIENT_STATUS_OK)
+    if (!SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty())
+    {
+        ITextureView* pColorRTV = ViewState.PostFX.GetComposedColorRTV();
+        if (pColorRTV == nullptr)
         {
-            const RADIENT_STATUS AttenuationStatus = m_OITAttenuationPass.Execute(Context.pContext, Renderer, ViewState.FrameTargets);
-            FrameStatus                            = CombineDependencyStatus(FrameStatus, AttenuationStatus);
-            if (AttenuationStatus == RADIENT_STATUS_OK)
+            pColorRTV = ViewState.FrameTargets.GetSceneColorRTV();
+        }
+
+        const RadientPBRRenderer& Renderer          = *m_GeometryRenderer.GetRenderer();
+        RADIENT_STATUS            TransparentStatus = RADIENT_STATUS_OK;
+        if (SceneState.UseOIT)
+        {
+            TransparentStatus = ViewState.FrameTargets.BindAndClearOITLayers(Context.pContext, Renderer);
+            if (TransparentStatus == RADIENT_STATUS_OK)
             {
-                ExecuteGeometryPass(SceneState.GeometryPass, {RadientDrawListType::Transparent}, m_pTransparentFrameSRB);
+                // A skipped batch does not invalidate the layers collected for other geometry.
+                TransparentStatus = ExecuteGeometryPass(SceneState.OITLayersPass, {RadientDrawListType::Transparent}, m_pFrameSRB);
+            }
+            if (TransparentStatus == RADIENT_STATUS_OK)
+            {
+                TransparentStatus = m_OITAttenuationPass.Execute(Context.pContext, Renderer, ViewState.FrameTargets, pColorRTV);
             }
         }
-    }
-    else if (!SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty())
-    {
-        ExecuteGeometryPass(SceneState.GeometryPass, {RadientDrawListType::Transparent}, m_pFrameSRB);
+
+        if (TransparentStatus == RADIENT_STATUS_OK)
+        {
+            // Debug views can bypass OIT layer collection while retaining the single-target PSO.
+            const bool WriteMotionVectors = Renderer.GetSettings().OITLayerCount == 0;
+            TransparentStatus             = ViewState.FrameTargets.BindTransparent(Context.pContext, pColorRTV, WriteMotionVectors);
+        }
+        FrameStatus = CombineDependencyStatus(FrameStatus, TransparentStatus);
+        if (TransparentStatus == RADIENT_STATUS_OK)
+        {
+            ExecuteGeometryPass(SceneState.GeometryPass, {RadientDrawListType::Transparent}, SceneState.UseOIT ? m_pTransparentFrameSRB : m_pFrameSRB);
+        }
     }
 
-    const RADIENT_STATUS PostFXStatus = ViewState.PostFX.Execute(
-        Context.pDevice, Context.pContext, ViewState.FrameTargets, !ViewState.FrameHistory.HasCameraHistory());
-    return CombineDependencyStatus(FrameStatus, PostFXStatus);
+    const RADIENT_STATUS ImageFXStatus = ViewState.PostFX.ExecuteImageFX(
+        Context.pDevice, Context.pContext, ViewState.FrameTargets, ResetTemporalHistory);
+    return CombineDependencyStatus(FrameStatus, ImageFXStatus);
 }
 
 RADIENT_STATUS RadientTesseraRenderTechnique::RenderSkybox(IDeviceContext*                  pContext,

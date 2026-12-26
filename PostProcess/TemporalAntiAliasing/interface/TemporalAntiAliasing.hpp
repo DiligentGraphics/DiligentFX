@@ -96,6 +96,9 @@ public:
 
         /// Accumulation buffer index.
         Uint32 AccumulationBufferIdx = 0;
+
+        /// Previous depth of the input image. Defaults to the depth history in the post-FX context.
+        ITextureView* pPrevDepthBufferSRV = nullptr;
     };
 
     /// Create info.

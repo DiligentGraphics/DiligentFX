@@ -235,7 +235,7 @@ void TemporalAntiAliasing::PrepareShadersAndPSO(const RenderAttributes& RenderAt
             .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCurrColor", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
             .AddVariable(SHADER_TYPE_PIXEL, "g_TextureMotion", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
             .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCurrDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-            .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
+            .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
             .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TexturePrevColor", Sam_LinearClamp);
 
         ShaderMacroHelper Macros;
@@ -284,7 +284,8 @@ void TemporalAntiAliasing::ComputeTemporalAccumulation(const RenderAttributes& R
     ShaderResourceVariableX{SRB, SHADER_TYPE_PIXEL, "g_TexturePrevColor"}.Set(PrevBufferSRV);
     ShaderResourceVariableX{SRB, SHADER_TYPE_PIXEL, "g_TextureMotion"}.Set(RenderAttribs.pPostFXContext->GetClosestMotionVectors());
     ShaderResourceVariableX{SRB, SHADER_TYPE_PIXEL, "g_TextureCurrDepth"}.Set(RenderAttribs.pPostFXContext->GetReprojectedDepth());
-    ShaderResourceVariableX{SRB, SHADER_TYPE_PIXEL, "g_TexturePrevDepth"}.Set(RenderAttribs.pPostFXContext->GetPreviousDepth());
+    ShaderResourceVariableX{SRB, SHADER_TYPE_PIXEL, "g_TexturePrevDepth"}.Set(
+        RenderAttribs.pPrevDepthBufferSRV != nullptr ? RenderAttribs.pPrevDepthBufferSRV : RenderAttribs.pPostFXContext->GetPreviousDepth());
 
     RenderAttribs.pDeviceContext->SetRenderTargets(1, &CurrBufferRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);

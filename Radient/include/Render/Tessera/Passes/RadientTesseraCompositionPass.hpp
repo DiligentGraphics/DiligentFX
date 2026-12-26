@@ -78,6 +78,7 @@ public:
     RADIENT_STATUS Execute(IDeviceContext* pContext, const RadientFrameRenderTargets& Targets, ITextureView* pColorSRV) const;
 
     ITextureView* GetComposedColorSRV() const;
+    ITextureView* GetComposedColorRTV() const;
 
     /// Drop references to inactive inputs while retaining the intermediate HDR target.
     void ReleaseBindings()

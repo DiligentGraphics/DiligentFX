@@ -55,12 +55,24 @@ public:
                            const RadientViewDesc&           View,
                            const RadientPBRRenderer&        Renderer,
                            Uint32                           FrameIndex,
-                           float                            TransitionDuration);
+                           float                            TransitionDuration,
+                           bool                             HasTransparentDrawables);
 
-    RADIENT_STATUS Execute(IRenderDevice*                   pDevice,
-                           IDeviceContext*                  pDeviceContext,
-                           const RadientFrameRenderTargets& FrameTargets,
-                           bool                             ResetTemporalHistory);
+    RADIENT_STATUS ExecuteSurfaceFX(IRenderDevice*                   pDevice,
+                                    IDeviceContext*                  pDeviceContext,
+                                    const RadientFrameRenderTargets& FrameTargets,
+                                    bool                             ResetTemporalHistory);
+
+    RADIENT_STATUS ExecuteImageFX(IRenderDevice*                   pDevice,
+                                  IDeviceContext*                  pDeviceContext,
+                                  const RadientFrameRenderTargets& FrameTargets,
+                                  bool                             ResetTemporalHistory);
+
+    /// Transparent geometry blends directly into the HDR result of surface composition.
+    ITextureView* GetComposedColorRTV() const
+    {
+        return m_UseIntermediateColor ? m_SurfaceCompositionPass.GetComposedColorRTV() : nullptr;
+    }
 
     float2 GetCameraJitter() const noexcept { return m_ImagePipeline.GetCameraJitter(); }
 
@@ -76,12 +88,13 @@ private:
                                       IDeviceContext*                  pDeviceContext,
                                       const RadientFrameRenderTargets& FrameTargets,
                                       const RadientViewDesc&           View,
-                                      const RadientPBRRenderer&        Renderer);
+                                      const RadientPBRRenderer&        Renderer,
+                                      bool                             HasTransparentDrawables);
 
     RADIENT_STATUS ExecuteContext(IRenderDevice*                   pDevice,
                                   IDeviceContext*                  pDeviceContext,
                                   const RadientFrameRenderTargets& FrameTargets,
-                                  bool                             ResetTemporalHistory);
+                                  ITextureView*                    pPrevDepthSRV);
 
     // Retain resources while effects are disabled, but only expose a context prepared for this frame.
     PostFXContext* GetActiveContext() const { return m_ContextRequired ? m_pContext.get() : nullptr; }
@@ -94,7 +107,9 @@ private:
     RadientTesseraCompositionPass   m_SurfaceCompositionPass;
     RadientTesseraImageFXPipeline   m_ImagePipeline;
     RadientTesseraCompositionPass   m_FinalCompositionPass;
-    bool                            m_ComposeBeforeImageFX = false;
+    bool                            m_UseIntermediateColor  = false;
+    bool                            m_HasOpaqueDepthHistory = false;
+    bool                            m_RefreshTemporalInputs = false;
 };
 
 } // namespace Diligent

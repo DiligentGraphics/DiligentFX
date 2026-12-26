@@ -67,12 +67,9 @@ public:
     IShaderResourceBinding*           GetRWOITLayersSRB() const { return m_RWOITLayersSRBs[m_CurrentDepth]; }
     IShaderResourceBinding*           GetOITAttenuationSRB() const { return m_pOITAttenuationSRB; }
 
-    /// Clears the layers and tail after the view's camera attributes have been uploaded.
-    RADIENT_STATUS ClearOIT(IDeviceContext* pContext, const PBR_Renderer& Renderer) const;
-
-    RADIENT_STATUS BindGBuffer(IDeviceContext* pContext) const;
-    RADIENT_STATUS BindOITLayers(IDeviceContext* pContext) const;
-    void           ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
+    RADIENT_STATUS BindAndClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
+    RADIENT_STATUS BindAndClearOITLayers(IDeviceContext* pContext, const PBR_Renderer& Renderer) const;
+    RADIENT_STATUS BindTransparent(IDeviceContext* pContext, ITextureView* pColorRTV, bool WriteMotionVectors) const;
     void           CommitFrame() noexcept;
 
     const RadientExtent2D& GetSize() const;

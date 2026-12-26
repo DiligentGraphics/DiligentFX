@@ -175,6 +175,8 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Execute(IRenderDevice*            
         TemporalAntiAliasingRenderAttribs.pPostFXContext  = pPostFXContext;
         TemporalAntiAliasingRenderAttribs.pColorBufferSRV = pColorSRV;
         TemporalAntiAliasingRenderAttribs.pTAAAttribs     = &TemporalAntiAliasingAttribs;
+        // The post-FX context retains opaque depth. TAA needs the previous frame including transparency.
+        TemporalAntiAliasingRenderAttribs.pPrevDepthBufferSRV = ResetTemporalHistory ? Targets.GetDepthSRV() : Targets.GetPreviousDepthSRV();
         const POST_FX_EXECUTION_STATUS TemporalAntiAliasingStatus =
             m_pTemporalAntiAliasing->Execute(TemporalAntiAliasingRenderAttribs);
         PostFXStatus = CombineDependencyStatus(

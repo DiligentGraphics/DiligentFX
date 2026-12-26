@@ -31,14 +31,15 @@
 namespace Diligent
 {
 
-/// Attenuates the existing G-buffer before transparent shading adds its contribution.
+/// Attenuates scene color before transparent shading adds its contribution.
 class RadientTesseraOITAttenuationPass
 {
 public:
     RADIENT_STATUS Prepare(const PBR_Renderer& Renderer);
     RADIENT_STATUS Execute(IDeviceContext*                  pContext,
                            const PBR_Renderer&              Renderer,
-                           const RadientFrameRenderTargets& Targets) const;
+                           const RadientFrameRenderTargets& Targets,
+                           ITextureView*                    pSceneColorRTV) const;
 
 private:
     RefCntAutoPtr<IPipelineState> m_pPSO;

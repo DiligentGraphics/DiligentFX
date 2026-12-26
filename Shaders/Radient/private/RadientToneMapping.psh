@@ -90,14 +90,11 @@ void main(in  FullScreenTriangleVSOutput VSOut,
     const float3 SSR = GetSpecularIBL_GGX(SrfInfo, IBLInfo, SSRRadiance.rgb);
 
     // SSR replaces the specular IBL contribution that was written by the PBR pass.
-    Color.rgb += (SSR - SpecularIBL.rgb) * SSRRadiance.w * Color.a;
+    Color.rgb += (SSR - SpecularIBL.rgb) * SSRRadiance.w;
 #endif
 
 #if ENABLE_SSAO
-    // Attenuate occlusion by opacity because scene color may already contain
-    // transparent geometry blended over the background.
-    const float Occlusion = lerp(1.0, g_SSAO.Load(int3(VSOut.f4PixelPos.xy, 0)).x, Color.a);
-    Color.rgb *= Occlusion;
+    Color.rgb *= g_SSAO.Load(int3(VSOut.f4PixelPos.xy, 0)).x;
 #endif
 
 #if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE

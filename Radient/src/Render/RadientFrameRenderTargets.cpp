@@ -247,27 +247,7 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const RadientPBRRenderer& R
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientFrameRenderTargets::ClearOIT(IDeviceContext* pContext, const PBR_Renderer& Renderer) const
-{
-    if (pContext == nullptr)
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-    if (m_pClearOITLayersSRB == nullptr)
-        return RADIENT_STATUS_OUT_OF_DATE;
-
-    pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    Renderer.ClearOITLayers(pContext, m_pClearOITLayersSRB, m_Size.Width, m_Size.Height);
-
-    const RADIENT_STATUS Status = BindOITLayers(pContext);
-    if (Status != RADIENT_STATUS_OK)
-        return Status;
-
-    // An empty tail has zero fragments and full transmittance.
-    constexpr float ClearTail[] = {0.f, 0.f, 0.f, 1.f};
-    pContext->ClearRenderTarget(m_OIT.Tail->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET), ClearTail, RESOURCE_STATE_TRANSITION_MODE_VERIFY);
-    return RADIENT_STATUS_OK;
-}
-
-RADIENT_STATUS RadientFrameRenderTargets::BindGBuffer(IDeviceContext* pContext) const
+RADIENT_STATUS RadientFrameRenderTargets::BindAndClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const
 {
     if (pContext == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
@@ -288,15 +268,31 @@ RADIENT_STATUS RadientFrameRenderTargets::BindGBuffer(IDeviceContext* pContext) 
                                GBufferRTVs.data(),
                                pDepthDSV,
                                RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+    // Scene-color alpha accumulates opacity over the background.
+    const float     SceneColorClear[] = {ClearColor.x, ClearColor.y, ClearColor.z, ClearColor.w};
+    constexpr float GBufferClear[]    = {0.f, 0.f, 0.f, 0.f};
+    for (Uint32 TargetIndex = 0; TargetIndex < GBUFFER_TARGET_COUNT; ++TargetIndex)
+    {
+        pContext->ClearRenderTarget(
+            GBufferRTVs[TargetIndex],
+            TargetIndex == GBUFFER_TARGET_SCENE_COLOR ? SceneColorClear : GBufferClear,
+            RESOURCE_STATE_TRANSITION_MODE_VERIFY);
+    }
+    pContext->ClearDepthStencil(pDepthDSV,
+                                CLEAR_DEPTH_FLAG,
+                                m_UseReverseDepth ? 0.f : 1.f,
+                                0,
+                                RESOURCE_STATE_TRANSITION_MODE_VERIFY);
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientFrameRenderTargets::BindOITLayers(IDeviceContext* pContext) const
+RADIENT_STATUS RadientFrameRenderTargets::BindAndClearOITLayers(IDeviceContext* pContext, const PBR_Renderer& Renderer) const
 {
     if (pContext == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
-    if (!m_OIT || GetRWOITLayersSRB() == nullptr)
+    if (!m_OIT || m_pClearOITLayersSRB == nullptr || GetRWOITLayersSRB() == nullptr)
         return RADIENT_STATUS_OUT_OF_DATE;
 
     ITextureView*       pTailRTV  = m_OIT.Tail->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
@@ -304,31 +300,28 @@ RADIENT_STATUS RadientFrameRenderTargets::BindOITLayers(IDeviceContext* pContext
     if (pTailRTV == nullptr || (!m_SampleOITDepth && pDepthDSV == nullptr))
         return RADIENT_STATUS_OUT_OF_DATE;
 
+    pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    Renderer.ClearOITLayers(pContext, m_pClearOITLayersSRB, m_Size.Width, m_Size.Height);
     pContext->SetRenderTargets(1, &pTailRTV, pDepthDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+    // An empty tail has zero fragments and full transmittance.
+    constexpr float ClearTail[] = {0.f, 0.f, 0.f, 1.f};
+    pContext->ClearRenderTarget(pTailRTV, ClearTail, RESOURCE_STATE_TRANSITION_MODE_VERIFY);
     return RADIENT_STATUS_OK;
 }
 
-void RadientFrameRenderTargets::ClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const
+RADIENT_STATUS RadientFrameRenderTargets::BindTransparent(IDeviceContext* pContext, ITextureView* pColorRTV, bool WriteMotionVectors) const
 {
-    if (BindGBuffer(pContext) != RADIENT_STATUS_OK)
-        return;
+    if (pContext == nullptr || pColorRTV == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
 
-    // Scene-color alpha accumulates opacity and is used to attenuate
-    // screen-space effects over the background.
-    const float     SceneColorClear[] = {ClearColor.x, ClearColor.y, ClearColor.z, ClearColor.w};
-    constexpr float GBufferClear[]    = {0.f, 0.f, 0.f, 0.f};
-    for (Uint32 TargetIndex = 0; TargetIndex < GBUFFER_TARGET_COUNT; ++TargetIndex)
-    {
-        pContext->ClearRenderTarget(
-            GetGBufferRTV(static_cast<GBufferTarget>(TargetIndex)),
-            TargetIndex == GBUFFER_TARGET_SCENE_COLOR ? SceneColorClear : GBufferClear,
-            RESOURCE_STATE_TRANSITION_MODE_VERIFY);
-    }
-    pContext->ClearDepthStencil(GetDepthDSV(),
-                                CLEAR_DEPTH_FLAG,
-                                m_UseReverseDepth ? 0.f : 1.f,
-                                0,
-                                RESOURCE_STATE_TRANSITION_MODE_VERIFY);
+    ITextureView*       RTVs[]    = {pColorRTV, GetGBufferRTV(GBUFFER_TARGET_MOTION_VECTOR)};
+    ITextureView* const pDepthDSV = GetDepthDSV();
+    if (pDepthDSV == nullptr || (WriteMotionVectors && RTVs[1] == nullptr))
+        return RADIENT_STATUS_OUT_OF_DATE;
+
+    pContext->SetRenderTargets(WriteMotionVectors ? 2 : 1, RTVs, pDepthDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    return RADIENT_STATUS_OK;
 }
 
 void RadientFrameRenderTargets::CommitFrame() noexcept

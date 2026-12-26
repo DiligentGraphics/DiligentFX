@@ -54,7 +54,7 @@ struct RadientTesseraSkinAttachment;
 class RadientTesseraGeometryPass
 {
 public:
-    // OutputFlags selects the Main pass outputs. OIT shading further restricts them to OITOutputFlags.
+    // OutputFlags selects the main pass outputs available in the current view.
     explicit RadientTesseraGeometryPass(bool                         EnableAsyncPipelineCompilation = true,
                                         PBR_Renderer::PSO_FLAGS      OutputFlags                    = RadientTesseraGeometryRenderer::AllOutputFlags,
                                         PBR_Renderer::RenderPassType PassType                       = PBR_Renderer::RenderPassType::Main) noexcept;
@@ -103,8 +103,8 @@ public:
         RADIENT_STATUS DrawStatus = RADIENT_STATUS_OK;
     };
 
-    // Draw the selected lists in order, sharing bindings and primitive buffer
-    // space across lists. A null filter draws all eligible items.
+    // Draw the selected lists into the currently bound render targets, sharing
+    // resource bindings and primitive buffer space across lists.
     ExecutionResult Execute(RadientTesseraGeometryRenderer&       Renderer,
                             IRenderDevice*                        pDevice,
                             IDeviceContext*                       pContext,
@@ -255,7 +255,7 @@ private:
 
     const PBR_Renderer::PSO_FLAGS  m_OutputFlags;
     PipelineConfig                 m_DefaultPipeline;
-    PipelineConfig                 m_BlendPipeline;
+    PipelineConfig                 m_TransparentPipeline;
     PBR_Renderer::PsoCacheAccessor m_WireframePSOCache;
 
     // The main pass covers all drawables. OIT only tracks blended drawables,

@@ -53,6 +53,11 @@ public:
                            const RadientFrameRenderTargets& Targets,
                            bool                             ResetTemporalHistory);
 
+    bool IsEnabled() const noexcept { return m_SSR.Enabled || m_SSAO.Enabled; }
+
+    // SSR samples the original motion vectors directly.
+    bool NeedsClosestMotion() const noexcept { return m_SSAO.Enabled; }
+
     ITextureView* GetSSRRadianceSRV() const { return m_SSR.Enabled ? m_pSSR->GetSSRRadianceSRV() : nullptr; }
     ITextureView* GetAmbientOcclusionSRV() const { return m_SSAO.Enabled ? m_pSSAO->GetAmbientOcclusionSRV() : nullptr; }
 

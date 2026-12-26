@@ -160,6 +160,11 @@ ITextureView* RadientTesseraCompositionPass::GetComposedColorSRV() const
     return m_pComposedColor != nullptr ? m_pComposedColor->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) : nullptr;
 }
 
+ITextureView* RadientTesseraCompositionPass::GetComposedColorRTV() const
+{
+    return m_pComposedColor != nullptr ? m_pComposedColor->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET) : nullptr;
+}
+
 RADIENT_STATUS RadientTesseraCompositionPass::PrepareOutputAttribs(IRenderDevice* pDevice, IDeviceContext* pContext, const RadientViewDesc& View, PipelineDesc& Desc)
 {
     // Debug views still require output conversion, but bypass tone mapping and the grid.
@@ -406,7 +411,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::Execute(IDeviceContext* pContext, 
 
     ITextureView* pOutputRTV = m_Output == Output::Final ?
         Targets.GetOutputColorRTV() :
-        m_pComposedColor->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
+        GetComposedColorRTV();
     if (pOutputRTV == nullptr)
         return RADIENT_STATUS_OUT_OF_DATE;
 

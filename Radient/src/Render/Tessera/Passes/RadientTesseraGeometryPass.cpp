@@ -320,11 +320,6 @@ RadientTesseraGeometryPass::ExecutionResult RadientTesseraGeometryPass::Execute(
     if (!HasBatches)
         return ExecutionResult::OK;
 
-    const bool           IsOITLayers = m_PassType == PBR_Renderer::RenderPassType::OITLayers;
-    const RADIENT_STATUS BindStatus  = IsOITLayers ? Targets.BindOITLayers(pContext) : Targets.BindGBuffer(pContext);
-    if (BindStatus != RADIENT_STATUS_OK)
-        return {BindStatus, RADIENT_STATUS_OK};
-
     VERIFY(pFrameSRB != nullptr, "Radient frame SRB is not initialized");
     IBuffer* const pPrimitiveAttribsCB = pRenderer->GetPBRPrimitiveAttribsCB();
     if (pFrameSRB == nullptr || pPrimitiveAttribsCB == nullptr)
@@ -336,6 +331,7 @@ RadientTesseraGeometryPass::ExecutionResult RadientTesseraGeometryPass::Execute(
         return {RADIENT_STATUS_INVALID_OPERATION, RADIENT_STATUS_OK};
     }
 
+    const bool  IsOITLayers = m_PassType == PBR_Renderer::RenderPassType::OITLayers;
     DrawContext Context{
         pContext,
         pPrimitiveAttribsCB,
@@ -917,8 +913,7 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
         PSOFlags |= PBR_Renderer::PSO_FLAG_USE_MORPH_TARGETS;
     }
 
-    // Keep the material in the blend draw list, but select the full G-buffer
-    // outputs and an opaque PSO when the debug view bypasses OIT.
+    // Debug views that bypass OIT still render into the transparent pass targets.
     PBR_Renderer::ALPHA_MODE PSOAlphaMode = AlphaMode;
     if (AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND &&
         ShouldBypassOIT(m_DebugView) &&
@@ -926,7 +921,9 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
     {
         PSOAlphaMode = PBR_Renderer::ALPHA_MODE_OPAQUE;
     }
-    const PipelineConfig& Pipeline = PSOAlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ? m_BlendPipeline : m_DefaultPipeline;
+    const PipelineConfig& Pipeline = m_PassType == PBR_Renderer::RenderPassType::Main && AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ?
+        m_TransparentPipeline :
+        m_DefaultPipeline;
     PSOFlags |=
         PBR_Renderer::PSO_FLAG_USE_TEXTURE_ATLAS |
         PBR_Renderer::PSO_FLAG_ENABLE_TEXCOORD_TRANSFORM |
@@ -1187,21 +1184,25 @@ void RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&                  
     }
 
     m_DefaultPipeline = {Renderer.GetPsoCacheAccessor(GraphicsDesc), m_OutputFlags};
-    m_BlendPipeline   = m_DefaultPipeline;
     m_RenderFlags     = BaseRenderFlags;
     if (!IsMainPass)
         return;
 
-    if (Renderer.GetSettings().OITLayerCount > 0)
+    // Conventional blending writes foreground depth and motion. OIT accumulates color only.
+    static_assert(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR == 0 && RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR == 1);
+    const bool           UseOIT    = Renderer.GetSettings().OITLayerCount > 0;
+    GraphicsPipelineDesc BlendDesc = GraphicsDesc;
+    BlendDesc.NumRenderTargets     = UseOIT ? 1 : 2;
+    for (Uint32 Index = BlendDesc.NumRenderTargets; Index < GraphicsDesc.NumRenderTargets; ++Index)
     {
-        m_BlendPipeline.OutputFlags &= RadientTesseraGeometryRenderer::OITOutputFlags;
-        if (!IsVulkanDevice && m_BlendPipeline.OutputFlags != m_DefaultPipeline.OutputFlags)
-        {
-            GraphicsPipelineDesc BlendDesc = GraphicsDesc;
-            SetGBufferWriteMasks(BlendDesc, m_BlendPipeline.OutputFlags);
-            m_BlendPipeline.PSOCache = Renderer.GetPsoCacheAccessor(BlendDesc);
-        }
+        BlendDesc.RTVFormats[Index] = TEX_FORMAT_UNKNOWN;
     }
+    PBR_Renderer::PSO_FLAGS BlendOutputs = RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR);
+    if (!UseOIT)
+    {
+        BlendOutputs |= RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
+    }
+    m_TransparentPipeline = {Renderer.GetPsoCacheAccessor(BlendDesc), m_OutputFlags & BlendOutputs};
 
     GraphicsDesc.RasterizerDesc.FillMode = FILL_MODE_WIREFRAME;
     m_WireframePSOCache                  = Renderer.GetPsoCacheAccessor(GraphicsDesc);

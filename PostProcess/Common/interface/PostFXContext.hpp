@@ -79,10 +79,10 @@ public:
         /// Current depth buffer
         ITextureView* pCurrDepthBufferSRV = nullptr;
 
-        /// Previous depth buffer
+        /// Previous depth buffer. Pass null to retain the depth saved by StoreDepthHistory().
         ITextureView* pPrevDepthBufferSRV = nullptr;
 
-        /// Shader resource view of the motion vectors.
+        /// Motion vectors. Pass null to skip computing closest motion.
         ITextureView* pMotionVectorsSRV = nullptr;
 
         /// Current camera settings
@@ -137,6 +137,15 @@ public:
     void PrepareResources(IRenderDevice* pDevice, const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags);
 
     void Execute(const RenderAttributes& RenderAttribs);
+
+    /// Saves depth for subsequent temporal passes. Call after Execute() and before modifying the depth buffer.
+    void StoreDepthHistory(IDeviceContext* pContext, ITextureView* pDepthSRV);
+
+    /// Recomputes depth in the previous camera's projection after additional geometry has been rendered.
+    void ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV);
+
+    /// Refreshes the motion of the closest surface after additional geometry has been rendered.
+    void ComputeClosestMotion(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMotionVectorsSRV);
 
     bool IsPSOsReady() const;
 
@@ -193,11 +202,7 @@ private:
 
     enum RESOURCE_IDENTIFIER : Uint32
     {
-        RESOURCE_IDENTIFIER_INPUT_CURR_DEPTH = 0,
-        RESOURCE_IDENTIFIER_INPUT_PREV_DEPTH,
-        RESOURCE_IDENTIFIER_INPUT_MOTION_VECTORS,
-        RESOURCE_IDENTIFIER_INPUT_LAST = RESOURCE_IDENTIFIER_INPUT_MOTION_VECTORS,
-        RESOURCE_IDENTIFIER_CONSTANT_BUFFER,
+        RESOURCE_IDENTIFIER_CONSTANT_BUFFER = 0,
         RESOURCE_IDENTIFIER_INDEX_BUFFER_INTERMEDIATE,
         RESOURCE_IDENTIFIER_SOBOL_BUFFER,
         RESOURCE_IDENTIFIER_SCRAMBLING_TILE_BUFFER,
@@ -212,12 +217,6 @@ private:
     bool PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags);
 
     void ComputeBlueNoiseTexture(const RenderAttributes& RenderAttribs);
-
-    void ComputeReprojectedDepth(const RenderAttributes& RenderAttribs);
-
-    void ComputeClosestMotion(const RenderAttributes& RenderAttribs);
-
-    void ComputePreviousDepth(const RenderAttributes& RenderAttribs);
 
     RenderTechnique& GetRenderTechnique(RENDER_TECH RenderTech, FEATURE_FLAGS FeatureFlags, TEXTURE_FORMAT TextureFormat);
 

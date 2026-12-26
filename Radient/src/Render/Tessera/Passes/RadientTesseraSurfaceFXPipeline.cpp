@@ -92,7 +92,7 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Execute(IRenderDevice*          
                                                         const RadientFrameRenderTargets& Targets,
                                                         bool                             ResetTemporalHistory)
 {
-    if (pContext == nullptr || (!m_SSR.Enabled && !m_SSAO.Enabled))
+    if (pContext == nullptr || !IsEnabled())
         return RADIENT_STATUS_OK;
 
     ITextureView* const pDepthSRV         = Targets.GetDepthSRV();

@@ -25,19 +25,9 @@
  */
 
 #include "Render/Tessera/Passes/RadientTesseraOITAttenuationPass.hpp"
-#include "Render/Tessera/RadientTesseraGeometryRenderer.hpp"
-
-#include <array>
 
 namespace Diligent
 {
-
-namespace
-{
-
-constexpr const auto& OITBlendTargets = RadientTesseraGeometryRenderer::OITBlendTargets;
-
-} // namespace
 
 RADIENT_STATUS RadientTesseraOITAttenuationPass::Prepare(const PBR_Renderer& Renderer)
 {
@@ -46,36 +36,25 @@ RADIENT_STATUS RadientTesseraOITAttenuationPass::Prepare(const PBR_Renderer& Ren
     if (m_pPSO != nullptr)
         return RADIENT_STATUS_OK;
 
-    std::array<TEXTURE_FORMAT, OITBlendTargets.size()> Formats;
-    for (size_t i = 0; i < OITBlendTargets.size(); ++i)
-    {
-        Formats[i] = RadientFrameRenderTargets::GetGBufferFormat(OITBlendTargets[i]);
-    }
-    Renderer.CreateApplyOITAttenuationPSO(Formats.data(), static_cast<Uint32>(Formats.size()), ~0u, TEX_FORMAT_UNKNOWN, &m_pPSO);
+    const TEXTURE_FORMAT Format = RadientFrameRenderTargets::GetGBufferFormat(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR);
+    Renderer.CreateApplyOITAttenuationPSO(&Format, 1, ~0u, TEX_FORMAT_UNKNOWN, &m_pPSO);
     return m_pPSO != nullptr ? RADIENT_STATUS_OK : RADIENT_STATUS_FAILED;
 }
 
 RADIENT_STATUS RadientTesseraOITAttenuationPass::Execute(IDeviceContext*                  pContext,
                                                          const PBR_Renderer&              Renderer,
-                                                         const RadientFrameRenderTargets& Targets) const
+                                                         const RadientFrameRenderTargets& Targets,
+                                                         ITextureView*                    pSceneColorRTV) const
 {
     if (pContext == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
     IShaderResourceBinding* const pSRB = Targets.GetOITAttenuationSRB();
-    if (m_pPSO == nullptr || pSRB == nullptr)
+    if (m_pPSO == nullptr || pSRB == nullptr || pSceneColorRTV == nullptr)
         return RADIENT_STATUS_OUT_OF_DATE;
 
-    std::array<ITextureView*, OITBlendTargets.size()> RTVs;
-    for (size_t i = 0; i < OITBlendTargets.size(); ++i)
-    {
-        RTVs[i] = Targets.GetGBufferRTV(OITBlendTargets[i]);
-        if (RTVs[i] == nullptr)
-            return RADIENT_STATUS_OUT_OF_DATE;
-    }
-
     // Replace the tail RTV before ApplyOITAttenuation transitions both OIT resources for sampling.
-    pContext->SetRenderTargets(static_cast<Uint32>(RTVs.size()), RTVs.data(), nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->SetRenderTargets(1, &pSceneColorRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     Renderer.ApplyOITAttenuation(pContext, m_pPSO, pSRB);
     return RADIENT_STATUS_OK;
 }

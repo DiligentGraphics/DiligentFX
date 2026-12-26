@@ -82,6 +82,47 @@ TEST(RadientMeshRenderingGPUTest, SelectsPrimitivesOnSharedMesh)
     Check(RADIENT_ALL_PRIMITIVES, RADIENT_ALL_PRIMITIVES);
 }
 
+// Overlap the same red and blue meshes at opposite depths so either batch
+// order exposes a missing depth write. SSAO must not affect either pair.
+TEST(RadientMeshRenderingGPUTest, PreservesTransparentDepthWithSSAO)
+{
+    GPUTestingEnvironment::ScopedReset AutoReset;
+    QuadSetups                         Setups;
+    Setups[0].Color       = {1.f, 0.f, 0.f, 1.f};
+    Setups[1].Color       = {0.f, 0.f, 1.f, 1.f};
+    Setups[0].SurfaceMode = RADIENT_MATERIAL_SURFACE_MODE_TRANSPARENT;
+    Setups[1].SurfaceMode = RADIENT_MATERIAL_SURFACE_MODE_TRANSPARENT;
+
+    RadientQuadTestScene Scene;
+    ASSERT_NO_FATAL_FAILURE(Scene.Initialize(Setups));
+
+    RefCntAutoPtr<IRadientSceneWriter> pWriter;
+    ASSERT_EQ(Scene.pEngine->CreateSceneWriter(Scene.pScene, &pWriter), RADIENT_STATUS_OK);
+    for (Uint32 Index = 0; Index < 2; ++Index)
+    {
+        RadientTransform Transform;
+        ASSERT_EQ(Scene.pScene->GetLocalTransform(Scene.Entities[Index], Transform), RADIENT_STATUS_OK);
+        Transform.Position.z = 0.5f;
+        ASSERT_EQ(pWriter->SetLocalTransform(Scene.Entities[Index + 2], Transform), RADIENT_STATUS_OK);
+        ASSERT_EQ(pWriter->SetMesh(Scene.Entities[Index + 2], {Scene.Meshes[1 - Index]}), RADIENT_STATUS_OK);
+    }
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    SampledColors Reference;
+    ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Reference));
+    ASSERT_GT(Reference[0][2], Reference[0][0]);
+    ASSERT_GT(Reference[1][0], Reference[1][2]);
+
+    RadientSSAODesc SSAO;
+    SSAO.Enabled = True;
+    ASSERT_EQ(Scene.pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    SampledColors Colors;
+    ASSERT_NO_FATAL_FAILURE(Scene.ReadColors(Colors));
+    ExpectSameColor(Colors[0], Reference[0]);
+    ExpectSameColor(Colors[1], Reference[1]);
+}
+
 // Positions, UVs, and vertex colors occupy renderer slots 0, 2, and 4.
 // The pool stores these as consecutive elements 0, 1, and 2. Compare two such meshes
 // against quads with the same colors supplied entirely through their materials.

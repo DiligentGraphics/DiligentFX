@@ -62,6 +62,9 @@ public:
 
     float2 GetCameraJitter() const noexcept;
 
+    bool NeedsReprojectedDepth() const noexcept { return m_TemporalAntiAliasingEnabled; }
+    bool NeedsClosestMotion() const noexcept { return m_TemporalAntiAliasingEnabled || (m_DepthOfFieldEnabled && m_DepthOfField.TemporalSmoothing); }
+
 private:
     std::unique_ptr<TemporalAntiAliasing> m_pTemporalAntiAliasing;
     std::unique_ptr<DepthOfField>         m_pDepthOfField;
