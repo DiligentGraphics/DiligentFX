@@ -356,7 +356,10 @@ RadientTesseraGeometryPass::ExecutionResult RadientTesseraGeometryPass::Execute(
         {
             const RADIENT_STATUS Status = DrawBatch(Context, BatchEntry.second, pFilter);
             if (Status != RADIENT_STATUS_OK)
-                return {Status, Context.Result.DrawStatus};
+            {
+                Context.Result.PassStatus = Status;
+                return Context.Result;
+            }
         }
     }
 
@@ -514,7 +517,7 @@ RadientTesseraGeometryPass::PendingDraw* RadientTesseraGeometryPass::BeginMultiD
 void RadientTesseraGeometryPass::FlushDraws(DrawContext& Context)
 {
     Context.MappedData.Unmap();
-    const RADIENT_STATUS Status = RenderPendingDraws(Context.pContext, Context.Bindings);
+    const RADIENT_STATUS Status = RenderPendingDraws(Context);
     Context.Result.PassStatus   = CombineDependencyStatus(Context.Result.PassStatus, Status);
     ClearPendingDraws();
     Context.BufferOffset = 0;
@@ -685,12 +688,12 @@ RADIENT_STATUS RadientTesseraGeometryPass::DrawState::BindBatch(IDeviceContext* 
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext* pContext,
-                                                              DrawState&      State)
+RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(DrawContext& Context)
 {
     VERIFY(m_NativeMultiDrawSupported != DEVICE_FEATURE_STATE_OPTIONAL,
            "Native multi-draw support has not been initialized");
-    const bool NativeMultiDrawSupported = m_NativeMultiDrawSupported == DEVICE_FEATURE_STATE_ENABLED;
+    const bool            NativeMultiDrawSupported = m_NativeMultiDrawSupported == DEVICE_FEATURE_STATE_ENABLED;
+    IDeviceContext* const pContext                 = Context.pContext;
 
     for (const PendingDraw& Pending : m_PendingDraws)
     {
@@ -700,7 +703,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext* pC
 
         const DrawableBatch& Batch = *Pending.pBatch;
 
-        const RADIENT_STATUS BindStatus = State.BindBatch(pContext, Batch, Pending.PrimitiveAttribsOffset);
+        const RADIENT_STATUS BindStatus = Context.Bindings.BindBatch(pContext, Batch, Pending.PrimitiveAttribsOffset);
         if (BindStatus != RADIENT_STATUS_OK)
             return BindStatus;
 
@@ -763,6 +766,7 @@ RADIENT_STATUS RadientTesseraGeometryPass::RenderPendingDraws(IDeviceContext* pC
                 }
             }
         }
+        Context.Result.RenderedDrawables = true;
     }
 
     return RADIENT_STATUS_OK;

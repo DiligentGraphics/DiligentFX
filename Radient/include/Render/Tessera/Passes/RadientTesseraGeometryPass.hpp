@@ -101,6 +101,9 @@ public:
         // Aggregates only batch and drawable issues. OK means none were reported,
         // including when the pass stopped before processing any drawables.
         RADIENT_STATUS DrawStatus = RADIENT_STATUS_OK;
+
+        // At least one draw was submitted, even if a later batch failed.
+        bool RenderedDrawables = false;
     };
 
     // Draw the selected lists into the currently bound render targets, sharing
@@ -227,8 +230,7 @@ private:
     PendingDraw*   BeginMultiDraw(DrawContext& Context, const DrawableBatch& Batch);
     void           FlushDraws(DrawContext& Context);
     void           ClearPendingDraws();
-    RADIENT_STATUS RenderPendingDraws(IDeviceContext* pContext,
-                                      DrawState&      State);
+    RADIENT_STATUS RenderPendingDraws(DrawContext& Context);
 
     bool ShouldBuildBatches(RadientDrawListType Type) const noexcept;
     void SyncDrawablePassData(RadientTesseraGeometryRenderer&    Renderer,

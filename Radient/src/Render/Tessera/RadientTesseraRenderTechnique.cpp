@@ -420,7 +420,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
 
         FrameStatus = CombineDependencyStatus(FrameStatus, Result.PassStatus);
         FrameStatus = CombineDependencyStatus(FrameStatus, Result.DrawStatus);
-        return Result.PassStatus;
+        return Result;
     };
 
     ExecuteGeometryPass(SceneState.GeometryPass, {RadientDrawListType::Opaque, RadientDrawListType::Masked}, m_pFrameSRB);
@@ -438,6 +438,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return FrameStatus;
 
+    bool DepthAndMotionChanged = false;
     if (!SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty())
     {
         ITextureView* pColorRTV = ViewState.PostFX.GetComposedColorRTV();
@@ -454,7 +455,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
             if (TransparentStatus == RADIENT_STATUS_OK)
             {
                 // A skipped batch does not invalidate the layers collected for other geometry.
-                TransparentStatus = ExecuteGeometryPass(SceneState.OITLayersPass, {RadientDrawListType::Transparent}, m_pFrameSRB);
+                TransparentStatus = ExecuteGeometryPass(SceneState.OITLayersPass, {RadientDrawListType::Transparent}, m_pFrameSRB).PassStatus;
             }
             if (TransparentStatus == RADIENT_STATUS_OK)
             {
@@ -462,21 +463,23 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
             }
         }
 
+        // Debug views can bypass OIT layer collection while retaining the single-target PSO.
+        const bool WriteMotionVectors = Renderer.GetSettings().OITLayerCount == 0;
         if (TransparentStatus == RADIENT_STATUS_OK)
         {
-            // Debug views can bypass OIT layer collection while retaining the single-target PSO.
-            const bool WriteMotionVectors = Renderer.GetSettings().OITLayerCount == 0;
-            TransparentStatus             = ViewState.FrameTargets.BindTransparent(Context.pContext, pColorRTV, WriteMotionVectors);
+            TransparentStatus = ViewState.FrameTargets.BindTransparent(Context.pContext, pColorRTV, WriteMotionVectors);
         }
         FrameStatus = CombineDependencyStatus(FrameStatus, TransparentStatus);
         if (TransparentStatus == RADIENT_STATUS_OK)
         {
-            ExecuteGeometryPass(SceneState.GeometryPass, {RadientDrawListType::Transparent}, SceneState.UseOIT ? m_pTransparentFrameSRB : m_pFrameSRB);
+            const RadientTesseraGeometryPass::ExecutionResult Result = ExecuteGeometryPass(
+                SceneState.GeometryPass, {RadientDrawListType::Transparent}, SceneState.UseOIT ? m_pTransparentFrameSRB : m_pFrameSRB);
+            DepthAndMotionChanged = WriteMotionVectors && Result.RenderedDrawables;
         }
     }
 
     const RADIENT_STATUS ImageFXStatus = ViewState.PostFX.ExecuteImageFX(
-        Context.pDevice, Context.pContext, ViewState.FrameTargets, ResetTemporalHistory);
+        Context.pDevice, Context.pContext, ViewState.FrameTargets, ResetTemporalHistory, DepthAndMotionChanged);
     return CombineDependencyStatus(FrameStatus, ImageFXStatus);
 }
 

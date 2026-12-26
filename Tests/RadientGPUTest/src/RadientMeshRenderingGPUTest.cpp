@@ -123,6 +123,45 @@ TEST(RadientMeshRenderingGPUTest, PreservesTransparentDepthWithSSAO)
     ExpectSameColor(Colors[1], Reference[1]);
 }
 
+// SSAO and TAA can share temporal inputs when the only transparent quad is hidden.
+TEST(RadientMeshRenderingGPUTest, SkipsTemporalRefreshForHiddenTransparency)
+{
+    GPUTestingEnvironment::ScopedReset AutoReset;
+    QuadSetups                         Setups;
+    Setups[0].SurfaceMode = RADIENT_MATERIAL_SURFACE_MODE_TRANSPARENT;
+    RadientQuadTestScene Scene;
+    ASSERT_NO_FATAL_FAILURE(Scene.Initialize(Setups));
+
+    RadientSSAODesc SSAO;
+    SSAO.Enabled = True;
+    ASSERT_EQ(Scene.pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
+    RadientTemporalAntiAliasingDesc TAA;
+    TAA.Enabled = True;
+    ASSERT_EQ(Scene.pView->SetTemporalAntiAliasing(TAA), RADIENT_STATUS_OK);
+
+    // The quads use indexed draws, so Draw counts only full-screen passes.
+    const auto CountFullscreenDraws = [&Scene]() {
+        const Uint32 Before = Scene.pContext->GetStats().CommandCounters.Draw;
+        EXPECT_EQ(Scene.RenderFrame(), RADIENT_STATUS_OK);
+        return Scene.pContext->GetStats().CommandCounters.Draw - Before;
+    };
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    const Uint32 Visible = CountFullscreenDraws();
+
+    RefCntAutoPtr<IRadientSceneWriter> pWriter;
+    ASSERT_EQ(Scene.pEngine->CreateSceneWriter(Scene.pScene, &pWriter), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetEntityOwnVisibility(Scene.Entities[0], False), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    const Uint32 Hidden = CountFullscreenDraws();
+
+    ASSERT_EQ(pWriter->RemoveComponent(Scene.Entities[0], RADIENT_COMPONENT_TYPE_MESH_RENDERER), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_NO_FATAL_FAILURE(Scene.RenderUntilReady());
+    EXPECT_EQ(Hidden, CountFullscreenDraws());
+    EXPECT_GT(Visible, Hidden);
+}
+
 // Positions, UVs, and vertex colors occupy renderer slots 0, 2, and 4.
 // The pool stores these as consecutive elements 0, 1, and 2. Compare two such meshes
 // against quads with the same colors supplied entirely through their materials.

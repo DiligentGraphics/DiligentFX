@@ -66,7 +66,8 @@ public:
     RADIENT_STATUS ExecuteImageFX(IRenderDevice*                   pDevice,
                                   IDeviceContext*                  pDeviceContext,
                                   const RadientFrameRenderTargets& FrameTargets,
-                                  bool                             ResetTemporalHistory);
+                                  bool                             ResetTemporalHistory,
+                                  bool                             DepthAndMotionChanged);
 
     /// Transparent geometry blends directly into the HDR result of surface composition.
     ITextureView* GetComposedColorRTV() const
@@ -94,7 +95,8 @@ private:
     RADIENT_STATUS ExecuteContext(IRenderDevice*                   pDevice,
                                   IDeviceContext*                  pDeviceContext,
                                   const RadientFrameRenderTargets& FrameTargets,
-                                  ITextureView*                    pPrevDepthSRV);
+                                  ITextureView*                    pPrevDepthSRV,
+                                  bool                             ComputeClosestMotion);
 
     // Retain resources while effects are disabled, but only expose a context prepared for this frame.
     PostFXContext* GetActiveContext() const { return m_ContextRequired ? m_pContext.get() : nullptr; }
@@ -109,7 +111,6 @@ private:
     RadientTesseraCompositionPass   m_FinalCompositionPass;
     bool                            m_UseIntermediateColor  = false;
     bool                            m_HasOpaqueDepthHistory = false;
-    bool                            m_RefreshTemporalInputs = false;
 };
 
 } // namespace Diligent
