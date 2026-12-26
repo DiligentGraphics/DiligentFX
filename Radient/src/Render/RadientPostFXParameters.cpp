@@ -34,6 +34,25 @@ namespace Diligent
 namespace RadientPostFX
 {
 
+RADIENT_STATUS ToRadientStatus(POST_FX_EXECUTION_STATUS Status)
+{
+    switch (Status)
+    {
+        case POST_FX_EXECUTION_STATUS_READY:
+            return RADIENT_STATUS_OK;
+
+        case POST_FX_EXECUTION_STATUS_PENDING:
+            return RADIENT_STATUS_PENDING;
+
+        case POST_FX_EXECUTION_STATUS_FAILED:
+            return RADIENT_STATUS_FAILED;
+
+        default:
+            UNEXPECTED("Unexpected post-FX execution status");
+            return RADIENT_STATUS_INVALID_OPERATION;
+    }
+}
+
 namespace
 {
 

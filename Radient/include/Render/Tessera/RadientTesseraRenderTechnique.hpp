@@ -28,11 +28,11 @@
 
 #include "Render/Tessera/Passes/RadientTesseraGeometryPass.hpp"
 #include "Render/Tessera/Passes/RadientTesseraOITAttenuationPass.hpp"
-#include "Render/Tessera/Passes/RadientTesseraPostProcessPipeline.hpp"
 #include "Render/Tessera/Passes/RadientTesseraSkyboxPass.hpp"
 #include "Render/RadientRenderTechnique.hpp"
 #include "Render/Tessera/RadientTesseraDrawableCache.hpp"
 #include "Render/Tessera/RadientTesseraGeometryRenderer.hpp"
+#include "Render/Tessera/RadientTesseraPostFX.hpp"
 
 #include "RefCntAutoPtr.hpp"
 #include "ThreadPool.h"
@@ -92,15 +92,14 @@ private:
 
     struct ViewRenderState
     {
-        ViewRenderState(IRadientView* pView, float PostFXTransitionDuration) :
-            WeakView{pView},
-            PostProcessPipeline{PostFXTransitionDuration}
+        explicit ViewRenderState(IRadientView* pView) :
+            WeakView{pView}
         {}
 
-        RefCntWeakPtr<IRadientView>       WeakView;
-        RadientFrameRenderTargets         FrameTargets;
-        RadientTesseraFrameHistory        FrameHistory;
-        RadientTesseraPostProcessPipeline PostProcessPipeline;
+        RefCntWeakPtr<IRadientView> WeakView;
+        RadientFrameRenderTargets   FrameTargets;
+        RadientTesseraFrameHistory  FrameHistory;
+        RadientTesseraPostFX        PostFX;
     };
 
     SceneRenderState* FindSceneRenderState(const IRadientScene* pScene);

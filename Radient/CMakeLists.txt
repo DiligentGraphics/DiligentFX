@@ -63,16 +63,19 @@ set(SOURCE
     src/Render/RadientRenderTargetImpl.cpp
     src/Render/RadientPreviewMaterialGenerator.cpp
     src/Render/RadientTextureRenderer.cpp
+    src/Render/Tessera/Passes/RadientTesseraCompositionPass.cpp
     src/Render/Tessera/Passes/RadientTesseraGeometryPass.cpp
+    src/Render/Tessera/Passes/RadientTesseraImageFXPipeline.cpp
     src/Render/Tessera/Passes/RadientTesseraOITAttenuationPass.cpp
-    src/Render/Tessera/Passes/RadientTesseraPostProcessPipeline.cpp
     src/Render/Tessera/Passes/RadientTesseraSkyboxPass.cpp
+    src/Render/Tessera/Passes/RadientTesseraSurfaceFXPipeline.cpp
     src/Render/Tessera/RadientTesseraDrawableCache.cpp
     src/Render/Tessera/RadientTesseraFrameHistory.cpp
     src/Render/Tessera/RadientTesseraGeometryRenderer.cpp
     src/Render/Tessera/RadientTesseraBufferSuballocator.cpp
     src/Render/Tessera/RadientTesseraMaterialCache.cpp
     src/Render/Tessera/RadientTesseraMorphData.cpp
+    src/Render/Tessera/RadientTesseraPostFX.cpp
     src/Render/Tessera/RadientTesseraRenderTechnique.cpp
     src/Render/Tessera/RadientTesseraSkinData.cpp
     src/Scene/Components/RadientMaterialBindingsStorage.cpp
@@ -160,16 +163,19 @@ set(INCLUDE
     include/Scene/RadientSceneImpl.hpp
     include/Scene/RadientSceneState.hpp
     include/Scene/RadientSceneWriterImpl.hpp
+    include/Render/Tessera/Passes/RadientTesseraCompositionPass.hpp
     include/Render/Tessera/Passes/RadientTesseraGeometryPass.hpp
+    include/Render/Tessera/Passes/RadientTesseraImageFXPipeline.hpp
     include/Render/Tessera/Passes/RadientTesseraOITAttenuationPass.hpp
-    include/Render/Tessera/Passes/RadientTesseraPostProcessPipeline.hpp
     include/Render/Tessera/Passes/RadientTesseraSkyboxPass.hpp
+    include/Render/Tessera/Passes/RadientTesseraSurfaceFXPipeline.hpp
     include/Render/Tessera/RadientTesseraDrawableCache.hpp
     include/Render/Tessera/RadientTesseraFrameHistory.hpp
     include/Render/Tessera/RadientTesseraGeometryRenderer.hpp
     include/Render/Tessera/RadientTesseraBufferSuballocator.hpp
     include/Render/Tessera/RadientTesseraMaterialCache.hpp
     include/Render/Tessera/RadientTesseraMorphData.hpp
+    include/Render/Tessera/RadientTesseraPostFX.hpp
     include/Render/Tessera/RadientTesseraRenderTechnique.hpp
     include/Render/Tessera/RadientTesseraSkinData.hpp
     include/Scene/Components/RadientMorphComponentStorage.hpp

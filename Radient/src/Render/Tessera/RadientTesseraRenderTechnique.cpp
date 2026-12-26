@@ -285,14 +285,15 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         return SkyboxStatus;
     FrameStatus = CombineDependencyStatus(FrameStatus, SkyboxStatus);
 
-    RadientTesseraPostProcessPipeline::PrepareInfo PostProcessInfo{ViewState.FrameTargets, ViewDesc};
-    PostProcessInfo.pDevice                = Context.pDevice;
-    PostProcessInfo.pContext               = Context.pContext;
-    PostProcessInfo.FrameIndex             = ViewState.FrameHistory.GetFrameIndex();
-    PostProcessInfo.pFrameAttribsCB        = pPBRRenderer->GetFrameAttribsCB();
-    PostProcessInfo.pPreintegratedGGXSRV   = pPBRRenderer->GetPreintegratedGGX_SRV();
-    const RADIENT_STATUS PostProcessStatus = ViewState.PostProcessPipeline.Prepare(PostProcessInfo);
-    return CombineDependencyStatus(FrameStatus, PostProcessStatus);
+    const RADIENT_STATUS PostFXStatus = ViewState.PostFX.Prepare(
+        Context.pDevice,
+        Context.pContext,
+        ViewState.FrameTargets,
+        ViewDesc,
+        *pPBRRenderer,
+        ViewState.FrameHistory.GetFrameIndex(),
+        m_PostFXTransitionDuration);
+    return CombineDependencyStatus(FrameStatus, PostFXStatus);
 }
 
 RADIENT_STATUS RadientTesseraRenderTechnique::BeginView(const RadientRenderContext& Context)
@@ -363,7 +364,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::BeginView(const RadientRenderConte
         ViewDesc.pScene,
         ViewDesc.Camera,
         pView->GetPrefilteredEnvMapSRV(),
-        pViewState->PostProcessPipeline.GetCameraJitter(),
+        pViewState->PostFX.GetCameraJitter(),
         RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization),
     };
 
@@ -450,12 +451,9 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
         ExecuteGeometryPass(SceneState.GeometryPass, {RadientDrawListType::Transparent}, m_pFrameSRB);
     }
 
-    const RADIENT_STATUS PostProcessStatus = ViewState.PostProcessPipeline.Execute(
-        Context.pDevice,
-        Context.pContext,
-        ViewState.FrameTargets,
-        !ViewState.FrameHistory.HasCameraHistory());
-    return CombineDependencyStatus(FrameStatus, PostProcessStatus);
+    const RADIENT_STATUS PostFXStatus = ViewState.PostFX.Execute(
+        Context.pDevice, Context.pContext, ViewState.FrameTargets, !ViewState.FrameHistory.HasCameraHistory());
+    return CombineDependencyStatus(FrameStatus, PostFXStatus);
 }
 
 RADIENT_STATUS RadientTesseraRenderTechnique::RenderSkybox(IDeviceContext*                  pContext,
@@ -616,7 +614,7 @@ RadientTesseraRenderTechnique::ViewRenderState& RadientTesseraRenderTechnique::G
     if (ViewRenderState* pState = FindViewRenderState(pView))
         return *pState;
 
-    m_ViewRenderStates.push_back(std::make_unique<ViewRenderState>(pView, m_PostFXTransitionDuration));
+    m_ViewRenderStates.push_back(std::make_unique<ViewRenderState>(pView));
     return *m_ViewRenderStates.back();
 }
 

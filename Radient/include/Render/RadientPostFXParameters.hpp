@@ -46,6 +46,8 @@ namespace HLSL
 namespace RadientPostFX
 {
 
+RADIENT_STATUS ToRadientStatus(POST_FX_EXECUTION_STATUS Status);
+
 /// Converts persistent per-view settings to the corresponding Diligent PostFX parameters.
 /// Effect enablement and frame-transient parameters are controlled by the render technique.
 HLSL::ToneMappingAttribs                 MakeToneMappingAttribs(const RadientToneMappingDesc& Desc);
