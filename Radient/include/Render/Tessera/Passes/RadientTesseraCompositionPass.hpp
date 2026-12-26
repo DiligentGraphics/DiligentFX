@@ -82,6 +82,7 @@ public:
     /// Drop references to inactive inputs while retaining the intermediate HDR target.
     void ReleaseBindings()
     {
+        m_pColorVar = nullptr;
         m_pSRB.Release();
         m_pPSO.Release();
     }
@@ -134,10 +135,10 @@ private:
     PipelineDesc                          m_Pipeline;
     RefCntAutoPtr<IPipelineState>         m_pPSO;
     RefCntAutoPtr<IShaderResourceBinding> m_pSRB;
+    IShaderResourceVariable*              m_pColorVar                 = nullptr; // Owned by m_pSRB.
     Uint32                                m_TargetVersion             = ~Uint32{0};
     IBuffer*                              m_pBoundFrameAttribsCB      = nullptr;
     ITextureView*                         m_pBoundPreintegratedGGXSRV = nullptr;
-    ITextureView*                         m_pBoundColorSRV            = nullptr;
     ITextureView*                         m_pBoundSSRSRV              = nullptr;
     ITextureView*                         m_pBoundSSAOSRV             = nullptr;
 };

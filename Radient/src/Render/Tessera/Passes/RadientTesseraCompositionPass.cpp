@@ -214,7 +214,6 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
         m_TargetVersion != Targets.GetVersion() ||
         m_pBoundFrameAttribsCB != pFrameAttribsCB ||
         m_pBoundPreintegratedGGXSRV != pPreintegratedGGXSRV ||
-        m_pBoundColorSRV != Info.pColorSRV ||
         m_pBoundSSRSRV != Info.Surface.pSSRSRV ||
         m_pBoundSSAOSRV != Info.Surface.pSSAOSRV)
     {
@@ -241,12 +240,6 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
                 return RADIENT_STATUS_INVALID_OPERATION;
             pFrameAttribsVar->Set(pFrameAttribsCB);
         }
-
-        IShaderResourceVariable* const pColorVar =
-            pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_ColorBuffer");
-        if (pColorVar == nullptr)
-            return RADIENT_STATUS_INVALID_OPERATION;
-        pColorVar->Set(Info.pColorSRV);
 
         if (m_Pipeline.SSAOEnabled)
         {
@@ -282,14 +275,21 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
             }
         }
 
+        IShaderResourceVariable* const pColorVar = pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_ColorBuffer");
+        if (pColorVar == nullptr)
+            return RADIENT_STATUS_INVALID_OPERATION;
+
         m_pSRB                      = std::move(pSRB);
+        m_pColorVar                 = pColorVar;
         m_TargetVersion             = Targets.GetVersion();
         m_pBoundFrameAttribsCB      = pFrameAttribsCB;
         m_pBoundPreintegratedGGXSRV = pPreintegratedGGXSRV;
-        m_pBoundColorSRV            = Info.pColorSRV;
         m_pBoundSSRSRV              = Info.Surface.pSSRSRV;
         m_pBoundSSAOSRV             = Info.Surface.pSSAOSRV;
     }
+
+    // TAA alternates between two history textures when it is the last image effect.
+    m_pColorVar->Set(Info.pColorSRV);
 
     if (m_Pipeline.GridFlags != RADIENT_GRID_FLAG_NONE)
     {
@@ -359,8 +359,10 @@ RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePip
     if (pPS == nullptr)
         return {};
 
-    const ShaderResourceVariableDesc GridDepth{
-        SHADER_TYPE_PIXEL, "g_GridDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU};
+    const ShaderResourceVariableDesc DynamicVars[] = {
+        {SHADER_TYPE_PIXEL, "g_ColorBuffer", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_GridDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU},
+    };
 
     ImmutableSamplerDesc PreintegratedGGXSampler;
     if (Desc.SSREnabled)
@@ -374,8 +376,8 @@ RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePip
     PSOCI.PSODesc.Name                                       = "Radient composition PSO";
     PSOCI.PSODesc.PipelineType                               = PIPELINE_TYPE_GRAPHICS;
     PSOCI.PSODesc.ResourceLayout.DefaultVariableType         = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE;
-    PSOCI.PSODesc.ResourceLayout.Variables                   = GridEnabled ? &GridDepth : nullptr;
-    PSOCI.PSODesc.ResourceLayout.NumVariables                = GridEnabled ? 1u : 0u;
+    PSOCI.PSODesc.ResourceLayout.Variables                   = DynamicVars;
+    PSOCI.PSODesc.ResourceLayout.NumVariables                = GridEnabled ? 2u : 1u;
     PSOCI.PSODesc.ResourceLayout.ImmutableSamplers           = Desc.SSREnabled ? &PreintegratedGGXSampler : nullptr;
     PSOCI.PSODesc.ResourceLayout.NumImmutableSamplers        = Desc.SSREnabled ? 1u : 0u;
     PSOCI.GraphicsPipeline.NumRenderTargets                  = 1;
@@ -397,7 +399,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::Execute(IDeviceContext* pContext, 
         return RADIENT_STATUS_OK;
 
     if (m_pPSO == nullptr || m_pSRB == nullptr ||
-        m_TargetVersion != Targets.GetVersion() || m_pBoundColorSRV != pColorSRV)
+        m_TargetVersion != Targets.GetVersion() || m_pColorVar->Get() != pColorSRV)
     {
         return RADIENT_STATUS_OUT_OF_DATE;
     }
