@@ -39,21 +39,25 @@ static constexpr BIND_FLAGS GBufferBindFlags = BIND_RENDER_TARGET | BIND_SHADER_
 
 TEXTURE_FORMAT RadientFrameRenderTargets::GetGBufferFormat(IRenderDevice* pDevice, GBufferTarget Target) noexcept
 {
+    const auto SelectFormat = [pDevice](TEXTURE_FORMAT Preferred, TEXTURE_FORMAT Fallback) {
+        if (pDevice == nullptr)
+            return Fallback;
+
+        const BIND_FLAGS BindFlags = pDevice->GetTextureFormatInfoExt(Preferred).BindFlags;
+        return (BindFlags & GBufferBindFlags) == GBufferBindFlags ? Preferred : Fallback;
+    };
+
     switch (Target)
     {
         case GBUFFER_TARGET_SCENE_COLOR: return TEX_FORMAT_RGBA16_FLOAT;
         case GBUFFER_TARGET_MOTION_VECTOR: return TEX_FORMAT_RG16_FLOAT;
         case GBUFFER_TARGET_NORMAL:
             // SNORM16 gives octahedral normals uniform precision across the full [-1, 1] range.
-            return pDevice != nullptr && (pDevice->GetTextureFormatInfoExt(TEX_FORMAT_RG16_SNORM).BindFlags & GBufferBindFlags) == GBufferBindFlags ?
-                TEX_FORMAT_RG16_SNORM :
-                TEX_FORMAT_RG16_FLOAT;
+            return SelectFormat(TEX_FORMAT_RG16_SNORM, TEX_FORMAT_RG16_FLOAT);
         case GBUFFER_TARGET_SSR_RESPONSE: return TEX_FORMAT_RGBA8_UNORM;
         case GBUFFER_TARGET_REMAINING_LIGHTING:
             // R11G11B10 render target support is optional on WebGPU.
-            return pDevice != nullptr && (pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R11G11B10_FLOAT).BindFlags & BIND_RENDER_TARGET) != 0 ?
-                TEX_FORMAT_R11G11B10_FLOAT :
-                TEX_FORMAT_RGBA16_FLOAT;
+            return SelectFormat(TEX_FORMAT_R11G11B10_FLOAT, TEX_FORMAT_RGBA16_FLOAT);
 
         default:
             UNEXPECTED("Unexpected Radient G-buffer target");
