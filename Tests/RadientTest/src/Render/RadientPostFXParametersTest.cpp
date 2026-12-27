@@ -192,7 +192,7 @@ TEST(RadientPostFXParametersTest, ConvertsSSRParameters)
     EXPECT_FLOAT_EQ(Attribs.TemporalVarianceStabilityFactor, Desc.TemporalVarianceStabilityFactor);
     EXPECT_FLOAT_EQ(Attribs.BilateralCleanupSpatialSigmaFactor, Desc.BilateralCleanupSpatialSigmaFactor);
     EXPECT_EQ(Attribs.IsRoughnessPerceptual, TRUE);
-    EXPECT_EQ(Attribs.RoughnessChannel, 0u);
+    EXPECT_EQ(Attribs.RoughnessChannel, 3u);
     EXPECT_FLOAT_EQ(Attribs.AlphaInterpolation, 1.f);
 }
 

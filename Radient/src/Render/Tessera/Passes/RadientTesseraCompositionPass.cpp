@@ -36,7 +36,6 @@
 #include "HashUtils.hpp"
 #include "MapHelper.hpp"
 #include "ShaderMacroHelper.hpp"
-#include "CommonlyUsedStates.h"
 
 #include <utility>
 
@@ -92,8 +91,6 @@ RADIENT_STATUS RadientTesseraCompositionPass::Prepare(IRenderDevice* pDevice, ID
     PipelineDesc Desc;
     Desc.SSAOEnabled = Info.Surface.pSSAOSRV != nullptr;
     Desc.SSREnabled  = Info.Surface.pSSRSRV != nullptr;
-    if (Desc.SSREnabled && Info.Surface.pPreintegratedGGXSRV == nullptr)
-        return RADIENT_STATUS_INVALID_OPERATION;
 
     if (m_Output == Output::IntermediateHDR)
     {
@@ -218,13 +215,11 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareOutputAttribs(IRenderDevice
 
 RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo& Info)
 {
-    const RadientFrameRenderTargets& Targets              = Info.Targets;
-    IBuffer* const                   pFrameAttribsCB      = m_Pipeline.UsesFrameAttribs() ? Info.pFrameAttribsCB : nullptr;
-    ITextureView* const              pPreintegratedGGXSRV = m_Pipeline.SSREnabled ? Info.Surface.pPreintegratedGGXSRV : nullptr;
+    const RadientFrameRenderTargets& Targets         = Info.Targets;
+    IBuffer* const                   pFrameAttribsCB = m_Pipeline.UsesPostProcessAttribs() ? Info.pFrameAttribsCB : nullptr;
     if (m_pSRB == nullptr ||
         m_TargetVersion != Targets.GetVersion() ||
         m_pBoundFrameAttribsCB != pFrameAttribsCB ||
-        m_pBoundPreintegratedGGXSRV != pPreintegratedGGXSRV ||
         m_pBoundSSRSRV != Info.Surface.pSSRSRV ||
         m_pBoundSSAOSRV != Info.Surface.pSSAOSRV)
     {
@@ -234,17 +229,14 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
             return RADIENT_STATUS_FAILED;
 
         // Keep view resources in the SRB so cached PSOs can be shared across views.
-        if (m_Pipeline.UsesPostProcessAttribs())
+        if (pFrameAttribsCB != nullptr)
         {
             IShaderResourceVariable* const pPostProcessAttribsVar =
                 pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "cbRadientPostProcessAttribs");
             if (pPostProcessAttribsVar == nullptr || m_pPostProcessAttribsCB == nullptr)
                 return RADIENT_STATUS_INVALID_OPERATION;
             pPostProcessAttribsVar->Set(m_pPostProcessAttribsCB);
-        }
 
-        if (pFrameAttribsCB != nullptr)
-        {
             IShaderResourceVariable* const pFrameAttribsVar =
                 pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "cbFrameAttribs");
             if (pFrameAttribsVar == nullptr)
@@ -270,11 +262,8 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
             };
             const TextureBinding TextureBindings[] = {
                 {"g_SSR", Info.Surface.pSSRSRV},
-                {"g_PreintegratedGGX", pPreintegratedGGXSRV},
-                {"g_SpecularIBL", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_IBL)},
-                {"g_Normal", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_NORMAL)},
-                {"g_MaterialData", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL)},
-                {"g_BaseColor", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_BASE_COLOR)},
+                {"g_SSRResponse", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_SSR_RESPONSE)},
+                {"g_RemainingLighting", Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_REMAINING_LIGHTING)},
             };
             for (const TextureBinding& Binding : TextureBindings)
             {
@@ -290,13 +279,12 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
         if (pColorVar == nullptr)
             return RADIENT_STATUS_INVALID_OPERATION;
 
-        m_pSRB                      = std::move(pSRB);
-        m_pColorVar                 = pColorVar;
-        m_TargetVersion             = Targets.GetVersion();
-        m_pBoundFrameAttribsCB      = pFrameAttribsCB;
-        m_pBoundPreintegratedGGXSRV = pPreintegratedGGXSRV;
-        m_pBoundSSRSRV              = Info.Surface.pSSRSRV;
-        m_pBoundSSAOSRV             = Info.Surface.pSSAOSRV;
+        m_pSRB                 = std::move(pSRB);
+        m_pColorVar            = pColorVar;
+        m_TargetVersion        = Targets.GetVersion();
+        m_pBoundFrameAttribsCB = pFrameAttribsCB;
+        m_pBoundSSRSRV         = Info.Surface.pSSRSRV;
+        m_pBoundSSAOSRV        = Info.Surface.pSSAOSRV;
     }
 
     // TAA alternates between two history textures when it is the last image effect.
@@ -375,22 +363,12 @@ RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePip
         {SHADER_TYPE_PIXEL, "g_GridDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU},
     };
 
-    ImmutableSamplerDesc PreintegratedGGXSampler;
-    if (Desc.SSREnabled)
-    {
-        PreintegratedGGXSampler.ShaderStages         = SHADER_TYPE_PIXEL;
-        PreintegratedGGXSampler.SamplerOrTextureName = "g_PreintegratedGGX";
-        PreintegratedGGXSampler.Desc                 = Sam_LinearClamp;
-    }
-
     GraphicsPipelineStateCreateInfo PSOCI;
     PSOCI.PSODesc.Name                                       = "Radient composition PSO";
     PSOCI.PSODesc.PipelineType                               = PIPELINE_TYPE_GRAPHICS;
     PSOCI.PSODesc.ResourceLayout.DefaultVariableType         = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE;
     PSOCI.PSODesc.ResourceLayout.Variables                   = DynamicVars;
     PSOCI.PSODesc.ResourceLayout.NumVariables                = GridEnabled ? 2u : 1u;
-    PSOCI.PSODesc.ResourceLayout.ImmutableSamplers           = Desc.SSREnabled ? &PreintegratedGGXSampler : nullptr;
-    PSOCI.PSODesc.ResourceLayout.NumImmutableSamplers        = Desc.SSREnabled ? 1u : 0u;
     PSOCI.GraphicsPipeline.NumRenderTargets                  = 1;
     PSOCI.GraphicsPipeline.RTVFormats[0]                     = Desc.OutputFormat;
     PSOCI.GraphicsPipeline.PrimitiveTopology                 = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

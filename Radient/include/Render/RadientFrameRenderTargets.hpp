@@ -48,15 +48,14 @@ public:
         GBUFFER_TARGET_SCENE_COLOR,
         GBUFFER_TARGET_MOTION_VECTOR,
         GBUFFER_TARGET_NORMAL,
-        GBUFFER_TARGET_BASE_COLOR,
-        GBUFFER_TARGET_MATERIAL,
-        GBUFFER_TARGET_IBL,
+        GBUFFER_TARGET_SSR_RESPONSE,
+        GBUFFER_TARGET_REMAINING_LIGHTING,
         GBUFFER_TARGET_COUNT
     };
 
     static constexpr TEXTURE_FORMAT DepthFormat = TEX_FORMAT_D32_FLOAT;
 
-    static TEXTURE_FORMAT GetGBufferFormat(GBufferTarget Target) noexcept;
+    static TEXTURE_FORMAT GetGBufferFormat(IRenderDevice* pDevice, GBufferTarget Target) noexcept;
     static const Char*    GetGBufferName(GBufferTarget Target) noexcept;
 
     RADIENT_STATUS Prepare(IRenderDevice* pDevice, IRadientRenderTarget& Target);

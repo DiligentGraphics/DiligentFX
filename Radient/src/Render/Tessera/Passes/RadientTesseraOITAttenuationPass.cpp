@@ -36,7 +36,7 @@ RADIENT_STATUS RadientTesseraOITAttenuationPass::Prepare(const PBR_Renderer& Ren
     if (m_pPSO != nullptr)
         return RADIENT_STATUS_OK;
 
-    const TEXTURE_FORMAT Format = RadientFrameRenderTargets::GetGBufferFormat(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR);
+    const TEXTURE_FORMAT Format = RadientFrameRenderTargets::GetGBufferFormat(Renderer.GetDevice(), RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR);
     Renderer.CreateApplyOITAttenuationPSO(&Format, 1, ~0u, TEX_FORMAT_UNKNOWN, &m_pPSO);
     return m_pPSO != nullptr ? RADIENT_STATUS_OK : RADIENT_STATUS_FAILED;
 }

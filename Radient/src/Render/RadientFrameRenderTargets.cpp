@@ -35,16 +35,19 @@
 namespace Diligent
 {
 
-TEXTURE_FORMAT RadientFrameRenderTargets::GetGBufferFormat(GBufferTarget Target) noexcept
+TEXTURE_FORMAT RadientFrameRenderTargets::GetGBufferFormat(IRenderDevice* pDevice, GBufferTarget Target) noexcept
 {
     switch (Target)
     {
         case GBUFFER_TARGET_SCENE_COLOR: return TEX_FORMAT_RGBA16_FLOAT;
         case GBUFFER_TARGET_MOTION_VECTOR: return TEX_FORMAT_RG16_FLOAT;
         case GBUFFER_TARGET_NORMAL: return TEX_FORMAT_RGBA16_FLOAT;
-        case GBUFFER_TARGET_BASE_COLOR: return TEX_FORMAT_RGBA8_UNORM;
-        case GBUFFER_TARGET_MATERIAL: return TEX_FORMAT_RG8_UNORM;
-        case GBUFFER_TARGET_IBL: return TEX_FORMAT_RGBA16_FLOAT;
+        case GBUFFER_TARGET_SSR_RESPONSE: return TEX_FORMAT_RGBA8_UNORM;
+        case GBUFFER_TARGET_REMAINING_LIGHTING:
+            // R11G11B10 render target support is optional on WebGPU.
+            return pDevice != nullptr && (pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R11G11B10_FLOAT).BindFlags & BIND_RENDER_TARGET) != 0 ?
+                TEX_FORMAT_R11G11B10_FLOAT :
+                TEX_FORMAT_RGBA16_FLOAT;
 
         default:
             UNEXPECTED("Unexpected Radient G-buffer target");
@@ -59,9 +62,8 @@ const Char* RadientFrameRenderTargets::GetGBufferName(GBufferTarget Target) noex
         case GBUFFER_TARGET_SCENE_COLOR: return "Radient HDR scene color";
         case GBUFFER_TARGET_MOTION_VECTOR: return "Radient motion vectors";
         case GBUFFER_TARGET_NORMAL: return "Radient normal";
-        case GBUFFER_TARGET_BASE_COLOR: return "Radient base color";
-        case GBUFFER_TARGET_MATERIAL: return "Radient material data";
-        case GBUFFER_TARGET_IBL: return "Radient specular IBL";
+        case GBUFFER_TARGET_SSR_RESPONSE: return "Radient SSR response and roughness";
+        case GBUFFER_TARGET_REMAINING_LIGHTING: return "Radient remaining lighting";
 
         default:
             UNEXPECTED("Unexpected Radient G-buffer target");
@@ -94,7 +96,7 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
             pTexture == nullptr ||
             pTexture->GetDesc().Width != Size.Width ||
             pTexture->GetDesc().Height != Size.Height ||
-            pTexture->GetDesc().Format != GetGBufferFormat(GBufferTargetId);
+            pTexture->GetDesc().Format != GetGBufferFormat(pDevice, GBufferTargetId);
     }
     for (ITexture* pTexture : m_Depth)
     {
@@ -129,7 +131,7 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
             Texture.Type      = RESOURCE_DIM_TEX_2D;
             Texture.Width     = Size.Width;
             Texture.Height    = Size.Height;
-            Texture.Format    = GetGBufferFormat(GBufferTargetId);
+            Texture.Format    = GetGBufferFormat(pDevice, GBufferTargetId);
             Texture.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
 
             pDevice->CreateTexture(Texture, nullptr, NewGBuffer[TargetIndex].GetAddressOfEmpty());

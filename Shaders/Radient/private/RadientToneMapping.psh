@@ -4,7 +4,6 @@
 #include "BasicStructures.fxh"
 #include "PBR_Structures.fxh"
 #include "RenderPBR_Structures.fxh"
-#include "PBR_Shading.fxh"
 #include "RadientPostProcessStructures.fxh"
 
 #if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE || ENABLE_GRID
@@ -12,9 +11,7 @@ cbuffer cbRadientPostProcessAttribs
 {
     RadientPostProcessAttribs g_Attribs;
 }
-#endif
 
-#if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE || ENABLE_SSR || ENABLE_GRID
 cbuffer cbFrameAttribs
 {
     PBRFrameAttribs g_Frame;
@@ -26,13 +23,9 @@ Texture2D g_ColorBuffer;
 Texture2D g_SSAO;
 #endif
 #if ENABLE_SSR
-Texture2D    g_SSR;
-Texture2D    g_SpecularIBL;
-Texture2D    g_Normal;
-Texture2D    g_MaterialData;
-Texture2D    g_BaseColor;
-Texture2D    g_PreintegratedGGX;
-SamplerState g_PreintegratedGGX_sampler;
+Texture2D g_SSR;
+Texture2D g_SSRResponse;
+Texture2D g_RemainingLighting;
 #endif
 
 #if ENABLE_GRID
@@ -65,36 +58,19 @@ float4 GetGridColor(FullScreenTriangleVSOutput VSOut)
 void main(in  FullScreenTriangleVSOutput VSOut,
           out float4                     Color : SV_Target0)
 {
-    Color = g_ColorBuffer.Load(int3(VSOut.f4PixelPos.xy, 0));
+    const int3 Pixel = int3(VSOut.f4PixelPos.xy, 0);
+    Color = g_ColorBuffer.Load(Pixel);
 
 #if ENABLE_SSR
-    const float4 SpecularIBL = g_SpecularIBL.Load(int3(VSOut.f4PixelPos.xy, 0));
-    const float4 SSRRadiance = g_SSR.Load(int3(VSOut.f4PixelPos.xy, 0));
-    const float3 Normal      = g_Normal.Load(int3(VSOut.f4PixelPos.xy, 0)).xyz;
-    const float4 BaseColor   = g_BaseColor.Load(int3(VSOut.f4PixelPos.xy, 0));
-    const float4 Material    = g_MaterialData.Load(int3(VSOut.f4PixelPos.xy, 0));
-
-    const float Roughness = saturate(Material.x);
-    const float Metallic  = saturate(Material.y);
-    const SurfaceReflectanceInfo SrfInfo = ReconstructSurfaceReflectance(BaseColor.rgb, Metallic, Roughness);
-
-    const float4 WorldPos = mul(float4(VSOut.f2NormalizedXY, DepthToNormalizedDeviceZ(0.5), 1.0),
-                                g_Frame.Camera.mViewProjInv);
-    const float3 ViewDir = GetViewDirectionWS(WorldPos.xyz / WorldPos.w, g_Frame.Camera.f4Position.xyz,
-                                              g_Frame.Camera.mViewInv, g_Frame.Camera.mProj);
-    const IBLSamplingInfo IBLInfo = GetIBLSamplingInfo(SrfInfo,
-                                                       g_PreintegratedGGX,
-                                                       g_PreintegratedGGX_sampler,
-                                                       Normal,
-                                                       ViewDir);
-    const float3 SSR = GetSpecularIBL_GGX(SrfInfo, IBLInfo, SSRRadiance.rgb);
-
-    // SSR replaces the specular IBL contribution that was written by the PBR pass.
-    Color.rgb += (SSR - SpecularIBL.rgb) * SSRRadiance.w;
+    const float4 SSR             = g_SSR.Load(Pixel);
+    const float3 EncodedResponse = g_SSRResponse.Load(Pixel).rgb;
+    const float3 Response        = EncodedResponse * EncodedResponse;
+    const float3 ReflectedColor  = g_RemainingLighting.Load(Pixel).rgb + Response * SSR.rgb;
+    Color.rgb = lerp(Color.rgb, ReflectedColor, SSR.a);
 #endif
 
 #if ENABLE_SSAO
-    Color.rgb *= g_SSAO.Load(int3(VSOut.f4PixelPos.xy, 0)).x;
+    Color.rgb *= g_SSAO.Load(Pixel).x;
 #endif
 
 #if TONE_MAPPING_MODE > TONE_MAPPING_MODE_NONE

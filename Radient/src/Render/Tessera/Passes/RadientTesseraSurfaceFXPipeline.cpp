@@ -85,7 +85,7 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
 
     if (SSREnabled)
     {
-        if (Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL) == nullptr)
+        if (Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_SSR_RESPONSE) == nullptr)
             return RADIENT_STATUS_INVALID_OPERATION;
 
         if (m_pSSR == nullptr)
@@ -137,7 +137,7 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Execute(IRenderDevice*          
         SSRRenderAttribs.pColorBufferSRV    = Targets.GetSceneColorSRV();
         SSRRenderAttribs.pDepthBufferSRV    = pDepthSRV;
         SSRRenderAttribs.pNormalBufferSRV   = pNormalSRV;
-        SSRRenderAttribs.pMaterialBufferSRV = Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL);
+        SSRRenderAttribs.pMaterialBufferSRV = Targets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_SSR_RESPONSE);
         SSRRenderAttribs.pMotionVectorsSRV  = pMotionVectorsSRV;
         SSRRenderAttribs.pSSRAttribs        = &SSRAttribs;
         PostFXStatus                        = RadientPostFX::ToRadientStatus(m_pSSR->Execute(SSRRenderAttribs));

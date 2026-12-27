@@ -145,6 +145,7 @@ HLSL::ScreenSpaceAmbientOcclusionAttribs MakeSSAOAttribs(const RadientSSAODesc& 
 HLSL::ScreenSpaceReflectionAttribs MakeSSRAttribs(const RadientSSRDesc& Desc)
 {
     HLSL::ScreenSpaceReflectionAttribs Attribs;
+    Attribs.RoughnessChannel                   = 3; // Alpha of the SSR response target.
     Attribs.DepthBufferThickness               = Desc.DepthBufferThickness;
     Attribs.RoughnessThreshold                 = Desc.RoughnessThreshold;
     Attribs.MostDetailedMip                    = Desc.MostDetailedMip;

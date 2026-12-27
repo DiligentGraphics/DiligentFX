@@ -57,9 +57,8 @@ public:
 
     struct SurfaceInputs
     {
-        ITextureView* pSSRSRV              = nullptr;
-        ITextureView* pSSAOSRV             = nullptr;
-        ITextureView* pPreintegratedGGXSRV = nullptr;
+        ITextureView* pSSRSRV  = nullptr;
+        ITextureView* pSSAOSRV = nullptr;
     };
 
     struct PrepareInfo
@@ -104,7 +103,6 @@ private:
         bool               SSREnabled          = false;
 
         bool UsesPostProcessAttribs() const noexcept;
-        bool UsesFrameAttribs() const noexcept { return UsesPostProcessAttribs() || SSREnabled; }
 
         bool operator==(const PipelineDesc& Rhs) const noexcept
         {
@@ -141,12 +139,11 @@ private:
     PipelineDesc                          m_Pipeline;
     RefCntAutoPtr<IPipelineState>         m_pPSO;
     RefCntAutoPtr<IShaderResourceBinding> m_pSRB;
-    IShaderResourceVariable*              m_pColorVar                 = nullptr; // Owned by m_pSRB.
-    Uint32                                m_TargetVersion             = ~Uint32{0};
-    IBuffer*                              m_pBoundFrameAttribsCB      = nullptr;
-    ITextureView*                         m_pBoundPreintegratedGGXSRV = nullptr;
-    ITextureView*                         m_pBoundSSRSRV              = nullptr;
-    ITextureView*                         m_pBoundSSAOSRV             = nullptr;
+    IShaderResourceVariable*              m_pColorVar            = nullptr; // Owned by m_pSRB.
+    Uint32                                m_TargetVersion        = ~Uint32{0};
+    IBuffer*                              m_pBoundFrameAttribsCB = nullptr;
+    ITextureView*                         m_pBoundSSRSRV         = nullptr;
+    ITextureView*                         m_pBoundSSAOSRV        = nullptr;
 };
 
 /// Shared by all composition passes and views of one Tessera renderer.

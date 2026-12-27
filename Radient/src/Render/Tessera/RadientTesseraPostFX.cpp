@@ -126,11 +126,10 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     bool                             HasTransparentDrawables)
 {
     RadientTesseraCompositionPass::PrepareInfo Info{FrameTargets, View};
-    Info.pFrameAttribsCB              = Renderer.GetFrameAttribsCB();
-    Info.pColorSRV                    = FrameTargets.GetSceneColorSRV();
-    Info.Surface.pSSRSRV              = m_SurfacePipeline.GetSSRRadianceSRV();
-    Info.Surface.pSSAOSRV             = m_SurfacePipeline.GetAmbientOcclusionSRV();
-    Info.Surface.pPreintegratedGGXSRV = Renderer.GetPreintegratedGGX_SRV();
+    Info.pFrameAttribsCB  = Renderer.GetFrameAttribsCB();
+    Info.pColorSRV        = FrameTargets.GetSceneColorSRV();
+    Info.Surface.pSSRSRV  = m_SurfacePipeline.GetSSRRadianceSRV();
+    Info.Surface.pSSAOSRV = m_SurfacePipeline.GetAmbientOcclusionSRV();
 
     // Fuse surface effects with final output unless transparency or image effects need the HDR result first.
     ITextureView* const pImageColorSRV = m_ImagePipeline.GetOutputSRV();

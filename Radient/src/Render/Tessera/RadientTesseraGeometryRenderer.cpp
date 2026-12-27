@@ -159,32 +159,59 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
 
     std::stringstream Declarations;
     std::stringstream Footer;
+    using Targets = RadientFrameRenderTargets;
+
+    const bool WriteSSRResponse = (Flags & RadientTesseraGeometryRenderer::GetOutputFlag(Targets::GBUFFER_TARGET_SSR_RESPONSE)) != 0;
+    if (WriteSSRResponse && (Flags & (PBR_Renderer::PSO_FLAG_USE_IBL | PBR_Renderer::PSO_FLAG_UNSHADED)) == 0)
+    {
+        // Without an environment map, ApplyIBL doesn't run but SSR still needs the material response.
+        Declarations << "Texture2D g_PreintegratedGGX;\n";
+        Footer << R"(
+    if (BasicAttribs.Workflow != PBR_WORKFLOW_UNLIT)
+    {
+        IBLSamplingInfo BaseIBL = GetIBLSamplingInfo(
+            Shading.BaseLayer.Srf, g_PreintegratedGGX, g_LinearClampSampler, Shading.BaseLayer.Normal, Shading.View);
+        SrfLighting.Base.SpecularIBLResponse = GetIBLSingleScattering(Shading.BaseLayer.Srf, BaseIBL);
+#if ENABLE_SHEEN
+        // AccumulateLighting updates its local copy of Shading and may skip the lookup entirely.
+        Shading.Sheen.DirectionalAlbedoV = SamplePreintegratedSheenBRDF(
+            g_PreintegratedSheen, g_PreintegratedSheen_sampler, Shading.BaseLayer.NdotV, Shading.Sheen.Roughness);
+        SrfLighting.Base.SpecularIBLResponse *= GetSheenAlbedoScaling(Shading.Sheen);
+#endif
+#if ENABLE_CLEAR_COAT
+        IBLSamplingInfo CoatIBL = GetClearcoatIBLSamplingInfo(
+            Shading.Clearcoat.Srf, g_PreintegratedGGX, g_LinearClampSampler, Shading.Clearcoat.Normal, Shading.View);
+        SrfLighting.Clearcoat.SpecularIBLResponse = GetIBLSingleScattering(Shading.Clearcoat.Srf, CoatIBL);
+#endif
+        Resolved.SpecularIBLResponse = GetSpecularIBLResponse(Shading, SrfLighting, Resolved.ClearcoatAttenuation);
+    }
+)";
+    }
+
     Declarations << "struct PSOutput\n{\n";
     Footer << R"(
-    float3 Normal       = float3(0.0, 0.0, 0.0);
-    float2 MaterialData = float2(0.0, 0.0);
-    float3 IBL          = float3(0.0, 0.0, 0.0);
+    float3 Normal      = float3(0.0, 0.0, 0.0);
+    float  Roughness   = 1.0;
+    float3 SSRResponse = float3(0.0, 0.0, 0.0);
+    float3 SpecularIBL = float3(0.0, 0.0, 0.0);
 
 #if UNSHADED
     float4 OutColor     = g_Frame.Renderer.UnshadedColor + g_Frame.Renderer.HighlightColor;
-    float4 BaseColor    = float4(0.0, 0.0, 0.0, 0.0);
     float2 MotionVector = float2(0.0, 0.0);
 #else
-    Normal       = Shading.BaseLayer.Normal.xyz;
-    MaterialData = float2(Shading.BaseLayer.Srf.PerceptualRoughness, Shading.BaseLayer.Metallic);
-    IBL          = GetBaseLayerSpecularIBL(Shading, SrfLighting);
-
+    Normal    = Shading.BaseLayer.Normal;
+    Roughness = Shading.BaseLayer.Srf.PerceptualRoughness;
 #   if ENABLE_CLEAR_COAT
-    {
-        Normal       = normalize(lerp(Normal, Shading.Clearcoat.Normal, Shading.Clearcoat.Factor));
-        MaterialData = lerp(MaterialData,
-                            float2(Shading.Clearcoat.Srf.PerceptualRoughness, 0.0),
-                            Shading.Clearcoat.Factor);
-        BaseColor.rgb = lerp(BaseColor.rgb, float3(1.0, 1.0, 1.0), Shading.Clearcoat.Factor);
-        IBL = lerp(IBL, GetClearcoatIBL(Shading, SrfLighting), Shading.Clearcoat.Factor);
-    }
+    Normal    = normalize(lerp(Normal, Shading.Clearcoat.Normal, Shading.Clearcoat.Factor));
+    Roughness = lerp(Roughness, Shading.Clearcoat.Srf.PerceptualRoughness, Shading.Clearcoat.Factor);
 #   endif
+
+    SSRResponse = Resolved.SpecularIBLResponse;
+    SpecularIBL = Resolved.SpecularIBL;
 #endif
+    // Remove the environment reflection before quantizing either contribution.
+    float3 RemainingLighting = max(OutColor.rgb - SpecularIBL, 0.0);
+
     PSOutput PSOut;
 )";
 
@@ -195,13 +222,12 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
             Footer << "    PSOut." << Name << " = " << Value << ";\n";
         }
     };
-    using Targets = RadientFrameRenderTargets;
     AddOutput(Targets::GBUFFER_TARGET_SCENE_COLOR, "Color", "OutColor");
     AddOutput(Targets::GBUFFER_TARGET_MOTION_VECTOR, "MotionVec", "float4(MotionVector, 0.0, 1.0)");
     AddOutput(Targets::GBUFFER_TARGET_NORMAL, "Normal", "float4(Normal, 1.0)");
-    AddOutput(Targets::GBUFFER_TARGET_BASE_COLOR, "BaseColor", "float4(BaseColor.rgb, 1.0)");
-    AddOutput(Targets::GBUFFER_TARGET_MATERIAL, "Material", "float4(MaterialData, 0.0, 1.0)");
-    AddOutput(Targets::GBUFFER_TARGET_IBL, "IBL", "float4(IBL, 1.0)");
+    // Give weak responses more precision in UNORM8 to avoid banding in bright reflections.
+    AddOutput(Targets::GBUFFER_TARGET_SSR_RESPONSE, "SSRResponse", "float4(sqrt(saturate(SSRResponse)), Roughness)");
+    AddOutput(Targets::GBUFFER_TARGET_REMAINING_LIGHTING, "RemainingLighting", "float4(RemainingLighting, 1.0)");
 
     Declarations << "};\n";
     Footer << "    return PSOut;\n";

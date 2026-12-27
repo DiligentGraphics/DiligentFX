@@ -139,10 +139,9 @@ constexpr PBR_Renderer::PSO_FLAGS RadientTesseraGeometryRenderer::GetOutputFlag(
     static_assert((Targets::GBUFFER_TARGET_SCENE_COLOR == 0 &&
                    Targets::GBUFFER_TARGET_MOTION_VECTOR == 1 &&
                    Targets::GBUFFER_TARGET_NORMAL == 2 &&
-                   Targets::GBUFFER_TARGET_BASE_COLOR == 3 &&
-                   Targets::GBUFFER_TARGET_MATERIAL == 4 &&
-                   Targets::GBUFFER_TARGET_IBL == 5 &&
-                   Targets::GBUFFER_TARGET_COUNT == 6),
+                   Targets::GBUFFER_TARGET_SSR_RESPONSE == 3 &&
+                   Targets::GBUFFER_TARGET_REMAINING_LIGHTING == 4 &&
+                   Targets::GBUFFER_TARGET_COUNT == 5),
                   "Update the Tessera G-buffer output mapping");
 
     constexpr Uint64 FirstBit = PBR_Renderer::PSO_FLAG_FIRST_USER_DEFINED;
@@ -157,8 +156,7 @@ inline constexpr PBR_Renderer::PSO_FLAGS RadientTesseraGeometryRenderer::AllOutp
     GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR) |
     GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR) |
     GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_NORMAL) |
-    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_BASE_COLOR) |
-    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MATERIAL) |
-    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_IBL);
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_SSR_RESPONSE) |
+    GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_REMAINING_LIGHTING);
 
 } // namespace Diligent
