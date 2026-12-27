@@ -31,9 +31,12 @@
 #include "RadientView.h"
 
 #include "RefCntAutoPtr.hpp"
+#include "UniqueIdentifier.hpp"
 
 namespace Diligent
 {
+
+class PostFXTextureCache;
 
 /// Composes surface effects into an intermediate HDR image or directly into the final output.
 class RadientTesseraCompositionPass
@@ -71,6 +74,7 @@ public:
         const RadientViewDesc&           View;
         IBuffer*                         pFrameAttribsCB = nullptr;
         ITextureView*                    pColorSRV       = nullptr;
+        PostFXTextureCache*              pTextureCache   = nullptr;
         SurfaceInputs                    Surface;
     };
 
@@ -80,12 +84,13 @@ public:
     ITextureView* GetComposedColorSRV() const;
     ITextureView* GetComposedColorRTV() const;
 
-    /// Drop references to inactive inputs while retaining the intermediate HDR target.
+    /// Release inactive inputs and the shared HDR target.
     void ReleaseBindings()
     {
         m_pColorVar = nullptr;
         m_pSRB.Release();
         m_pPSO.Release();
+        m_pComposedColor.Release();
     }
 
 private:
@@ -122,7 +127,7 @@ private:
         };
     };
 
-    RADIENT_STATUS PrepareHDRTarget(IRenderDevice* pDevice, const RadientFrameRenderTargets& Targets, TEXTURE_FORMAT Format);
+    RADIENT_STATUS PrepareHDRTarget(const PrepareInfo& Info, TEXTURE_FORMAT Format);
     RADIENT_STATUS PrepareOutputAttribs(IRenderDevice* pDevice, IDeviceContext* pContext, const RadientViewDesc& View, PipelineDesc& Desc);
     RADIENT_STATUS PrepareBindings(const PrepareInfo& Info);
 
@@ -131,7 +136,7 @@ private:
 
     RefCntAutoPtr<IBuffer>  m_pPostProcessAttribsCB;
     RefCntAutoPtr<ITexture> m_pComposedColor;
-    Uint32                  m_ComposedColorVersion = ~Uint32{0};
+    UniqueIdentifier        m_TextureCacheVersion = 0;
 
     PipelineDesc                          m_Pipeline;
     RefCntAutoPtr<IPipelineState>         m_pPSO;

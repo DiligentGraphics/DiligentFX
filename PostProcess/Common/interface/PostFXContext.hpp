@@ -36,6 +36,7 @@
 #include "../../../../DiligentCore/Common/interface/BasicMath.hpp"
 
 #include "PostFXRenderTechnique.hpp"
+#include "PostFXTextureCache.hpp"
 
 namespace Diligent
 {
@@ -143,6 +144,12 @@ public:
 public:
     PostFXContext(IRenderDevice* pDevice, const CreateInfo& CI);
 
+    PostFXContext(const PostFXContext&) = delete;
+    PostFXContext& operator=(const PostFXContext&) = delete;
+
+    PostFXContext(PostFXContext&&) = default;
+    PostFXContext& operator=(PostFXContext&&) = default;
+
     ~PostFXContext();
 
     /// Request the union of inputs needed by all stages of this frame.
@@ -196,6 +203,9 @@ public:
     {
         return m_FrameDesc;
     }
+
+    /// Request intermediate textures during resource preparation, after PrepareResources().
+    PostFXTextureCache& GetTextureCache() { return m_TextureCache; }
 
     void ClearRenderTarget(const TextureOperationAttribs& Attribs, ITexture* pTexture, float ClearColor[]);
 
@@ -274,7 +284,8 @@ private:
 
     std::unordered_map<RenderTechniqueKey, RenderTechnique, RenderTechniqueKey::Hasher> m_RenderTech;
 
-    ResourceRegistry m_Resources{RESOURCE_IDENTIFIER_COUNT};
+    ResourceRegistry   m_Resources{RESOURCE_IDENTIFIER_COUNT};
+    PostFXTextureCache m_TextureCache;
 
     FrameDesc               m_FrameDesc         = {};
     SupportedDeviceFeatures m_SupportedFeatures = {};

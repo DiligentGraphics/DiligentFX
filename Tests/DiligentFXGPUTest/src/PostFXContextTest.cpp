@@ -53,6 +53,95 @@ RefCntAutoPtr<ITexture> CreateInput(IRenderDevice* pDevice, TEXTURE_FORMAT Forma
     return pTexture;
 }
 
+// Reuse matching requests across frames, keeping simultaneous targets and different views independent.
+TEST(PostFXContextTest, IntermediateTextures)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    IRenderDevice* const                        pDevice = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
+    PostFXContext                               First{pDevice, {}};
+    PostFXContext                               Second{pDevice, {}};
+    First.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+    Second.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+
+    TextureDesc Desc{"First use", RESOURCE_DIM_TEX_2D, 16, 16, 1, TEX_FORMAT_RGBA16_FLOAT};
+    Desc.BindFlags                   = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+    PostFXTextureCache&     Cache    = First.GetTextureCache();
+    const UniqueIdentifier  Version  = Cache.GetVersion();
+    RefCntAutoPtr<ITexture> pTexture = Cache.GetTexture(Desc);
+    ASSERT_NE(pTexture, nullptr);
+
+    Desc.Name                       = "Second use";
+    RefCntAutoPtr<ITexture> pShared = Cache.GetTexture(Desc);
+    EXPECT_EQ(pShared, pTexture);
+    const RefCntAutoPtr<ITexture> pOther = Cache.GetTexture(Desc, 1);
+    ASSERT_NE(pOther, nullptr);
+    EXPECT_NE(pOther, pTexture);
+    EXPECT_EQ(Cache.GetTexture(Desc, 1), pOther);
+    EXPECT_NE(Second.GetTextureCache().GetTexture(Desc), pTexture);
+    EXPECT_NE(Second.GetTextureCache().GetVersion(), Version);
+
+    First.PrepareResources(pDevice, {1, 16, 16}, PostFXContext::FEATURE_FLAG_REVERSED_DEPTH, PostFXContext::RESOURCE_CLOSEST_MOTION);
+    EXPECT_EQ(Cache.GetVersion(), Version);
+    EXPECT_EQ(Cache.GetTexture(Desc), pTexture);
+
+    Desc.MipLevels                          = 0;
+    const RefCntAutoPtr<ITexture> pMipChain = Cache.GetTexture(Desc);
+    ASSERT_NE(pMipChain, nullptr);
+    EXPECT_NE(pMipChain, pTexture);
+    EXPECT_EQ(Cache.GetTexture(Desc), pMipChain);
+
+    // Dropping the last owner's reference releases the texture without clearing the cache.
+    const RefCntWeakPtr<ITexture> Original{pTexture};
+    pTexture.Release();
+    EXPECT_TRUE(Original.IsValid());
+    pShared.Release();
+    EXPECT_FALSE(Original.IsValid());
+
+    Desc.MipLevels = 1;
+    pTexture       = Cache.GetTexture(Desc);
+    ASSERT_NE(pTexture, nullptr);
+    EXPECT_EQ(Cache.GetTexture(Desc), pTexture);
+    EXPECT_EQ(Cache.GetTexture(Desc, 1), pOther);
+    EXPECT_EQ(Cache.GetVersion(), Version);
+
+    // A resize invalidates the lookup even if a caller still owns the old texture.
+    First.PrepareResources(pDevice, {2, 8, 8}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+    EXPECT_NE(Cache.GetVersion(), Version);
+    EXPECT_NE(Cache.GetTexture(Desc), pTexture);
+}
+
+// Changing ray-tracing resolution frees unused textures but preserves storage held by another pass.
+TEST(PostFXContextTest, SSRResolutionChange)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
+    IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
+    IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
+    PostFXContext                               PostFX{pDevice, {}};
+    PostFX.PrepareResources(pDevice, {0, 32, 32}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    ScreenSpaceReflection SSR{pDevice, {}};
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+
+    TextureDesc Desc{"Shared HDR", RESOURCE_DIM_TEX_2D, 32, 32, 1, TEX_FORMAT_RGBA16_FLOAT};
+    Desc.BindFlags                = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+    PostFXTextureCache&     Cache = PostFX.GetTextureCache();
+    RefCntAutoPtr<ITexture> pFull{Cache.GetTexture(Desc)};
+    ASSERT_NE(pFull, nullptr);
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    EXPECT_EQ(Cache.GetTexture(Desc), pFull);
+
+    Desc.Width = Desc.Height = 16;
+    const RefCntWeakPtr<ITexture> Half{Cache.GetTexture(Desc)};
+    ASSERT_TRUE(Half.IsValid());
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    EXPECT_FALSE(Half.IsValid());
+
+    const RefCntWeakPtr<ITexture> Full{pFull};
+    pFull.Release();
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    EXPECT_FALSE(Full.IsValid());
+}
+
 // Switch from bloom to SSR and then add TAA at the same resolution.
 // Shared inputs should be computed once until the underlying geometry changes.
 TEST(PostFXContextTest, DemandDrivenResources)

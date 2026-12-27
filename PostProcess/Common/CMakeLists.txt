@@ -8,6 +8,7 @@ set(SOURCE
 set(INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXRenderTechnique.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXContext.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXTextureCache.hpp"
 )
 
 target_sources(DiligentFX PRIVATE ${SOURCE} ${INTERFACE} ${INCLUDE})

@@ -137,6 +137,7 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     m_UseIntermediateColor             = m_SurfacePipeline.IsEnabled() && (HasTransparentDrawables || pImageColorSRV != nullptr);
     if (m_UseIntermediateColor)
     {
+        Info.pTextureCache          = &m_pContext->GetTextureCache();
         const RADIENT_STATUS Status = m_SurfaceCompositionPass.Prepare(pDevice, pDeviceContext, Info);
         if (RADIENT_FAILED(Status))
             return Status;

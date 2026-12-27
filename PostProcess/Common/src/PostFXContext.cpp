@@ -137,6 +137,7 @@ void main()
 
 
 PostFXContext::PostFXContext(IRenderDevice* pDevice, const CreateInfo& CI) :
+    m_TextureCache{pDevice},
     m_Settings{CI}
 {
     DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
@@ -233,6 +234,11 @@ void PostFXContext::PrepareResources(IRenderDevice* pDevice, const FrameDesc& De
     m_FrameDesc        = Desc;
     if (!Resized && m_FeatureFlags == FeatureFlags && m_RequiredResources == RequiredResources)
         return;
+
+    if (Resized)
+    {
+        m_TextureCache.Clear();
+    }
 
     m_FeatureFlags      = FeatureFlags;
     m_RequiredResources = RequiredResources;

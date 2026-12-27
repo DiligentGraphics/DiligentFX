@@ -26,6 +26,7 @@
 
 #include "Render/Tessera/Passes/RadientTesseraCompositionPass.hpp"
 #include "Render/RadientRenderTargetImpl.hpp"
+#include "PostProcess/ScreenSpaceReflection/interface/ScreenSpaceReflection.hpp"
 
 #include "GPUTestingEnvironment.hpp"
 #include "GraphicsUtilities.h"
@@ -38,34 +39,77 @@ using namespace Diligent::Testing;
 namespace
 {
 
-// Grid variants survive binding release and are shared by passes with separate view resources.
-TEST(RadientTesseraCompositionPassGPUTest, ReusesGridVariants)
+class RadientTesseraCompositionPassGPUTest : public ::testing::Test
 {
-    GPUTestingEnvironment::ScopedReset AutoReset;
-    GPUTestingEnvironment* const       pEnvironment = GPUTestingEnvironment::GetInstance();
-    IRenderDevice* const               pDevice      = pEnvironment->GetDevice();
-    IDeviceContext* const              pContext     = pEnvironment->GetDeviceContext();
-
-    RadientRenderTargetDesc TargetDesc;
-    TargetDesc.pSwapChain                       = pEnvironment->GetSwapChain();
-    RefCntAutoPtr<IRadientRenderTarget> pTarget = RadientRenderTargetImpl::Create(TargetDesc);
-    ASSERT_NE(pTarget, nullptr);
-    RadientFrameRenderTargets Targets;
-    ASSERT_EQ(Targets.Prepare(pDevice, *pTarget), RADIENT_STATUS_OK);
-
-    RefCntAutoPtr<IBuffer> pFrameAttribsCB;
-    CreateUniformBuffer(pDevice, PBR_Renderer::GetPRBFrameAttribsSize(0, 0), "Composition test frame attributes", &pFrameAttribsCB);
-    ASSERT_NE(pFrameAttribsCB, nullptr);
-
+protected:
     using CompositionPass = RadientTesseraCompositionPass;
-    RadientViewDesc View;
-    View.Grid.Enabled = True;
-    CompositionPass::PrepareInfo Info{Targets, View};
-    Info.pFrameAttribsCB = pFrameAttribsCB;
-    Info.pColorSRV       = Targets.GetSceneColorSRV();
 
-    CompositionPass::PSOCache Cache;
-    CompositionPass           First{CompositionPass::Output::Final, Cache};
+    void SetUp() override
+    {
+        RadientRenderTargetDesc TargetDesc;
+        TargetDesc.pSwapChain = pEnvironment->GetSwapChain();
+        pTarget               = RadientRenderTargetImpl::Create(TargetDesc);
+        ASSERT_NE(pTarget, nullptr);
+        ASSERT_EQ(Targets.Prepare(pDevice, *pTarget), RADIENT_STATUS_OK);
+
+        CreateUniformBuffer(pDevice, PBR_Renderer::GetPRBFrameAttribsSize(0, 0), "Composition test frame attributes", &pFrameAttribsCB);
+        ASSERT_NE(pFrameAttribsCB, nullptr);
+        Info.pFrameAttribsCB = pFrameAttribsCB;
+        Info.pColorSRV       = Targets.GetSceneColorSRV();
+    }
+
+    GPUTestingEnvironment::ScopedReset  AutoReset;
+    GPUTestingEnvironment* const        pEnvironment = GPUTestingEnvironment::GetInstance();
+    IRenderDevice* const                pDevice      = pEnvironment->GetDevice();
+    IDeviceContext* const               pContext     = pEnvironment->GetDeviceContext();
+    RefCntAutoPtr<IRadientRenderTarget> pTarget;
+    RefCntAutoPtr<IBuffer>              pFrameAttribsCB;
+    RadientFrameRenderTargets           Targets;
+    RadientViewDesc                     View;
+    CompositionPass::PrepareInfo        Info{Targets, View};
+    CompositionPass::PSOCache           Cache;
+};
+
+// The intermediate HDR target reuses SSR storage, even after a resize between uses.
+TEST_F(RadientTesseraCompositionPassGPUTest, SharesSSRIntermediate)
+{
+    const RadientExtent2D& Size = Targets.GetSize();
+    PostFXContext          PostFX{pDevice, {}};
+    PostFX.PrepareResources(pDevice, {0, Size.Width, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    ScreenSpaceReflection SSR{pDevice, {}};
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+
+    ASSERT_NE(SSR.GetSSRRadianceSRV(), nullptr);
+    Info.pTextureCache = &PostFX.GetTextureCache();
+    CompositionPass Pass{CompositionPass::Output::IntermediateHDR, Cache};
+    ASSERT_EQ(Pass.Prepare(pDevice, pContext, Info), RADIENT_STATUS_OK);
+    ASSERT_NE(Pass.GetComposedColorSRV(), nullptr);
+    ITexture* const pFirst = Pass.GetComposedColorSRV()->GetTexture();
+    EXPECT_NE(pFirst, SSR.GetSSRRadianceSRV()->GetTexture());
+    EXPECT_NE(pFirst, Info.pColorSRV->GetTexture());
+    const RefCntWeakPtr<ITexture> First{pFirst};
+
+    // Only SSR retains the original texture once the cache and composition pass have moved on.
+    PostFX.PrepareResources(pDevice, {1, Size.Width + 1, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    PostFX.PrepareResources(pDevice, {2, Size.Width, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    ASSERT_EQ(Pass.Prepare(pDevice, pContext, Info), RADIENT_STATUS_OK);
+    ASSERT_TRUE(First.IsValid());
+    EXPECT_NE(Pass.GetComposedColorSRV()->GetTexture(), pFirst);
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    EXPECT_FALSE(First.IsValid());
+
+    const RefCntWeakPtr<ITexture> Second{Pass.GetComposedColorSRV()->GetTexture()};
+    Pass.ReleaseBindings();
+    EXPECT_TRUE(Second.IsValid());
+    SSR.ReleaseBindings();
+    EXPECT_FALSE(Second.IsValid());
+}
+
+// Grid variants survive binding release and are shared by passes with separate view resources.
+TEST_F(RadientTesseraCompositionPassGPUTest, ReusesGridVariants)
+{
+    View.Grid.Enabled = True;
+    CompositionPass First{CompositionPass::Output::Final, Cache};
     View.Grid.Flags = RADIENT_GRID_FLAG_PLANE_XY;
     ASSERT_EQ(First.Prepare(pDevice, pContext, Info), RADIENT_STATUS_OK);
     EXPECT_EQ(Cache.GetSize(), 1u);

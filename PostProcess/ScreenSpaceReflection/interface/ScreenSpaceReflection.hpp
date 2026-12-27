@@ -132,7 +132,7 @@ public:
 
     ~ScreenSpaceReflection();
 
-    /// Drops cached bindings to shared inputs when the effect is disabled.
+    /// Drops bindings and the shared intermediate when disabled. Prepare resources before using the effect again.
     void ReleaseBindings();
 
     /// Prepares resources for the effect.
@@ -252,8 +252,9 @@ private:
     RefCntAutoPtr<ITextureView>              m_DepthStencilMaskDSVReadOnly;
     RefCntAutoPtr<ITextureView>              m_DepthStencilMaskDSVReadOnlyHalfRes;
 
-    Uint32 m_BackBufferWidth  = 0;
-    Uint32 m_BackBufferHeight = 0;
+    UniqueIdentifier m_TextureCacheVersion = 0;
+    Uint32           m_BackBufferWidth     = 0;
+    Uint32           m_BackBufferHeight    = 0;
 
     FEATURE_FLAGS m_FeatureFlags    = FEATURE_FLAG_NONE;
     bool          m_UseReverseDepth = false;

@@ -70,6 +70,8 @@ void ScreenSpaceReflection::ReleaseBindings()
     {
         Entry.second.SRB.Release();
     }
+    m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].Release();
+    m_TextureCacheVersion = 0;
 }
 
 void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
@@ -78,23 +80,40 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
     const PostFXContext::SupportedDeviceFeatures& SupportedFeatures  = pPostFXContext->GetSupportedFeatures();
     const PostFXContext::FEATURE_FLAGS            PostFXFeatureFlags = pPostFXContext->GetFeatureFlags();
 
-    const bool UseReverseDepth = (PostFXFeatureFlags & PostFXContext::FEATURE_FLAG_REVERSED_DEPTH) != 0;
-    if (m_FeatureFlags != FeatureFlags || m_UseReverseDepth != UseReverseDepth)
-    {
-        if ((m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION))
-        {
-            m_BackBufferWidth  = 0;
-            m_BackBufferHeight = 0;
-        }
+    const bool ResolutionChanged = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION);
+    m_FeatureFlags               = FeatureFlags;
+    m_UseReverseDepth            = (PostFXFeatureFlags & PostFXContext::FEATURE_FLAG_REVERSED_DEPTH) != 0;
 
-        m_FeatureFlags    = FeatureFlags;
-        m_UseReverseDepth = UseReverseDepth;
-    }
-
-    if (m_BackBufferWidth == FrameDesc.Width && m_BackBufferHeight == FrameDesc.Height)
+    PostFXTextureCache& TextureCache    = pPostFXContext->GetTextureCache();
+    const bool          RecreateTargets = ResolutionChanged || m_BackBufferWidth != FrameDesc.Width || m_BackBufferHeight != FrameDesc.Height;
+    if (!RecreateTargets && m_TextureCacheVersion == TextureCache.GetVersion())
         return;
 
     ReleaseBindings();
+
+    {
+        TextureDesc Desc;
+        Desc.Name      = "ScreenSpaceReflection::RayDirectionPDF";
+        Desc.Type      = RESOURCE_DIM_TEX_2D;
+        Desc.Width     = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Width / 2 : FrameDesc.Width;
+        Desc.Height    = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Height / 2 : FrameDesc.Height;
+        Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
+        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+
+        // Intersection clears this texture. Other passes can reuse it after spatial reconstruction.
+        const RefCntAutoPtr<ITexture> pTexture = TextureCache.GetTexture(Desc);
+        if (pTexture == nullptr)
+        {
+            m_BackBufferWidth = m_BackBufferHeight = 0;
+            return;
+        }
+
+        m_Resources.Insert(RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF, pTexture);
+        m_TextureCacheVersion = TextureCache.GetVersion();
+    }
+
+    if (!RecreateTargets)
+        return;
 
     m_BackBufferWidth  = FrameDesc.Width;
     m_BackBufferHeight = FrameDesc.Height;
@@ -213,17 +232,6 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         m_Resources.Insert(RESOURCE_IDENTIFIER_RADIANCE, Device.CreateTexture(Desc));
     }
 
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceReflection::RayDirectionPDF";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferWidth / 2 : m_BackBufferWidth;
-        Desc.Height    = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferHeight / 2 : m_BackBufferHeight;
-        Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF, Device.CreateTexture(Desc));
-    }
-
     float ClearColor[4] = {};
     {
         TextureDesc Desc;
@@ -322,6 +330,9 @@ POST_FX_EXECUTION_STATUS ScreenSpaceReflection::Execute(const RenderAttributes& 
     DEV_CHECK_ERR(RenderAttribs.pMaterialBufferSRV != nullptr, "RenderAttribs.pMaterialBufferSRV must not be null");
     DEV_CHECK_ERR(RenderAttribs.pMotionVectorsSRV != nullptr, "RenderAttribs.pMotionBufferSRV must not be null");
     DEV_CHECK_ERR(RenderAttribs.pSSRAttribs != nullptr, "RenderAttribs.pSSRAttribs must not be null");
+
+    if (!m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF])
+        return POST_FX_EXECUTION_STATUS_FAILED;
 
     m_Resources.Insert(RESOURCE_IDENTIFIER_INPUT_COLOR, RenderAttribs.pColorBufferSRV->GetTexture());
     m_Resources.Insert(RESOURCE_IDENTIFIER_INPUT_DEPTH, RenderAttribs.pDepthBufferSRV->GetTexture());
@@ -476,7 +487,7 @@ bool ScreenSpaceReflection::UpdateUI(HLSL::ScreenSpaceReflectionAttribs& SSRAttr
 
 ITextureView* ScreenSpaceReflection::GetSSRRadianceSRV() const
 {
-    return m_Resources[RESOURCE_IDENTIFIER_OUTPUT].GetTextureSRV();
+    return m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF] ? m_Resources[RESOURCE_IDENTIFIER_OUTPUT].GetTextureSRV() : nullptr;
 }
 
 bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs)
@@ -983,7 +994,7 @@ void ScreenSpaceReflection::ComputeIntersection(const RenderAttributes& RenderAt
 
     if (!RenderTech.IsInitializedSRB())
     {
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB());
+        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB(), SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
         ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
         RenderTech.InitializeSRB(true);
     }
@@ -1021,7 +1032,7 @@ void ScreenSpaceReflection::ComputeSpatialReconstruction(const RenderAttributes&
 
     if (!RenderTech.IsInitializedSRB())
     {
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB());
+        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB(), SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
         ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
         RenderTech.InitializeSRB(true);
     }
@@ -1053,7 +1064,7 @@ void ScreenSpaceReflection::ComputeTemporalAccumulation(const RenderAttributes& 
 
     if (!RenderTech.IsInitializedSRB())
     {
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB());
+        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB(), SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
         ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
         RenderTech.InitializeSRB(true);
     }
@@ -1091,7 +1102,7 @@ void ScreenSpaceReflection::ComputeBilateralCleanup(const RenderAttributes& Rend
 
     if (!RenderTech.IsInitializedSRB())
     {
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB());
+        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB(), SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
         ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
         RenderTech.InitializeSRB(true);
     }

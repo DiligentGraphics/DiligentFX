@@ -26,6 +26,7 @@
 
 #include "Render/Tessera/Passes/RadientTesseraCompositionPass.hpp"
 
+#include "PostProcess/Common/interface/PostFXTextureCache.hpp"
 #include "Render/RadientPostFXParameters.hpp"
 #include "Math/RadientMath.hpp"
 
@@ -96,11 +97,10 @@ RADIENT_STATUS RadientTesseraCompositionPass::Prepare(IRenderDevice* pDevice, ID
 
     if (m_Output == Output::IntermediateHDR)
     {
-        Desc.OutputFormat           = GetTextureViewFormat(Info.pColorSRV);
-        Desc.ToneMappingMode        = TONE_MAPPING_MODE_NONE;
-        const RADIENT_STATUS Status = PrepareHDRTarget(pDevice, Info.Targets, Desc.OutputFormat);
-        if (RADIENT_FAILED(Status))
-            return Status;
+        Desc.OutputFormat    = GetTextureViewFormat(Info.pColorSRV);
+        Desc.ToneMappingMode = TONE_MAPPING_MODE_NONE;
+        if (Info.pTextureCache == nullptr || Desc.OutputFormat == TEX_FORMAT_UNKNOWN)
+            return RADIENT_STATUS_INVALID_ARGUMENT;
     }
     else
     {
@@ -123,26 +123,32 @@ RADIENT_STATUS RadientTesseraCompositionPass::Prepare(IRenderDevice* pDevice, ID
 
         m_Pipeline = Desc;
     }
+
+    if (m_Output == Output::IntermediateHDR)
+    {
+        const RADIENT_STATUS Status = PrepareHDRTarget(Info, Desc.OutputFormat);
+        if (RADIENT_FAILED(Status))
+            return Status;
+    }
     return PrepareBindings(Info);
 }
 
-RADIENT_STATUS RadientTesseraCompositionPass::PrepareHDRTarget(IRenderDevice* pDevice, const RadientFrameRenderTargets& Targets, TEXTURE_FORMAT Format)
+RADIENT_STATUS RadientTesseraCompositionPass::PrepareHDRTarget(const PrepareInfo& Info, TEXTURE_FORMAT Format)
 {
-    if (Format == TEX_FORMAT_UNKNOWN)
-        return RADIENT_STATUS_INVALID_ARGUMENT;
-    if (m_pComposedColor != nullptr && m_ComposedColorVersion == Targets.GetVersion())
+    if (m_pComposedColor && m_TargetVersion == Info.Targets.GetVersion() &&
+        m_TextureCacheVersion == Info.pTextureCache->GetVersion())
         return RADIENT_STATUS_OK;
 
     TextureDesc Desc;
     Desc.Name      = "Radient composed HDR color";
     Desc.Type      = RESOURCE_DIM_TEX_2D;
-    Desc.Width     = Targets.GetSize().Width;
-    Desc.Height    = Targets.GetSize().Height;
+    Desc.Width     = Info.Targets.GetSize().Width;
+    Desc.Height    = Info.Targets.GetSize().Height;
     Desc.Format    = Format;
     Desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
 
-    RefCntAutoPtr<ITexture> pComposedColor;
-    pDevice->CreateTexture(Desc, nullptr, pComposedColor.GetAddressOfEmpty());
+    // Composition runs after surface effects and keeps this texture through transparency and image processing.
+    RefCntAutoPtr<ITexture> pComposedColor = Info.pTextureCache->GetTexture(Desc);
     if (pComposedColor == nullptr ||
         pComposedColor->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) == nullptr ||
         pComposedColor->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET) == nullptr)
@@ -150,8 +156,8 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareHDRTarget(IRenderDevice* pD
         return RADIENT_STATUS_FAILED;
     }
 
-    m_pComposedColor       = std::move(pComposedColor);
-    m_ComposedColorVersion = Targets.GetVersion();
+    m_pComposedColor      = std::move(pComposedColor);
+    m_TextureCacheVersion = Info.pTextureCache->GetVersion();
     return RADIENT_STATUS_OK;
 }
 
