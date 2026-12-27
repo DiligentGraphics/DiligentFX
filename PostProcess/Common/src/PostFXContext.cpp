@@ -454,13 +454,17 @@ void PostFXContext::CopyTextureColor(const TextureOperationAttribs& Attribs, ITe
     if (!RenderTech.IsInitializedSRB())
         RenderTech.InitializeSRB(false);
 
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"}.Set(pSRV);
+    ShaderResourceVariableX TextureSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"};
+    TextureSV.Set(pSRV);
 
     Attribs.pDeviceContext->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     Attribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     Attribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     Attribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     Attribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+
+    // A fallback copy may run only once. Avoid retaining its source in the cached SRB.
+    TextureSV.Set(nullptr);
 }
 
 bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags)

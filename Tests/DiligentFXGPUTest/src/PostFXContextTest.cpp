@@ -110,6 +110,33 @@ TEST(PostFXContextTest, IntermediateTextures)
     EXPECT_NE(Cache.GetTexture(Desc), pTexture);
 }
 
+// A one-time color copy, e.g. on the first TAA frame, must not keep the source alive in the cached SRB.
+TEST(PostFXContextTest, ReleasesColorCopySource)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
+    IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
+    PostFXContext                               PostFX{pDevice, {}};
+    PostFX.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+
+    TextureDesc Desc{"Shared HDR", RESOURCE_DIM_TEX_2D, 16, 16, 1, TEX_FORMAT_RGBA16_FLOAT};
+    Desc.BindFlags                        = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+    RefCntAutoPtr<ITexture>       pSource = PostFX.GetTextureCache().GetTexture(Desc);
+    const RefCntAutoPtr<ITexture> pDest   = PostFX.GetTextureCache().GetTexture(Desc, 1);
+    ASSERT_NE(pSource, nullptr);
+    ASSERT_NE(pDest, nullptr);
+
+    const PostFXContext::TextureOperationAttribs Attribs{pDevice, nullptr, pContext};
+    PostFX.CopyTextureColor(Attribs, pSource->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE), pDest->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET));
+
+    const RefCntWeakPtr<ITexture> Source{pSource};
+    pSource.Release();
+    pContext->Flush();
+    pContext->WaitForIdle();
+    pContext->InvalidateState();
+    EXPECT_FALSE(Source.IsValid());
+}
+
 // Changing ray-tracing resolution frees unused textures but preserves storage held by another pass.
 TEST(PostFXContextTest, SSRResolutionChange)
 {
