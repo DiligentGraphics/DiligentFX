@@ -698,7 +698,8 @@ void PostFXContext::ComputeReprojectedDepth(IDeviceContext* pContext, ITextureVi
 
     ScopedDebugGroup DebugGroup{pContext, "ComputeReprojectedDepth"};
 
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(pDepthSRV);
+    ShaderResourceVariableX DepthSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"};
+    DepthSV.Set(pDepthSRV);
 
     ITextureView* pRTVs[] = {
         m_Resources[RESOURCE_IDENTIFIER_REPROJECTED_DEPTH].GetTextureRTV(),
@@ -710,6 +711,9 @@ void PostFXContext::ComputeReprojectedDepth(IDeviceContext* pContext, ITextureVi
     pContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     pContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+
+    // Avoid retaining the old depth texture when switching reprojection variants.
+    DepthSV.Set(nullptr);
 }
 
 void PostFXContext::ComputeClosestMotion(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMotionVectorsSRV)

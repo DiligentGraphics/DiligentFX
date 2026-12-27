@@ -422,6 +422,13 @@ TEST(PostFXContextTest, FusedDepthReprojection)
     EXPECT_EQ(pContext->GetStats().CommandCounters.Draw, BeforeReprojection.Draw + 1u);
     EXPECT_EQ(pContext->GetStats().CommandCounters.CopyTexture, BeforeReprojection.CopyTexture);
     ExpectDepth(PostFX.GetReprojectedDepth()->GetTexture(), 0.125f + Bias);
+
+    // Neither cached reprojection variant may keep the depth input alive between frames.
+    const RefCntWeakPtr<ITexture> OldDepth{pDepth};
+    Frame.pCurrDepthBufferSRV = nullptr;
+    pDepth.Release();
+    pContext->InvalidateState();
+    EXPECT_FALSE(OldDepth.IsValid());
 }
 
 // Reprojection or SSR can supply full-resolution depth to SSAO prefiltering or history convolution.
