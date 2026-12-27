@@ -64,7 +64,10 @@ public:
         FEATURE_FLAG_HALF_PRECISION_DEPTH = 1u << 0u,
 
         /// Compute the effect in half resolution.
-        FEATURE_FLAG_HALF_RESOLUTION = 1u << 1u
+        FEATURE_FLAG_HALF_RESOLUTION = 1u << 1u,
+
+        /// The normal buffer stores world-space normals encoded by EncodeOctahedralNormal in RG.
+        FEATURE_FLAG_OCTAHEDRAL_NORMALS = 1u << 2u
     };
 
     /// Ambient occlusion algorithm.

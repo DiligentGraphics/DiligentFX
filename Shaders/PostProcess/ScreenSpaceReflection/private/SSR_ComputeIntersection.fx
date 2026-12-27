@@ -45,7 +45,7 @@ float LoadRoughness(int2 PixelCoord)
 
 float3 LoadNormalWS(int2 PixelCoord)
 {
-    return g_TextureNormal.Load(int3(PixelCoord, 0));
+    return DecodePostFXNormal(g_TextureNormal.Load(int3(PixelCoord, 0)));
 }
 
 float LoadDepthHierarchy(int2 PixelCoord, int MipLevel)

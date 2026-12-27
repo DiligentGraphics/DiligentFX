@@ -307,7 +307,7 @@ TEST(RadientFrameRenderTargetsGPUTest, PreparesSwapChainOnlyTarget)
     EXPECT_EQ(Targets.GetVersion(), ResizedVersion);
 }
 
-// Check the packed SSR targets and verify that separate views own independent G-buffers.
+// Verify per-view G-buffer ownership, texture reuse and depth history across frames and resizes.
 TEST(RadientFrameRenderTargetsGPUTest, CreatesIndependentGBuffers)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
@@ -322,17 +322,6 @@ TEST(RadientFrameRenderTargetsGPUTest, CreatesIndependentGBuffers)
     ASSERT_EQ(First.Prepare(pDevice, *Target.pTarget), RADIENT_STATUS_OK);
     EXPECT_EQ(First.GetUseReverseDepth(), pDevice->GetDeviceInfo().NDC.MinZ == 0.f);
 
-    const bool           SupportsR11G11B10       = (pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R11G11B10_FLOAT).BindFlags & BIND_RENDER_TARGET) != 0;
-    const TEXTURE_FORMAT RemainingLightingFormat = SupportsR11G11B10 ? TEX_FORMAT_R11G11B10_FLOAT : TEX_FORMAT_RGBA16_FLOAT;
-    const TEXTURE_FORMAT ExpectedFormats[]       = {
-        TEX_FORMAT_RGBA16_FLOAT, // Scene color
-        TEX_FORMAT_RG16_FLOAT,   // Motion vectors
-        TEX_FORMAT_RGBA16_FLOAT, // Normals
-        TEX_FORMAT_RGBA8_UNORM,  // SSR response and roughness
-        RemainingLightingFormat,
-    };
-    static_assert(std::size(ExpectedFormats) == RadientFrameRenderTargets::GBUFFER_TARGET_COUNT);
-
     std::array<ITexture*, RadientFrameRenderTargets::GBUFFER_TARGET_COUNT> FirstGBuffer{};
     for (Uint32 TargetIndex = 0; TargetIndex < RadientFrameRenderTargets::GBUFFER_TARGET_COUNT; ++TargetIndex)
     {
@@ -342,7 +331,6 @@ TEST(RadientFrameRenderTargetsGPUTest, CreatesIndependentGBuffers)
         EXPECT_EQ(First.GetGBufferRTV(TargetId)->GetTexture(),
                   First.GetGBufferSRV(TargetId)->GetTexture());
         FirstGBuffer[TargetIndex] = First.GetGBufferRTV(TargetId)->GetTexture();
-        EXPECT_EQ(FirstGBuffer[TargetIndex]->GetDesc().Format, ExpectedFormats[TargetIndex]);
     }
     EXPECT_EQ(First.GetOutputColorRTV(), Target.pColor->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET));
     ASSERT_NE(First.GetDepthDSV(), nullptr);

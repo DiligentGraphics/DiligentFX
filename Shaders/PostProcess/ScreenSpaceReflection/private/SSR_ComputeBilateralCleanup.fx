@@ -32,7 +32,7 @@ float LoadRoughness(int2 PixelCoord)
 
 float3 LoadNormalWS(int2 PixelCoord)
 {
-    return g_TextureNormal.Load(int3(PixelCoord, 0));
+    return DecodePostFXUnitNormal(g_TextureNormal.Load(int3(PixelCoord, 0)));
 }
 
 float4 LoadRadiance(int2 PixelCoord)

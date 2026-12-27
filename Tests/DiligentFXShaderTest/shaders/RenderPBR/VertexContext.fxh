@@ -1,5 +1,6 @@
 #include "HLSLDefinitions.fxh"
 #include "BasicStructures.fxh"
+#include "ShaderUtilities.fxh"
 #include "VertexProcessing.fxh"
 #include "PBR_Structures.fxh"
 

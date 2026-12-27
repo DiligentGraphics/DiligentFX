@@ -29,7 +29,7 @@ float2 LoadRandomVector2D(int2 PixelCoord)
 
 float3 LoadNormalWS(float2 ScreenCoordUV)
 {
-    return g_TextureNormal.SampleLevel(g_TextureNormal_sampler, ScreenCoordUV, 0.0);
+    return DecodePostFXUnitNormal(g_TextureNormal.SampleLevel(g_TextureNormal_sampler, ScreenCoordUV, 0.0));
 }
 
 float SamplePrefilteredDepth(float2 ScreenCoordUV, float MipLevel)

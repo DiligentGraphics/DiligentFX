@@ -1,5 +1,21 @@
 #include "HLSLDefinitions.fxh"
+#define POSTFX_OPTION_OCTAHEDRAL_NORMALS 1
 #include "PostFX_Common.fxh"
+
+export __extern_cpp float2 PackNormal(float3 Normal)
+{
+    return EncodeOctahedralNormal(Normal);
+}
+
+export __extern_cpp float3 ReadNormalDirection(float2 PackedNormal)
+{
+    return DecodePostFXNormal(float3(PackedNormal, 0.0));
+}
+
+export __extern_cpp float3 ReadNormal(float2 PackedNormal)
+{
+    return DecodePostFXUnitNormal(float3(PackedNormal, 0.0));
+}
 
 export __extern_cpp float3 ReconstructViewPosition(float3 Coord, float4x4 Projection)
 {

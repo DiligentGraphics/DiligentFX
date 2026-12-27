@@ -27,6 +27,7 @@
 #include <cmath>
 
 #include "BasicMath.hpp"
+#include "Float16.hpp"
 #include "ShaderTest.hpp"
 
 namespace
@@ -65,6 +66,46 @@ Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Src)
         }
     }
     return Result;
+}
+
+// The G-buffer uses all four corners for -Z, including the corner reserved for zero vertex normals.
+TEST(PostFXCommon, OctahedralNormals)
+{
+    const float2 Packed = PostFX::PackNormal({1, -2, -1});
+    EXPECT_EQ(Packed.x, 0.5f);
+    EXPECT_EQ(Packed.y, -0.75f);
+    ExpectNear(PostFX::ReadNormalDirection(Packed), {0.25f, -0.5f, -0.25f});
+    ExpectNear(PostFX::ReadNormal({-1, -1}), {0, 0, -1});
+    ExpectNear(PostFX::ReadNormal(PostFX::PackNormal({0, 0, 0})), {0, 0, 1});
+}
+
+// Round-trip both hemispheres, axes and fold boundaries through both G-buffer formats.
+TEST(PostFXCommon, OctahedralNormalPrecision)
+{
+    constexpr float Components[] = {-1.f, -0.6f, -0.1f, 0.f, 0.1f, 0.6f, 1.f};
+    for (float X : Components)
+    {
+        for (float Y : Components)
+        {
+            for (float Z : Components)
+            {
+                const float Length = std::sqrt(X * X + Y * Y + Z * Z);
+                if (Length == 0.f)
+                {
+                    continue;
+                }
+
+                const float3 Normal  = {X / Length, Y / Length, Z / Length};
+                const float2 Packed  = PostFX::PackNormal(Normal);
+                const float2 SNorm16 = {std::round(Packed.x * 32767.f) / 32767.f,
+                                        std::round(Packed.y * 32767.f) / 32767.f};
+                const float2 Float16 = {static_cast<float>(Diligent::Float16{Packed.x}),
+                                        static_cast<float>(Diligent::Float16{Packed.y})};
+                ExpectNear(PostFX::ReadNormal(SNorm16), Normal, 6e-5f);
+                ExpectNear(PostFX::ReadNormal(Float16), Normal, 1.1e-3f);
+            }
+        }
+    }
 }
 
 // Changing depth along an orthographic ray must leave view-space XY unchanged.

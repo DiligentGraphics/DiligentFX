@@ -3,6 +3,10 @@
 
 #include "ShaderUtilities.fxh"
 
+#ifndef POSTFX_OPTION_OCTAHEDRAL_NORMALS
+#   define POSTFX_OPTION_OCTAHEDRAL_NORMALS 0
+#endif
+
 #define M_PI                      3.14159265358979
 #define M_HALF_PI                 1.57079632679490
 #define M_EPSILON                 1e-3
@@ -11,6 +15,26 @@
 #define FLT_EPS                   5.960464478e-8
 #define FLT_MAX                   3.402823466e+38
 #define FLT_MIN                   1.175494351e-38
+
+// Return the direction without normalizing it. SSR can normalize after the view transform.
+float3 DecodePostFXNormal(float3 SampledNormal)
+{
+#if POSTFX_OPTION_OCTAHEDRAL_NORMALS
+    return UnpackOctahedralNormal(SampledNormal.xy);
+#else
+    return SampledNormal;
+#endif
+}
+
+// XYZ buffers already store unit normals.
+float3 DecodePostFXUnitNormal(float3 SampledNormal)
+{
+#if POSTFX_OPTION_OCTAHEDRAL_NORMALS
+    return normalize(DecodePostFXNormal(SampledNormal));
+#else
+    return SampledNormal;
+#endif
+}
 
 struct CRNG
 {

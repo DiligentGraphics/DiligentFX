@@ -35,13 +35,19 @@
 namespace Diligent
 {
 
+static constexpr BIND_FLAGS GBufferBindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
+
 TEXTURE_FORMAT RadientFrameRenderTargets::GetGBufferFormat(IRenderDevice* pDevice, GBufferTarget Target) noexcept
 {
     switch (Target)
     {
         case GBUFFER_TARGET_SCENE_COLOR: return TEX_FORMAT_RGBA16_FLOAT;
         case GBUFFER_TARGET_MOTION_VECTOR: return TEX_FORMAT_RG16_FLOAT;
-        case GBUFFER_TARGET_NORMAL: return TEX_FORMAT_RGBA16_FLOAT;
+        case GBUFFER_TARGET_NORMAL:
+            // SNORM16 gives octahedral normals uniform precision across the full [-1, 1] range.
+            return pDevice != nullptr && (pDevice->GetTextureFormatInfoExt(TEX_FORMAT_RG16_SNORM).BindFlags & GBufferBindFlags) == GBufferBindFlags ?
+                TEX_FORMAT_RG16_SNORM :
+                TEX_FORMAT_RG16_FLOAT;
         case GBUFFER_TARGET_SSR_RESPONSE: return TEX_FORMAT_RGBA8_UNORM;
         case GBUFFER_TARGET_REMAINING_LIGHTING:
             // R11G11B10 render target support is optional on WebGPU.
@@ -132,7 +138,7 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
             Texture.Width     = Size.Width;
             Texture.Height    = Size.Height;
             Texture.Format    = GetGBufferFormat(pDevice, GBufferTargetId);
-            Texture.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
+            Texture.BindFlags = GBufferBindFlags;
 
             pDevice->CreateTexture(Texture, nullptr, NewGBuffer[TargetIndex].GetAddressOfEmpty());
             ITexture* const pTexture = NewGBuffer[TargetIndex];

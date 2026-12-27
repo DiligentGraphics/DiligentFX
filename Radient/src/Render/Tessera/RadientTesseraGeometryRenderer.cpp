@@ -192,19 +192,20 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
 
     Declarations << "struct PSOutput\n{\n";
     Footer << R"(
-    float3 Normal      = float3(0.0, 0.0, 0.0);
-    float  Roughness   = 1.0;
-    float3 SSRResponse = float3(0.0, 0.0, 0.0);
-    float3 SpecularIBL = float3(0.0, 0.0, 0.0);
+    float2 PackedNormal = float2(0.0, 0.0);
+    float  Roughness    = 1.0;
+    float3 SSRResponse  = float3(0.0, 0.0, 0.0);
+    float3 SpecularIBL  = float3(0.0, 0.0, 0.0);
 
 #if UNSHADED
     float4 OutColor     = g_Frame.Renderer.UnshadedColor + g_Frame.Renderer.HighlightColor;
     float2 MotionVector = float2(0.0, 0.0);
 #else
-    Normal    = Shading.BaseLayer.Normal;
-    Roughness = Shading.BaseLayer.Srf.PerceptualRoughness;
+    float3 Normal = Shading.BaseLayer.Normal;
+    Roughness     = Shading.BaseLayer.Srf.PerceptualRoughness;
 #   if ENABLE_CLEAR_COAT
-    Normal = normalize(lerp(Normal, Shading.Clearcoat.Normal, Shading.Clearcoat.Factor));
+    // Octahedral projection only needs the direction of the blended normal.
+    Normal = lerp(Normal, Shading.Clearcoat.Normal, Shading.Clearcoat.Factor);
 
     // Keep the base reflection unless only the clearcoat is smooth enough for SSR.
     float RoughnessCutoff = g_Frame.Camera.f4ExtraData[0].x;
@@ -222,6 +223,7 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
     SSRResponse = Resolved.SpecularIBLResponse;
     SpecularIBL = Resolved.SpecularIBL;
 #   endif
+    PackedNormal = EncodeOctahedralNormal(Normal);
 #endif
     // Match the CPU cutoff even on GPUs that round UNORM8 ties differently.
     Roughness = round(Roughness * 255.0) * (1.0 / 255.0);
@@ -241,7 +243,7 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
     };
     AddOutput(Targets::GBUFFER_TARGET_SCENE_COLOR, "Color", "OutColor");
     AddOutput(Targets::GBUFFER_TARGET_MOTION_VECTOR, "MotionVec", "float4(MotionVector, 0.0, 1.0)");
-    AddOutput(Targets::GBUFFER_TARGET_NORMAL, "Normal", "float4(Normal, 1.0)");
+    AddOutput(Targets::GBUFFER_TARGET_NORMAL, "Normal", "float4(PackedNormal, 0.0, 1.0)");
     // Give weak responses more precision in UNORM8 to avoid banding in bright reflections.
     AddOutput(Targets::GBUFFER_TARGET_SSR_RESPONSE, "SSRResponse", "float4(sqrt(saturate(SSRResponse)), Roughness)");
     AddOutput(Targets::GBUFFER_TARGET_REMAINING_LIGHTING, "RemainingLighting", "float4(RemainingLighting, 1.0)");

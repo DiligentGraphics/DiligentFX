@@ -69,7 +69,7 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
             m_pSSAO = std::make_unique<ScreenSpaceAmbientOcclusion>(pDevice, ScreenSpaceAmbientOcclusion::CreateInfo{});
         }
 
-        m_pSSAO->PrepareResources(pDevice, pContext, pPostFXContext, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+        m_pSSAO->PrepareResources(pDevice, pContext, pPostFXContext, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_OCTAHEDRAL_NORMALS);
         if (m_pSSAO->GetAmbientOcclusionSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
 
@@ -93,7 +93,7 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
             m_pSSR = std::make_unique<ScreenSpaceReflection>(pDevice, ScreenSpaceReflection::CreateInfo{});
         }
 
-        m_pSSR->PrepareResources(pDevice, pContext, pPostFXContext, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+        m_pSSR->PrepareResources(pDevice, pContext, pPostFXContext, ScreenSpaceReflection::FEATURE_FLAG_OCTAHEDRAL_NORMALS);
         if (m_pSSR->GetSSRRadianceSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
     }

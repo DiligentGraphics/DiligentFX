@@ -71,7 +71,10 @@ public:
         FEATURE_FLAG_PREVIOUS_FRAME = 1u << 0u,
 
         // When this flag is used, ray tracing step is executed at half resolution
-        FEATURE_FLAG_HALF_RESOLUTION = 1u << 1u
+        FEATURE_FLAG_HALF_RESOLUTION = 1u << 1u,
+
+        /// The normal buffer stores world-space normals encoded by EncodeOctahedralNormal in RG.
+        FEATURE_FLAG_OCTAHEDRAL_NORMALS = 1u << 2u
     };
 
     /// Shared inputs to request from PostFXContext.
