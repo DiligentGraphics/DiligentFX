@@ -423,6 +423,19 @@ TEST(PostFXContextTest, FusedDepthReprojection)
     EXPECT_EQ(pContext->GetStats().CommandCounters.CopyTexture, BeforeReprojection.CopyTexture);
     ExpectDepth(PostFX.GetReprojectedDepth()->GetTexture(), 0.125f + Bias);
 
+    // Standalone mip-zero initialization must honor the source view's component mapping.
+    if (DeviceInfo.Features.TextureComponentSwizzle)
+    {
+        TextureViewDesc ViewDesc = Frame.pCurrDepthBufferSRV->GetDesc();
+        ViewDesc.Swizzle.R       = TEXTURE_COMPONENT_SWIZZLE_ONE;
+        RefCntAutoPtr<ITextureView> pSwizzledDepth;
+        pDepth->CreateView(ViewDesc, &pSwizzledDepth);
+        ASSERT_NE(pSwizzledDepth, nullptr);
+        Frame.pCurrDepthBufferSRV = pSwizzledDepth;
+        PostFX.EnsureResources(Frame, PostFXContext::RESOURCE_DEPTH_PYRAMID);
+        ExpectDepth(pReplacement->pTexture, 1.f);
+    }
+
     // Neither cached reprojection variant may keep the depth input alive between frames.
     const RefCntWeakPtr<ITexture> OldDepth{pDepth};
     Frame.pCurrDepthBufferSRV = nullptr;
@@ -455,6 +468,13 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
     const RefCntAutoPtr<ITexture> pMotion     = CreateBuffer(TEX_FORMAT_RG16_FLOAT, float4{0.f});
     const RefCntAutoPtr<ITexture> pSurface    = CreateBuffer(TEX_FORMAT_RGBA16_FLOAT, float4{0.f, 0.f, -1.f, 1.f});
 
+    // Reprojection, SSR and SSAO must all use the same explicit view to share mip zero.
+    ITextureView* const         pDefaultDepthSRV = pDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    RefCntAutoPtr<ITextureView> pDepthSRV;
+    pDepth->CreateView(pDefaultDepthSRV->GetDesc(), &pDepthSRV);
+    ASSERT_NE(pDepthSRV, nullptr);
+    ASSERT_NE(pDepthSRV->GetUniqueID(), pDefaultDepthSRV->GetUniqueID());
+
     HLSL::CameraAttribs Camera{};
     Camera.mView = Camera.mProj = Camera.mViewProj = float4x4::Identity();
     Camera.mViewInv = Camera.mProjInv = Camera.mViewProjInv = float4x4::Identity();
@@ -462,8 +482,9 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
     Camera.fFarPlaneZ = Camera.fFarPlaneDepth = 1.f;
     PostFXContext::RenderAttributes Frame{pDevice, nullptr, pContext};
     Frame.pCurrCamera = Frame.pPrevCamera = &Camera;
-    Frame.pCurrDepthBufferSRV = Frame.pPrevDepthBufferSRV = pDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-    Frame.pMotionVectorsSRV                               = pMotion->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    Frame.pCurrDepthBufferSRV             = pDepthSRV;
+    Frame.pPrevDepthBufferSRV             = pDefaultDepthSRV;
+    Frame.pMotionVectorsSRV               = pMotion->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
 
     ScreenSpaceReflection                   SSR{pDevice, {}};
     HLSL::ScreenSpaceReflectionAttribs      SSRSettings{};
@@ -528,6 +549,9 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
         EXPECT_EQ(AfterReprojection, Features.TextureSubresourceViews ? Shared : Standalone);
         EXPECT_EQ(Shared.Draws + SavedDraws, Standalone.Draws);
         EXPECT_EQ(Shared.Copies + SavedCopies, Standalone.Copies);
+
+        // A different view of the same texture may select a different subresource.
+        EXPECT_EQ(RunSSAO(pDefaultDepthSRV), Standalone);
         EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
 
         // Rewriting the same depth texture in place invalidates the shared copy.

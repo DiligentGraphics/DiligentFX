@@ -243,7 +243,6 @@ POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttrib
     if (!m_pPrefilteredDepth)
         return POST_FX_EXECUTION_STATUS_FAILED;
 
-    m_Resources.Insert(RESOURCE_IDENTIFIER_INPUT_DEPTH, RenderAttribs.pDepthBufferSRV->GetTexture());
     m_Resources.Insert(RESOURCE_IDENTIFIER_INPUT_NORMAL, RenderAttribs.pNormalBufferSRV->GetTexture());
 
     m_Algorithm = static_cast<ALGORITHM_TYPE>(RenderAttribs.pSSAOAttribs->Algorithm);
@@ -707,7 +706,7 @@ void ScreenSpaceAmbientOcclusion::ComputeDepthCheckerboard(const RenderAttribute
     if (!RenderTech.IsInitializedSRB())
         RenderTech.InitializeSRB(false);
 
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV());
+    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(RenderAttribs.pDepthBufferSRV);
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeDownsampledDepth"};
 
@@ -736,12 +735,12 @@ void ScreenSpaceAmbientOcclusion::ComputePrefilteredDepth(const RenderAttributes
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeHierarchicalDepthBuffer"};
 
-    const RESOURCE_IDENTIFIER DepthId = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ?
-        RESOURCE_IDENTIFIER_DEPTH_CHECKERBOARD_HALF_RES :
-        RESOURCE_IDENTIFIER_INPUT_DEPTH;
+    ITextureView* const pDepthSRV = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ?
+        m_Resources[RESOURCE_IDENTIFIER_DEPTH_CHECKERBOARD_HALF_RES].GetTextureSRV() :
+        RenderAttribs.pDepthBufferSRV;
     RenderAttribs.pPostFXContext->BuildDepthPyramid(
         {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        m_Resources[DepthId].GetTextureSRV(), RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1,
+        pDepthSRV, RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1,
         {*m_pPrefilteredDepth, RenderTech.pDepthMip});
 }
 
@@ -789,7 +788,7 @@ void ScreenSpaceAmbientOcclusion::ComputeBilateralUpsampling(const RenderAttribu
         RenderTech.InitializeSRB(true);
     }
 
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV());
+    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(RenderAttribs.pDepthBufferSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureOcclusion"}.Set(m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HALF_RES].GetTextureSRV());
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeBilateralUpsampling"};
@@ -877,7 +876,7 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
     const PostFXDepthPyramidBuilder::Target History{*m_pConvolutedHistory, RenderTech.pHistoryMip};
     RenderAttribs.pPostFXContext->BuildDepthPyramid(
         {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV(), RenderTech, SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP + 1,
+        RenderAttribs.pDepthBufferSRV, RenderTech, SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP + 1,
         {*m_pConvolutedDepth, RenderTech.pDepthMip}, &History);
 }
 
@@ -927,7 +926,7 @@ void ScreenSpaceAmbientOcclusion::ComputeSpatialReconstruction(const RenderAttri
     const Uint32 FrameIndex   = RenderAttribs.pPostFXContext->GetFrameDesc().Index;
     const Uint32 CurrFrameIdx = (FrameIndex + 0) & 0x01;
 
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV());
+    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(RenderAttribs.pDepthBufferSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureOcclusion"}.Set(m_Resources[RESOURCE_IDENTIFIER_OCCLUSION].GetTextureSRV());
     ShaderResourceVariableX(RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal").Set(m_Resources[RESOURCE_IDENTIFIER_INPUT_NORMAL].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureHistory"}.Set(m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0 + CurrFrameIdx].GetTextureSRV());

@@ -60,13 +60,16 @@ ITextureView* PostFXDepthPyramidBuilder::GetPendingMipZeroRTV(PostFXContext& Pos
 
 static void CopyMipZero(PostFXContext& PostFX, IRenderDevice* pDevice, IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV)
 {
-    // A native copy cannot convert packed or lower-precision depth to R32_FLOAT.
-    if (PostFX.GetSupportedFeatures().CopyDepthToColor && pDepthSRV->GetDesc().Format == pMipZeroRTV->GetDesc().Format)
+    // A native copy cannot convert depth formats or apply the source view's component mapping.
+    const TextureViewDesc& SrcDesc = pDepthSRV->GetDesc();
+    if (PostFX.GetSupportedFeatures().CopyDepthToColor &&
+        SrcDesc.Format == pMipZeroRTV->GetDesc().Format &&
+        SrcDesc.Swizzle == TextureComponentMapping::Identity())
     {
         CopyTextureAttribs Copy{pDepthSRV->GetTexture(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
                                 pMipZeroRTV->GetTexture(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION};
-        Copy.SrcMipLevel = pDepthSRV->GetDesc().MostDetailedMip;
-        Copy.SrcSlice    = pDepthSRV->GetDesc().FirstArraySlice;
+        Copy.SrcMipLevel = SrcDesc.MostDetailedMip;
+        Copy.SrcSlice    = SrcDesc.FirstArraySlice;
         pContext->CopyTexture(Copy);
     }
     else
