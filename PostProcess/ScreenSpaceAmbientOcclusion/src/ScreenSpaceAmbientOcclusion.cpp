@@ -420,16 +420,11 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
             ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC);
             ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "cbScreenSpaceAmbientOcclusionAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC);
 
-            if (SupportedFeatures.TextureSubresourceViews)
+            ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SourceDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+            if (!SupportedFeatures.TextureSubresourceViews)
             {
-                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureLastMip", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
-            }
-            else
-            {
-                ResourceLayout
-                    .AddVariable(SHADER_TYPE_PIXEL, "g_TextureMips", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                    // Immutable samplers are required for WebGL to work properly
-                    .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureMips", Sam_PointWrap);
+                // WebGL requires an immutable sampler for the full mip chain.
+                ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_SourceDepth", Sam_PointWrap);
             }
 
             RenderTech.InitializePSO(RenderAttribs.pDevice,
@@ -573,19 +568,13 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
             PipelineResourceLayoutDescX ResourceLayout;
-            if (SupportedFeatures.TextureSubresourceViews)
+            ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SourceHistory", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+            ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SourceDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+            if (!SupportedFeatures.TextureSubresourceViews)
             {
-                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureHistoryLastMip", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
-                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepthLastMip", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
-            }
-            else
-            {
-                ResourceLayout
-                    .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHistoryMips", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                    .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepthMips", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                    // Immutable samplers are required for WebGL to work properly
-                    .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureHistoryMips", Sam_PointWrap)
-                    .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDepthMips", Sam_PointWrap);
+                // WebGL requires immutable samplers for the full mip chains.
+                ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_SourceHistory", Sam_PointWrap);
+                ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_SourceDepth", Sam_PointWrap);
             }
 
             RenderTech.InitializePSO(RenderAttribs.pDevice,
@@ -733,15 +722,14 @@ void ScreenSpaceAmbientOcclusion::ComputeDepthCheckerboard(const RenderAttribute
 
 void ScreenSpaceAmbientOcclusion::ComputePrefilteredDepth(const RenderAttributes& RenderAttribs)
 {
-    const PostFXContext::SupportedDeviceFeatures& Features   = RenderAttribs.pPostFXContext->GetSupportedFeatures();
-    RenderTechnique&                              RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_PREFILTERED_DEPTH_BUFFER);
+    RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_PREFILTERED_DEPTH_BUFFER);
 
     if (!RenderTech.IsInitializedSRB())
     {
         ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB(), SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
         ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbScreenSpaceAmbientOcclusionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
         RenderTech.InitializeSRB(true);
-        RenderTech.pDepthMip = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, Features.TextureSubresourceViews ? "g_TextureLastMip" : "g_TextureMips");
+        RenderTech.pDepthMip = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_SourceDepth");
     }
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeHierarchicalDepthBuffer"};
@@ -867,14 +855,13 @@ void ScreenSpaceAmbientOcclusion::ComputeTemporalAccumulation(const RenderAttrib
 
 void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttributes& RenderAttribs)
 {
-    const PostFXContext::SupportedDeviceFeatures& Features   = RenderAttribs.pPostFXContext->GetSupportedFeatures();
-    RenderTechnique&                              RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_CONVOLUTED_DEPTH_HISTORY);
+    RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_CONVOLUTED_DEPTH_HISTORY);
 
     if (!RenderTech.IsInitializedSRB())
     {
         RenderTech.InitializeSRB(false);
-        RenderTech.pHistoryMip = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, Features.TextureSubresourceViews ? "g_TextureHistoryLastMip" : "g_TextureHistoryMips");
-        RenderTech.pDepthMip   = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, Features.TextureSubresourceViews ? "g_TextureDepthLastMip" : "g_TextureDepthMips");
+        RenderTech.pHistoryMip = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_SourceHistory");
+        RenderTech.pDepthMip   = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_SourceDepth");
     }
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeConvolutedDepthHistory"};

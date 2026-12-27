@@ -2,35 +2,14 @@
 #include "PostFX_Common.fxh"
 #include "FullScreenTriangleVSOutput.fxh"
 
-#if SUPPORTED_SHADER_SRV
-Texture2D g_TextureHistoryLastMip;
-Texture2D g_TextureDepthLastMip;
-#else
-Texture2D g_TextureHistoryMips;
-Texture2D g_TextureDepthMips;
-SamplerState g_TextureHistoryMips_sampler;
-SamplerState g_TextureDepthMips_sampler;
-#endif // SUPPORTED_SHADER_SRV
+Texture2D<float> g_SourceHistory;
+Texture2D<float> g_SourceDepth;
 
-struct PSOutput 
+struct PSOutput
 {
     float History : SV_Target0;
     float Depth   : SV_Target1;
 };
-
-#if SUPPORTED_SHADER_SRV
-float LoadFromTexture(Texture2D SampledTexture, int2 Location, int2 Offset, int3 Dimension)
-{
-    int2 Position = ClampScreenCoord(Location + Offset, Dimension.xy);
-    return SampledTexture.Load(int3(Position, 0)).x;
-}
-#else
-float LoadFromTexture(Texture2D SampledTexture, int2 Location, int2 Offset, int3 Dimension)
-{
-    int2 Position = ClampScreenCoord(Location + Offset, Dimension.xy);
-    return SampledTexture.Load(int3(Position, Dimension.z)).x;
-}
-#endif // SUPPORTED_SHADER_SRV
 
 float ComputeAverage(in float SampledValues[9], uint Count)
 {
@@ -47,44 +26,33 @@ void ArrayAppend(float Element, inout float Array[9], inout uint Index)
     Index++;
 }
 
-float ComputeAverageForTexture(Texture2D SampledTexture, int2 RemappedPosition, int MipLevel) {
-    
-    int3 LastMipDimension;
-#if SUPPORTED_SHADER_SRV
-    SampledTexture.GetDimensions(LastMipDimension.x, LastMipDimension.y);
-#else
-    int Dummy;
-    SampledTexture.GetDimensions(0, LastMipDimension.x, LastMipDimension.y, Dummy);
-    LastMipDimension.x = int(floor(float(LastMipDimension.x) / exp2(float(MipLevel))));
-    LastMipDimension.y = int(floor(float(LastMipDimension.y) / exp2(float(MipLevel))));
-    LastMipDimension.z = MipLevel;
-#endif // SUPPORTED_SHADER_SRV
-
+float ComputeAverageForTexture(Texture2D<float> Source, int2 RemappedPosition, int3 MipInfo)
+{
     uint SampleCount = 0u;
     float SampledPixels[9];
-    ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(0, 0), LastMipDimension), SampledPixels, SampleCount);
-    ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(0, 1), LastMipDimension), SampledPixels, SampleCount);
-    ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(1, 0), LastMipDimension), SampledPixels, SampleCount);
-    ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(1, 1), LastMipDimension), SampledPixels, SampleCount);
+    ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(0, 0), MipInfo), SampledPixels, SampleCount);
+    ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(0, 1), MipInfo), SampledPixels, SampleCount);
+    ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(1, 0), MipInfo), SampledPixels, SampleCount);
+    ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(1, 1), MipInfo), SampledPixels, SampleCount);
 
-    bool IsWidthOdd  = (LastMipDimension.x & 1) != 0;
-    bool IsHeightOdd = (LastMipDimension.y & 1) != 0;
+    bool IsWidthOdd  = (MipInfo.x & 1) != 0;
+    bool IsHeightOdd = (MipInfo.y & 1) != 0;
     
     if (IsWidthOdd)
     {
-        ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(2, 0), LastMipDimension), SampledPixels, SampleCount);
-        ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(2, 1), LastMipDimension), SampledPixels, SampleCount);
+        ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(2, 0), MipInfo), SampledPixels, SampleCount);
+        ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(2, 1), MipInfo), SampledPixels, SampleCount);
     }
     
     if (IsHeightOdd)
     {
-        ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(0, 2), LastMipDimension), SampledPixels, SampleCount);
-        ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(1, 2), LastMipDimension), SampledPixels, SampleCount);
+        ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(0, 2), MipInfo), SampledPixels, SampleCount);
+        ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(1, 2), MipInfo), SampledPixels, SampleCount);
     }
     
     if (IsWidthOdd && IsHeightOdd)
     {
-        ArrayAppend(LoadFromTexture(SampledTexture, RemappedPosition, int2(2, 2), LastMipDimension), SampledPixels, SampleCount);
+        ArrayAppend(LoadSourceMip(Source, RemappedPosition + int2(2, 2), MipInfo), SampledPixels, SampleCount);
     }
 
     return ComputeAverage(SampledPixels, SampleCount);
@@ -92,18 +60,12 @@ float ComputeAverageForTexture(Texture2D SampledTexture, int2 RemappedPosition, 
 
 PSOutput ComputeConvolutedDepthHistoryPS(in FullScreenTriangleVSOutput VSOut)
 {
+    // Both render targets use the same mip dimensions.
+    int3 MipInfo          = GetSourceMipInfo(g_SourceDepth, VSOut.uInstID);
     int2 RemappedPosition = int2(2.0 * floor(VSOut.f4PixelPos.xy));
-    int MipLevel = int(VSOut.uInstID);
-    
-    PSOutput Output;
-    
-#if SUPPORTED_SHADER_SRV
-    Output.History = ComputeAverageForTexture(g_TextureHistoryLastMip, RemappedPosition, MipLevel);
-    Output.Depth   = ComputeAverageForTexture(g_TextureDepthLastMip, RemappedPosition, MipLevel);
-#else
-    Output.History = ComputeAverageForTexture(g_TextureHistoryMips, RemappedPosition, MipLevel);
-    Output.Depth   = ComputeAverageForTexture(g_TextureDepthMips, RemappedPosition, MipLevel);
-#endif // SUPPORTED_SHADER_SRV
 
+    PSOutput Output;
+    Output.History = ComputeAverageForTexture(g_SourceHistory, RemappedPosition, MipInfo);
+    Output.Depth   = ComputeAverageForTexture(g_SourceDepth, RemappedPosition, MipInfo);
     return Output;
 }

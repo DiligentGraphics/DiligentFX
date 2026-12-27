@@ -68,6 +68,18 @@ Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Src)
     return Result;
 }
 
+// The fallback filter reads mip 3 to produce mip 4, even when one axis is already a single texel.
+TEST(PostFXCommon, NarrowMipDimensions)
+{
+    const int2 Tall = PostFX::MipDimensions({4, 64}, 3);
+    EXPECT_EQ(Tall.x, 1);
+    EXPECT_EQ(Tall.y, 8);
+
+    const int2 Wide = PostFX::MipDimensions({65, 4}, 3);
+    EXPECT_EQ(Wide.x, 8);
+    EXPECT_EQ(Wide.y, 1);
+}
+
 // The G-buffer uses all four corners for -Z, including the corner reserved for zero vertex normals.
 TEST(PostFXCommon, OctahedralNormals)
 {

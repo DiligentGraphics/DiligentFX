@@ -14,29 +14,11 @@ cbuffer cbScreenSpaceAmbientOcclusionAttribs
     ScreenSpaceAmbientOcclusionAttribs g_SSAOAttribs;
 }
 
-#if SUPPORTED_SHADER_SRV
-Texture2D<float> g_TextureLastMip;
-#else
-Texture2D<float> g_TextureMips;
-#endif
+Texture2D<float> g_SourceDepth;
 
-#if SUPPORTED_SHADER_SRV
-float LoadDepth(int2 Location, int2 Offset, int3 Dimension)
+float LoadDepthViewSpace(int2 Location, int2 Offset, int3 MipInfo)
 {
-    int2 Position = ClampScreenCoord(Location + Offset, Dimension.xy);
-    return g_TextureLastMip.Load(int3(Position, 0));
-}
-#else
-float LoadDepth(int2 Location, int2 Offset, int3 Dimension)
-{
-    int2 Position = ClampScreenCoord(Location + Offset, Dimension.xy);
-    return g_TextureMips.Load(int3(Position, Dimension.z));
-}
-#endif
-
-float LoadDepthViewSpace(int2 Location, int2 Offset, int3 Dimension)
-{
-    return DepthToCameraZ(LoadDepth(Location, Offset, Dimension), g_Camera.mProj);
+    return DepthToCameraZ(LoadSourceMip(g_SourceDepth, Location + Offset, MipInfo), g_Camera.mProj);
 }
 
 float2 GetWeightedDepth(float Depth, float MinDepth, float2 Falloff)
@@ -54,10 +36,10 @@ float2 SumWeightedDepths2x2(float4 Depth, float MinDepth, float2 Falloff)
     return Sum;
 }
 
-float2 SumWeightedDepthsOdd(int2 Position, int3 Dimension, float4 Depth, float MinDepth, float2 Falloff)
+float2 SumWeightedDepthsOdd(int2 Position, int3 MipInfo, float4 Depth, float MinDepth, float2 Falloff)
 {
-    bool IsWidthOdd  = (Dimension.x & 1) != 0;
-    bool IsHeightOdd = (Dimension.y & 1) != 0;
+    bool IsWidthOdd  = (MipInfo.x & 1) != 0;
+    bool IsHeightOdd = (MipInfo.y & 1) != 0;
 
     // An odd source dimension extends every filter footprint along that axis.
     // Include all extra samples in the minimum before computing any weights.
@@ -66,19 +48,19 @@ float2 SumWeightedDepthsOdd(int2 Position, int3 Dimension, float4 Depth, float M
     float  Corner      = 0.0;
     if (IsWidthOdd)
     {
-        ExtraColumn = float2(LoadDepthViewSpace(Position, int2(2, 0), Dimension),
-                             LoadDepthViewSpace(Position, int2(2, 1), Dimension));
+        ExtraColumn = float2(LoadDepthViewSpace(Position, int2(2, 0), MipInfo),
+                             LoadDepthViewSpace(Position, int2(2, 1), MipInfo));
         MinDepth = min(MinDepth, min(ExtraColumn.x, ExtraColumn.y));
     }
     if (IsHeightOdd)
     {
-        ExtraRow = float2(LoadDepthViewSpace(Position, int2(0, 2), Dimension),
-                          LoadDepthViewSpace(Position, int2(1, 2), Dimension));
+        ExtraRow = float2(LoadDepthViewSpace(Position, int2(0, 2), MipInfo),
+                          LoadDepthViewSpace(Position, int2(1, 2), MipInfo));
         MinDepth = min(MinDepth, min(ExtraRow.x, ExtraRow.y));
     }
     if (IsWidthOdd && IsHeightOdd)
     {
-        Corner = LoadDepthViewSpace(Position, int2(2, 2), Dimension);
+        Corner = LoadDepthViewSpace(Position, int2(2, 2), MipInfo);
         MinDepth = min(MinDepth, Corner);
     }
 
@@ -100,12 +82,12 @@ float2 SumWeightedDepthsOdd(int2 Position, int3 Dimension, float4 Depth, float M
     return Sum;
 }
 
-float ComputeFilteredDepth(int2 Position, int3 Dimension)
+float ComputeFilteredDepth(int2 Position, int3 MipInfo)
 {
-    float4 Depth = float4(LoadDepthViewSpace(Position, int2(0, 0), Dimension),
-                          LoadDepthViewSpace(Position, int2(0, 1), Dimension),
-                          LoadDepthViewSpace(Position, int2(1, 0), Dimension),
-                          LoadDepthViewSpace(Position, int2(1, 1), Dimension));
+    float4 Depth = float4(LoadDepthViewSpace(Position, int2(0, 0), MipInfo),
+                          LoadDepthViewSpace(Position, int2(0, 1), MipInfo),
+                          LoadDepthViewSpace(Position, int2(1, 0), MipInfo),
+                          LoadDepthViewSpace(Position, int2(1, 1), MipInfo));
     float MinDepth = min(min(Depth.x, Depth.y), min(Depth.z, Depth.w));
 
     float  DepthRangeScaleFactor = 0.75; // Chosen empirically.
@@ -116,31 +98,21 @@ float ComputeFilteredDepth(int2 Position, int3 Dimension)
     // Keep the common 2x2 case separate so the shader can skip all extra taps.
     float2 Sum;
     [branch]
-    if ((Dimension.x & 1) == 0 && (Dimension.y & 1) == 0)
+    if ((MipInfo.x & 1) == 0 && (MipInfo.y & 1) == 0)
     {
         Sum = SumWeightedDepths2x2(Depth, MinDepth, Falloff);
     }
     else
     {
-        Sum = SumWeightedDepthsOdd(Position, Dimension, Depth, MinDepth, Falloff);
+        Sum = SumWeightedDepthsOdd(Position, MipInfo, Depth, MinDepth, Falloff);
     }
     return Sum.x / Sum.y;
 }
 
 float ComputePrefilteredDepthBufferPS(in FullScreenTriangleVSOutput VSOut) : SV_Target0
 {
-    int3 LastMipDimension;
-#if SUPPORTED_SHADER_SRV
-    g_TextureLastMip.GetDimensions(LastMipDimension.x, LastMipDimension.y);
-#else
-    int Dummy;
-    g_TextureMips.GetDimensions(0, LastMipDimension.x, LastMipDimension.y, Dummy);
-    LastMipDimension.x = int(floor(float(LastMipDimension.x) / exp2(float(VSOut.uInstID))));
-    LastMipDimension.y = int(floor(float(LastMipDimension.y) / exp2(float(VSOut.uInstID))));
-    LastMipDimension.z = int(VSOut.uInstID);
-#endif
-
+    int3  MipInfo          = GetSourceMipInfo(g_SourceDepth, VSOut.uInstID);
     int2  RemappedPosition = int2(2.0 * floor(VSOut.f4PixelPos.xy));
-    float FilteredDepth    = ComputeFilteredDepth(RemappedPosition, LastMipDimension);
+    float FilteredDepth    = ComputeFilteredDepth(RemappedPosition, MipInfo);
     return saturate(CameraZToDepth(FilteredDepth, g_Camera.mProj));
 }

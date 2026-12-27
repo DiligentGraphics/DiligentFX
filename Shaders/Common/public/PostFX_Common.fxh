@@ -162,10 +162,37 @@ bool IsInsideScreen(float2 PixelCoord, float2 Dimension)
            PixelCoord.y < Dimension.y;
 }
 
+// Derive the size from mip zero for Android and WebGL. Each axis stops shrinking at one texel.
+int2 GetMipDimensions(int2 BaseDimensions, int MipLevel)
+{
+    return max(BaseDimensions >> MipLevel, int2(1, 1));
+}
+
 int2 ClampScreenCoord(int2 PixelCoord, int2 Dimension)
 {
     return clamp(PixelCoord, int2(0, 0), Dimension - int2(1, 1));
 }
+
+#ifdef SUPPORTED_SHADER_SRV
+// XY are the source dimensions and Z is the mip level relative to the bound view.
+int3 GetSourceMipInfo(Texture2D<float> Source, uint InstanceID)
+{
+    int2 Dimensions;
+    Source.GetDimensions(Dimensions.x, Dimensions.y);
+#   if SUPPORTED_SHADER_SRV
+    return int3(Dimensions, 0);
+#   else
+    // GenerateMips encodes the source level in the vertex ID when the full chain is bound.
+    int MipLevel = int(InstanceID);
+    return int3(GetMipDimensions(Dimensions, MipLevel), MipLevel);
+#   endif
+}
+
+float LoadSourceMip(Texture2D<float> Source, int2 Position, int3 MipInfo)
+{
+    return Source.Load(int3(ClampScreenCoord(Position, MipInfo.xy), MipInfo.z));
+}
+#endif
 
 float ComputeSpatialWeight(float Distance, float Sigma)
 {

@@ -2,6 +2,11 @@
 #define POSTFX_OPTION_OCTAHEDRAL_NORMALS 1
 #include "PostFX_Common.fxh"
 
+export __extern_cpp int2 MipDimensions(int2 BaseDimensions, int MipLevel)
+{
+    return GetMipDimensions(BaseDimensions, MipLevel);
+}
+
 export __extern_cpp float2 PackNormal(float3 Normal)
 {
     return EncodeOctahedralNormal(Normal);

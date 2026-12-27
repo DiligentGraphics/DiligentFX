@@ -490,15 +490,11 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
             PipelineResourceLayoutDescX ResourceLayout;
-            if (SupportedFeatures.TextureSubresourceViews)
+            ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SourceDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+            if (!SupportedFeatures.TextureSubresourceViews)
             {
-                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureLastMip", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
-            }
-            else
-            {
-                ResourceLayout
-                    .AddVariable(SHADER_TYPE_PIXEL, "g_TextureMips", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                    .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureMips", Sam_PointWrap); // Immutable samplers are required for WebGL to work properly
+                // WebGL requires an immutable sampler for the full mip chain.
+                ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_SourceDepth", Sam_PointWrap);
             }
 
             RenderTech.InitializePSO(RenderAttribs.pDevice,
@@ -770,12 +766,11 @@ void ScreenSpaceReflection::UpdateConstantBuffer(const RenderAttributes& RenderA
 
 void ScreenSpaceReflection::ComputeHierarchicalDepthBuffer(const RenderAttributes& RenderAttribs)
 {
-    const PostFXContext::SupportedDeviceFeatures& Features   = RenderAttribs.pPostFXContext->GetSupportedFeatures();
-    RenderTechnique&                              RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_HIERARCHICAL_DEPTH_BUFFER);
+    RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_HIERARCHICAL_DEPTH_BUFFER);
     if (!RenderTech.IsInitializedSRB())
     {
         RenderTech.InitializeSRB(false);
-        RenderTech.pDepthMip = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, Features.TextureSubresourceViews ? "g_TextureLastMip" : "g_TextureMips");
+        RenderTech.pDepthMip = RenderTech.SRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_SourceDepth");
     }
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeHierarchicalDepthBuffer"};
