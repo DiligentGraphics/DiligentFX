@@ -39,7 +39,9 @@ namespace Diligent
 namespace HLSL
 {
 #include "Shaders/Common/public/BasicStructures.fxh"
-}
+#include "Shaders/PostProcess/ScreenSpaceAmbientOcclusion/public/ScreenSpaceAmbientOcclusionStructures.fxh"
+#include "Shaders/PostProcess/ScreenSpaceReflection/public/ScreenSpaceReflectionStructures.fxh"
+} // namespace HLSL
 
 namespace
 {
@@ -263,6 +265,110 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     EXPECT_FALSE(Replacement.expired());
     SSR.ReleaseBindings();
     EXPECT_TRUE(Replacement.expired());
+}
+
+// SSR can supply the full-resolution depth copy to either SSAO prefiltering or history convolution.
+TEST(PostFXContextTest, ReuseDepthMipZero)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
+    IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
+    IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
+    PostFXContext                               PostFX{pDevice, {}};
+    PostFX.PrepareResources(pDevice, {0, 64, 64}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceAmbientOcclusion::GetRequiredResources());
+
+    const PostFXContext::TextureOperationAttribs CopyAttribs{pDevice, nullptr, pContext};
+    const auto                                   CreateBuffer = [&](TEXTURE_FORMAT Format, float4 Value) {
+        TextureDesc Desc{"Surface input", RESOURCE_DIM_TEX_2D, 64, 64, 1, Format};
+        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        RefCntAutoPtr<ITexture> pTexture;
+        pDevice->CreateTexture(Desc, nullptr, &pTexture);
+        PostFX.ClearRenderTarget(CopyAttribs, pTexture, Value.Data());
+        return pTexture;
+    };
+    const RefCntAutoPtr<ITexture> pDepth      = CreateBuffer(TEX_FORMAT_R32_FLOAT, float4{0.5f});
+    const RefCntAutoPtr<ITexture> pOtherDepth = CreateBuffer(TEX_FORMAT_R32_FLOAT, float4{0.25f});
+    const RefCntAutoPtr<ITexture> pMotion     = CreateBuffer(TEX_FORMAT_RG16_FLOAT, float4{0.f});
+    const RefCntAutoPtr<ITexture> pSurface    = CreateBuffer(TEX_FORMAT_RGBA16_FLOAT, float4{0.f, 0.f, -1.f, 1.f});
+
+    HLSL::CameraAttribs Camera{};
+    Camera.mView = Camera.mProj = Camera.mViewProj = float4x4::Identity();
+    Camera.mViewInv = Camera.mProjInv = Camera.mViewProjInv = float4x4::Identity();
+    Camera.f4ViewportSize                                   = {64.f, 64.f, 1.f / 64.f, 1.f / 64.f};
+    Camera.fFarPlaneZ = Camera.fFarPlaneDepth = 1.f;
+    PostFXContext::RenderAttributes Frame{pDevice, nullptr, pContext};
+    Frame.pCurrCamera = Frame.pPrevCamera = &Camera;
+    Frame.pCurrDepthBufferSRV = Frame.pPrevDepthBufferSRV = pDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    Frame.pMotionVectorsSRV                               = pMotion->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+
+    ScreenSpaceReflection SSR{pDevice, {}};
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    HLSL::ScreenSpaceReflectionAttribs      SSRSettings{};
+    ScreenSpaceReflection::RenderAttributes Reflection{pDevice, nullptr, pContext, &PostFX};
+    Reflection.pSSRAttribs       = &SSRSettings;
+    Reflection.pDepthBufferSRV   = Frame.pCurrDepthBufferSRV;
+    Reflection.pMotionVectorsSRV = Frame.pMotionVectorsSRV;
+    Reflection.pColorBufferSRV = Reflection.pNormalBufferSRV = Reflection.pMaterialBufferSRV = pSurface->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+
+    ScreenSpaceAmbientOcclusion                   SSAO{pDevice, {}};
+    HLSL::ScreenSpaceAmbientOcclusionAttribs      SSAOSettings{};
+    ScreenSpaceAmbientOcclusion::RenderAttributes Occlusion{pDevice, nullptr, pContext, &PostFX};
+    Occlusion.pSSAOAttribs     = &SSAOSettings;
+    Occlusion.pNormalBufferSRV = Reflection.pNormalBufferSRV;
+
+    struct PassCounts
+    {
+        Uint32 Draws  = 0;
+        Uint32 Copies = 0;
+
+        bool operator==(const PassCounts& Rhs) const
+        {
+            return Draws == Rhs.Draws && Copies == Rhs.Copies;
+        }
+    };
+    const auto RunSSAO = [&](ITextureView* pDepthSRV) {
+        Occlusion.pDepthBufferSRV                 = pDepthSRV;
+        const DeviceContextCommandCounters Before = pContext->GetStats().CommandCounters;
+        EXPECT_EQ(SSAO.Execute(Occlusion), POST_FX_EXECUTION_STATUS_READY);
+        const DeviceContextCommandCounters& After = pContext->GetStats().CommandCounters;
+        return PassCounts{After.Draw - Before.Draw, After.CopyTexture - Before.CopyTexture};
+    };
+
+    // Both the source and the depth pyramid use R32_FLOAT. Reuse skips either the native
+    // copy or the shader draw, plus the sampling copy on devices without per-mip views.
+    const PostFXContext::SupportedDeviceFeatures& Features       = PostFX.GetSupportedFeatures();
+    const Uint32                                  SavedDraws     = Features.CopyDepthToColor ? 0u : 1u;
+    const Uint32                                  SavedCopies    = (Features.CopyDepthToColor ? 1u : 0u) + (Features.TextureSubresourceViews ? 0u : 1u);
+    ITextureView* const                           pOtherDepthSRV = pOtherDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    for (ScreenSpaceAmbientOcclusion::FEATURE_FLAGS Flags : {ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION})
+    {
+        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
+        PostFX.Execute(Frame);
+        const PassCounts Standalone = RunSSAO(pOtherDepthSRV);
+        ASSERT_EQ(SSR.Execute(Reflection), POST_FX_EXECUTION_STATUS_READY);
+        const PassCounts Shared = RunSSAO(Frame.pCurrDepthBufferSRV);
+        EXPECT_EQ(Shared.Draws + SavedDraws, Standalone.Draws);
+        EXPECT_EQ(Shared.Copies + SavedCopies, Standalone.Copies);
+        EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
+
+        // Rewriting the same depth texture in place invalidates the shared copy.
+        float ClearDepth[4] = {0.75f};
+        PostFX.ClearRenderTarget(CopyAttribs, pOtherDepth, ClearDepth);
+        PostFX.InvalidateResources(PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_CLOSEST_MOTION);
+        PostFX.EnsureResources(Frame, ScreenSpaceAmbientOcclusion::GetRequiredResources());
+        EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
+
+        // Reusing the same views on a new frame must still refresh mip zero.
+        PostFX.Execute(Frame);
+        EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
+        EXPECT_EQ(RunSSAO(pOtherDepthSRV), Shared);
+
+        // Replacing the cached pyramid changes the destination even if the source is unchanged.
+        PostFX.GetMipChainCache().Clear();
+        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
+        EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
+        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    }
 }
 
 // SSR must refresh only the resource whose cache was cleared at the same resolution.

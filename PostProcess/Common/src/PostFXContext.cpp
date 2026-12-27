@@ -231,6 +231,7 @@ void PostFXContext::PrepareBlueNoiseResources(IRenderDevice* pDevice)
 
 void PostFXContext::PrepareResources(IRenderDevice* pDevice, const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags, RESOURCE_FLAGS RequiredResources)
 {
+    m_DepthPyramidBuilder.Invalidate();
     const bool Resized = m_FrameDesc.Width != Desc.Width || m_FrameDesc.Height != Desc.Height;
     m_FrameDesc        = Desc;
     if (!Resized && m_FeatureFlags == FeatureFlags && m_RequiredResources == RequiredResources)
@@ -300,6 +301,7 @@ void PostFXContext::BeginFrame(const RenderAttributes& RenderAttribs)
     DEV_CHECK_ERR(RenderAttribs.pDeviceContext != nullptr, "RenderAttribs.pDeviceContext must not be null");
 
     m_ValidResources = RESOURCE_NONE;
+    m_DepthPyramidBuilder.Invalidate();
     if (RenderAttribs.pCameraAttribsCB == nullptr)
     {
         DEV_CHECK_ERR(RenderAttribs.pCurrCamera != nullptr, "RenderAttribs.pCurrCamera must not be null");
@@ -360,6 +362,10 @@ void PostFXContext::EnsureResources(const RenderAttributes& RenderAttribs, RESOU
 void PostFXContext::InvalidateResources(RESOURCE_FLAGS Resources)
 {
     m_ValidResources &= ~Resources;
+    if (Resources & (RESOURCE_REPROJECTED_DEPTH | RESOURCE_CLOSEST_MOTION))
+    {
+        m_DepthPyramidBuilder.Invalidate();
+    }
 }
 
 bool PostFXContext::IsPSOsReady() const
@@ -425,13 +431,17 @@ void PostFXContext::CopyTextureDepth(const TextureOperationAttribs& Attribs, ITe
     if (!RenderTech.IsInitializedSRB())
         RenderTech.InitializeSRB(false);
 
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"}.Set(pSRV);
+    ShaderResourceVariableX TextureSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"};
+    TextureSV.Set(pSRV);
 
     Attribs.pDeviceContext->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     Attribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     Attribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     Attribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     Attribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+
+    // The last copy may be a checkerboard depth texture that is no longer needed.
+    TextureSV.Set(nullptr);
 }
 
 void PostFXContext::CopyTextureColor(const TextureOperationAttribs& Attribs, ITextureView* pSRV, ITextureView* pRTV)

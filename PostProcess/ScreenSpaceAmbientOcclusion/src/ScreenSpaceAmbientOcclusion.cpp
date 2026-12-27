@@ -25,7 +25,6 @@
  */
 
 #include "ScreenSpaceAmbientOcclusion.hpp"
-#include "PostProcess/Common/include/PostFXMipGenerator.hpp"
 #include "CommonlyUsedStates.h"
 #include "RenderStateCache.hpp"
 #include "GraphicsUtilities.h"
@@ -755,13 +754,10 @@ void ScreenSpaceAmbientOcclusion::ComputePrefilteredDepth(const RenderAttributes
     const RESOURCE_IDENTIFIER DepthId = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ?
         RESOURCE_IDENTIFIER_DEPTH_CHECKERBOARD_HALF_RES :
         RESOURCE_IDENTIFIER_INPUT_DEPTH;
-    RenderAttribs.pPostFXContext->CopyTextureDepth(
+    RenderAttribs.pPostFXContext->BuildDepthPyramid(
         {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        m_Resources[DepthId].GetTextureSRV(), m_pPrefilteredDepth->RTVs[0]);
-
-    const PostFX::MipTarget Targets[] = {
-        {*m_pPrefilteredDepth, RenderTech.pDepthMip}};
-    PostFX::GenerateMips(RenderAttribs.pDeviceContext, Features, RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1, Targets);
+        m_Resources[DepthId].GetTextureSRV(), RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1,
+        {*m_pPrefilteredDepth, RenderTech.pDepthMip});
 }
 
 void ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion(const RenderAttributes& RenderAttribs)
@@ -898,19 +894,11 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
     RenderAttribs.pDeviceContext->CopyTexture({m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0 + CurrFrameIdx], RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
                                                m_pConvolutedHistory->pTexture, RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
 
-    // Full-resolution prefiltering already populated mip zero and its fallback copy.
-    const bool ReuseDepth = m_pConvolutedDepth == m_pPrefilteredDepth;
-    if (!ReuseDepth)
-    {
-        RenderAttribs.pPostFXContext->CopyTextureDepth(
-            {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-            m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV(), m_pConvolutedDepth->RTVs[0]);
-    }
-
-    const PostFX::MipTarget Targets[] = {
-        {*m_pConvolutedHistory, RenderTech.pHistoryMip},
-        {*m_pConvolutedDepth, RenderTech.pDepthMip, ReuseDepth}};
-    PostFX::GenerateMips(RenderAttribs.pDeviceContext, Features, RenderTech, SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP + 1, Targets);
+    const PostFXDepthPyramidBuilder::Target History{*m_pConvolutedHistory, RenderTech.pHistoryMip};
+    RenderAttribs.pPostFXContext->BuildDepthPyramid(
+        {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
+        m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV(), RenderTech, SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP + 1,
+        {*m_pConvolutedDepth, RenderTech.pDepthMip}, &History);
 }
 
 void ScreenSpaceAmbientOcclusion::ComputeResampledHistory(const RenderAttributes& RenderAttribs)

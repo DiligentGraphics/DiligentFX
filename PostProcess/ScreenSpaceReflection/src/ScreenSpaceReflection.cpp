@@ -26,7 +26,6 @@
 
 #include "ScreenSpaceReflection.hpp"
 #include "RenderStateCache.hpp"
-#include "PostProcess/Common/include/PostFXMipGenerator.hpp"
 #include "CommonlyUsedStates.h"
 #include "GraphicsUtilities.h"
 #include "ScopedDebugGroup.hpp"
@@ -792,21 +791,10 @@ void ScreenSpaceReflection::ComputeHierarchicalDepthBuffer(const RenderAttribute
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeHierarchicalDepthBuffer"};
 
-    if (Features.CopyDepthToColor)
-    {
-        RenderAttribs.pDeviceContext->CopyTexture({m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH], RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
-                                                   m_pDepthPyramid->pTexture, RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
-    }
-    else
-    {
-        RenderAttribs.pPostFXContext->CopyTextureDepth(
-            {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-            m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV(), m_pDepthPyramid->RTVs[0]);
-    }
-
-    const PostFX::MipTarget Targets[] = {
-        {*m_pDepthPyramid, RenderTech.pDepthMip}};
-    PostFX::GenerateMips(RenderAttribs.pDeviceContext, Features, RenderTech, SSR_DEPTH_HIERARCHY_MAX_MIP + 1, Targets);
+    RenderAttribs.pPostFXContext->BuildDepthPyramid(
+        {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
+        m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV(), RenderTech, SSR_DEPTH_HIERARCHY_MAX_MIP + 1,
+        {*m_pDepthPyramid, RenderTech.pDepthMip});
 }
 
 void ScreenSpaceReflection::ComputeStencilMaskAndExtractRoughness(const RenderAttributes& RenderAttribs)

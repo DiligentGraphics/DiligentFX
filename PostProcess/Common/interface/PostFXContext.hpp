@@ -35,6 +35,7 @@
 #include "../../../../DiligentCore/Common/interface/RefCntAutoPtr.hpp"
 #include "../../../../DiligentCore/Common/interface/BasicMath.hpp"
 
+#include "PostFXDepthPyramidBuilder.hpp"
 #include "PostFXRenderTechnique.hpp"
 #include "PostFXTextureCache.hpp"
 
@@ -167,6 +168,8 @@ public:
     void EnsureResources(const RenderAttributes& RenderAttribs, RESOURCE_FLAGS Resources);
 
     /// Invalidates inputs affected by subsequent rendering, e.g. changes to depth or motion.
+    /// Invalidate RESOURCE_REPROJECTED_DEPTH and RESOURCE_CLOSEST_MOTION after writing to
+    /// scene depth in place. This also invalidates the base of the shared depth pyramid.
     void InvalidateResources(RESOURCE_FLAGS Resources);
 
     /// Saves depth for subsequent temporal passes. Call before modifying the source depth buffer.
@@ -213,6 +216,17 @@ public:
     void CopyTextureDepth(const TextureOperationAttribs& Attribs, ITextureView* pSRV, ITextureView* pRTV);
 
     void CopyTextureColor(const TextureOperationAttribs& attribs, ITextureView* pSRV, ITextureView* pRTV);
+
+    /// Build a filtered depth pyramid, optionally filtering another target alongside it.
+    void BuildDepthPyramid(const TextureOperationAttribs&           Attribs,
+                           ITextureView*                            pDepthSRV,
+                           const PostFXRenderTechnique&             Filter,
+                           Uint32                                   MipCount,
+                           const PostFXDepthPyramidBuilder::Target& Depth,
+                           const PostFXDepthPyramidBuilder::Target* pFirstTarget = nullptr)
+    {
+        m_DepthPyramidBuilder.Build(*this, Attribs.pDevice, Attribs.pDeviceContext, pDepthSRV, Filter, MipCount, Depth, pFirstTarget);
+    }
 
 private:
     using RenderTechnique  = PostFXRenderTechnique;
@@ -285,9 +299,10 @@ private:
 
     std::unordered_map<RenderTechniqueKey, RenderTechnique, RenderTechniqueKey::Hasher> m_RenderTech;
 
-    ResourceRegistry    m_Resources{RESOURCE_IDENTIFIER_COUNT};
-    PostFXTextureCache  m_TextureCache;
-    PostFXMipChainCache m_MipChainCache;
+    ResourceRegistry          m_Resources{RESOURCE_IDENTIFIER_COUNT};
+    PostFXTextureCache        m_TextureCache;
+    PostFXMipChainCache       m_MipChainCache;
+    PostFXDepthPyramidBuilder m_DepthPyramidBuilder;
 
     FrameDesc               m_FrameDesc         = {};
     SupportedDeviceFeatures m_SupportedFeatures = {};
