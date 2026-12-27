@@ -175,19 +175,19 @@ private:
         RESOURCE_IDENTIFIER_INPUT_LAST = RESOURCE_IDENTIFIER_INPUT_NORMAL,
         RESOURCE_IDENTIFIER_CONSTANT_BUFFER,
         RESOURCE_IDENTIFIER_DEPTH_CHECKERBOARD_HALF_RES,
+        RESOURCE_IDENTIFIER_OCCLUSION_HALF_RES,
         RESOURCE_IDENTIFIER_OCCLUSION,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY1,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH1,
-        RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESAMPLED,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESOLVED,
-        RESOURCE_IDENTIFIER_OCCLUSION_UPSAMPLED,
         RESOURCE_IDENTIFIER_COUNT
     };
 
     bool PrepareShadersAndPSO(const RenderAttributes& RenderAttribs);
 
+    void ReleaseShaderBindings();
     void UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetTimer);
 
     void ComputeDepthCheckerboard(const RenderAttributes& RenderAttribs);
@@ -261,6 +261,7 @@ private:
 
     } m_BackBufferFormats;
 
+    UniqueIdentifier m_TextureCacheVersion  = 0;
     UniqueIdentifier m_MipChainCacheVersion = 0;
     Uint32           m_BackBufferWidth      = 0;
     Uint32           m_BackBufferHeight     = 0;

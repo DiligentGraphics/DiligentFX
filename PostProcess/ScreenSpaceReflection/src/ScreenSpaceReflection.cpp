@@ -80,6 +80,7 @@ void ScreenSpaceReflection::ReleaseBindings()
     ReleaseShaderBindings();
     m_pDepthPyramid.reset();
     m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].Release();
+    m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].Release();
     m_TextureCacheVersion  = 0;
     m_MipChainCacheVersion = 0;
 }
@@ -93,34 +94,33 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
     m_FeatureFlags               = FeatureFlags;
     m_UseReverseDepth            = (PostFXFeatureFlags & PostFXContext::FEATURE_FLAG_REVERSED_DEPTH) != 0;
 
-    PostFXTextureCache&  TextureCache       = pPostFXContext->GetTextureCache();
-    PostFXMipChainCache& MipChainCache      = pPostFXContext->GetMipChainCache();
-    const bool           FrameSizeChanged   = m_BackBufferWidth != FrameDesc.Width || m_BackBufferHeight != FrameDesc.Height;
-    const bool           RecreateTargets    = ResolutionChanged || FrameSizeChanged;
-    const bool           UpdateRayDirection = RecreateTargets || m_TextureCacheVersion != TextureCache.GetVersion();
-    const bool           UpdateDepth        = FrameSizeChanged || m_MipChainCacheVersion != MipChainCache.GetVersion();
-    if (!UpdateRayDirection && !UpdateDepth)
+    PostFXTextureCache&  TextureCache     = pPostFXContext->GetTextureCache();
+    PostFXMipChainCache& MipChainCache    = pPostFXContext->GetMipChainCache();
+    const bool           FrameSizeChanged = m_BackBufferWidth != FrameDesc.Width || m_BackBufferHeight != FrameDesc.Height;
+    const bool           RecreateTargets  = ResolutionChanged || FrameSizeChanged;
+    const bool           UpdateTextures   = RecreateTargets || m_TextureCacheVersion != TextureCache.GetVersion();
+    const bool           UpdateDepth      = FrameSizeChanged || m_MipChainCacheVersion != MipChainCache.GetVersion();
+    if (!UpdateTextures && !UpdateDepth)
         return;
 
     ReleaseShaderBindings();
 
-    if (UpdateRayDirection)
+    if (UpdateTextures)
     {
         m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].Release();
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceReflection::RayDirectionPDF";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Width / 2 : FrameDesc.Width;
-        Desc.Height    = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Height / 2 : FrameDesc.Height;
-        Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-
+        TextureDesc RayDesc{"ScreenSpaceReflection::RayDirectionPDF", RESOURCE_DIM_TEX_2D,
+                            (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Width / 2 : FrameDesc.Width,
+                            (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Height / 2 : FrameDesc.Height,
+                            1, TEX_FORMAT_RGBA16_FLOAT};
+        RayDesc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         // Intersection clears this texture. Other passes can reuse it after spatial reconstruction.
-        const RefCntAutoPtr<ITexture> pTexture = TextureCache.Get(Desc);
-        if (pTexture)
-        {
-            m_Resources.Insert(RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF, pTexture);
-        }
+        m_Resources.Insert(RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF, TextureCache.Get(RayDesc));
+
+        TextureDesc RoughnessDesc{"ScreenSpaceReflection::Roughness", RESOURCE_DIM_TEX_2D,
+                                  FrameDesc.Width, FrameDesc.Height, 1, TEX_FORMAT_R8_UNORM};
+        RoughnessDesc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        RoughnessDesc.ClearValue.SetColor(RoughnessDesc.Format, RoughnessClearColor);
+        m_Resources.Insert(RESOURCE_IDENTIFIER_ROUGHNESS, TextureCache.Get(RoughnessDesc));
         m_TextureCacheVersion = TextureCache.GetVersion();
     }
 
@@ -133,7 +133,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         m_MipChainCacheVersion = MipChainCache.GetVersion();
     }
 
-    if (!m_pDepthPyramid || !m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF])
+    if (!m_pDepthPyramid || !m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF] || !m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS])
     {
         ReleaseBindings();
         m_BackBufferWidth = m_BackBufferHeight = 0;
@@ -147,18 +147,6 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
     m_BackBufferHeight = FrameDesc.Height;
 
     RenderDeviceWithCache_N Device{pDevice};
-
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceReflection::Roughness";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = TEX_FORMAT_R8_UNORM;
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        Desc.ClearValue.SetColor(Desc.Format, RoughnessClearColor);
-        m_Resources.Insert(RESOURCE_IDENTIFIER_ROUGHNESS, Device.CreateTexture(Desc));
-    }
 
     constexpr TEXTURE_FORMAT DepthStencilFormat = TEX_FORMAT_D16_UNORM;
 

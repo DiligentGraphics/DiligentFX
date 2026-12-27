@@ -267,6 +267,55 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     EXPECT_TRUE(Replacement.expired());
 }
 
+// Full-resolution occlusion can reuse SSR roughness even when the effects run at half resolution.
+TEST(PostFXContextTest, SharedRoughnessAndOcclusion)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
+    IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
+    IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
+    PostFXContext                               PostFX{pDevice, {}};
+    PostFX.PrepareResources(pDevice, {0, 128, 128}, PostFXContext::FEATURE_FLAG_NONE);
+    ScreenSpaceReflection       SSR{pDevice, {}};
+    ScreenSpaceAmbientOcclusion SSAO{pDevice, {}};
+
+    PostFXTextureCache& Cache = PostFX.GetTextureCache();
+    TextureDesc         Desc{"Full-resolution intermediate", RESOURCE_DIM_TEX_2D, 128, 128, 1, TEX_FORMAT_R8_UNORM};
+    Desc.BindFlags                = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+    constexpr float ClearColor[4] = {1.f, 0.f, 0.f, 0.f};
+    Desc.ClearValue.SetColor(Desc.Format, ClearColor);
+
+    for (ScreenSpaceAmbientOcclusion::FEATURE_FLAGS Flags : {ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION})
+    {
+        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+        const RefCntWeakPtr<ITexture> Original{Cache.Get(Desc)};
+        ASSERT_TRUE(Original.IsValid());
+        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
+        SSR.ReleaseBindings();
+        EXPECT_TRUE(Original.IsValid());
+
+        // Neither a depth cache reset nor a change in ray resolution affects the shared texture.
+        PostFX.GetMipChainCache().Clear();
+        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
+        EXPECT_TRUE(Original.IsValid());
+        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+
+        // The old texture stays alive only until both effects have switched to the new cache version.
+        Cache.Clear();
+        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
+        const RefCntWeakPtr<ITexture> Replacement{Cache.Get(Desc)};
+        ASSERT_TRUE(Replacement.IsValid());
+        EXPECT_TRUE(Original.IsValid());
+        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+        EXPECT_FALSE(Original.IsValid());
+
+        SSAO.ReleaseBindings();
+        EXPECT_TRUE(Replacement.IsValid());
+        SSR.ReleaseBindings();
+        EXPECT_FALSE(Replacement.IsValid());
+    }
+}
+
 // SSR can supply the full-resolution depth copy to either SSAO prefiltering or history convolution.
 TEST(PostFXContextTest, ReuseDepthMipZero)
 {
