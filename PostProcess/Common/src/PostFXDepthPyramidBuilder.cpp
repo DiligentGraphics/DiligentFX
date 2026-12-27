@@ -30,6 +30,61 @@
 namespace Diligent
 {
 
+bool PostFXDepthPyramidBuilder::IsMipZeroReady(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV) const
+{
+    return m_Base.pContext == pContext &&
+        m_Base.SourceViewId == pDepthSRV->GetUniqueID() &&
+        m_Base.MipZeroViewId == pMipZeroRTV->GetUniqueID();
+}
+
+void PostFXDepthPyramidBuilder::MarkMipZeroReady(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV)
+{
+    m_Base = {pContext, pDepthSRV->GetUniqueID(), pMipZeroRTV->GetUniqueID()};
+}
+
+ITextureView* PostFXDepthPyramidBuilder::GetPendingMipZeroRTV(PostFXContext& PostFX, IDeviceContext* pContext, ITextureView* pDepthSRV) const
+{
+    // Without per-mip SRVs, Build must also populate the intermediate sampling texture.
+    if (!PostFX.GetSupportedFeatures().TextureSubresourceViews)
+        return nullptr;
+
+    // Only the effect owns the pyramid. A request for all resources must not allocate one.
+    const PostFXContext::FrameDesc&       Frame = PostFX.GetFrameDesc();
+    const TextureDesc                     Desc{"PostFX::DepthPyramid", RESOURCE_DIM_TEX_2D, Frame.Width, Frame.Height, 1, TEX_FORMAT_R32_FLOAT};
+    const std::shared_ptr<PostFXMipChain> pChain = PostFX.GetMipChainCache().Find(Desc);
+    if (!pChain || pChain->RTVs.empty() || pChain->pTexture == pDepthSRV->GetTexture() || IsMipZeroReady(pContext, pDepthSRV, pChain->RTVs[0]))
+        return nullptr;
+
+    return pChain->RTVs[0];
+}
+
+static void CopyMipZero(PostFXContext& PostFX, IRenderDevice* pDevice, IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV)
+{
+    // A native copy cannot convert packed or lower-precision depth to R32_FLOAT.
+    if (PostFX.GetSupportedFeatures().CopyDepthToColor && pDepthSRV->GetDesc().Format == pMipZeroRTV->GetDesc().Format)
+    {
+        CopyTextureAttribs Copy{pDepthSRV->GetTexture(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
+                                pMipZeroRTV->GetTexture(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION};
+        Copy.SrcMipLevel = pDepthSRV->GetDesc().MostDetailedMip;
+        Copy.SrcSlice    = pDepthSRV->GetDesc().FirstArraySlice;
+        pContext->CopyTexture(Copy);
+    }
+    else
+    {
+        PostFX.CopyTextureDepth({pDevice, nullptr, pContext}, pDepthSRV, pMipZeroRTV);
+    }
+}
+
+void PostFXDepthPyramidBuilder::PrepareMipZero(PostFXContext& PostFX, IDeviceContext* pContext, ITextureView* pDepthSRV)
+{
+    PrepareMipZero(PostFX, pContext, pDepthSRV, [&](ITextureView* pMipZeroRTV) {
+        if (pMipZeroRTV != nullptr)
+        {
+            CopyMipZero(PostFX, PostFX.GetMipChainCache().GetDevice(), pContext, pDepthSRV, pMipZeroRTV);
+        }
+    });
+}
+
 void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
                                       IRenderDevice*               pDevice,
                                       IDeviceContext*              pContext,
@@ -50,24 +105,11 @@ void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
     // scene depth available for other filters, including history convolution.
     const bool          FullResolution = Desc.Width == Frame.Width && Desc.Height == Frame.Height;
     ITextureView* const pMipZeroRTV    = Depth.Chain.RTVs[0];
-    const DepthBase     Base{pContext, pDepthSRV->GetUniqueID(), pMipZeroRTV->GetUniqueID()};
-    const bool          ReuseDepth = FullResolution &&
-        m_Base.pContext == Base.pContext &&
-        m_Base.SourceViewId == Base.SourceViewId &&
-        m_Base.MipZeroViewId == Base.MipZeroViewId;
+    const bool          ReuseDepth     = FullResolution && IsMipZeroReady(pContext, pDepthSRV, pMipZeroRTV);
 
     if (!ReuseDepth)
     {
-        // A native copy cannot convert packed or lower-precision depth to R32_FLOAT.
-        if (Features.CopyDepthToColor && pDepthSRV->GetDesc().Format == Desc.Format)
-        {
-            pContext->CopyTexture({pDepthSRV->GetTexture(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
-                                   Depth.Chain.pTexture, RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
-        }
-        else
-        {
-            PostFX.CopyTextureDepth({pDevice, nullptr, pContext}, pDepthSRV, pMipZeroRTV);
-        }
+        CopyMipZero(PostFX, pDevice, pContext, pDepthSRV, pMipZeroRTV);
     }
 
     const PostFX::MipTarget DepthTarget{Depth.Chain, Depth.pSource, ReuseDepth};
@@ -86,7 +128,7 @@ void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
 
     if (FullResolution)
     {
-        m_Base = Base;
+        MarkMipZeroReady(pContext, pDepthSRV, pMipZeroRTV);
     }
 }
 

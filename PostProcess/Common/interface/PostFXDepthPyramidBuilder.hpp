@@ -47,6 +47,22 @@ public:
 
     void Invalidate() { m_Base = {}; }
 
+    /// Copies scene depth into the shared pyramid only when mip zero needs updating.
+    void PrepareMipZero(PostFXContext& PostFX, IDeviceContext* pContext, ITextureView* pDepthSRV);
+
+    /// Always runs Draw once. If the supplied RTV is non-null, Draw must also
+    /// write the current scene depth to it as an additional output.
+    template <typename DrawType>
+    void PrepareMipZero(PostFXContext& PostFX, IDeviceContext* pContext, ITextureView* pDepthSRV, const DrawType& Draw)
+    {
+        ITextureView* const pMipZeroRTV = GetPendingMipZeroRTV(PostFX, pContext, pDepthSRV);
+        Draw(pMipZeroRTV);
+        if (pMipZeroRTV != nullptr)
+        {
+            MarkMipZeroReady(pContext, pDepthSRV, pMipZeroRTV);
+        }
+    }
+
     /// If provided, pFirstTarget must have mip zero initialized. The filter writes
     /// this target in render slot zero and depth in slot one.
     void Build(PostFXContext&               PostFX,
@@ -59,6 +75,13 @@ public:
                const Target*                pFirstTarget = nullptr);
 
 private:
+    ITextureView* GetPendingMipZeroRTV(PostFXContext& PostFX, IDeviceContext* pContext, ITextureView* pDepthSRV) const;
+
+    bool IsMipZeroReady(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV) const;
+
+    void MarkMipZeroReady(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV);
+
+    // Either view can change within a frame, even when the depth resource was already requested.
     struct DepthBase
     {
         IDeviceContext* pContext      = nullptr;

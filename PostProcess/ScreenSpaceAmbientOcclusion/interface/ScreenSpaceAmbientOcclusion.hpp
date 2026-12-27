@@ -86,8 +86,11 @@ public:
     /// Shared inputs to request from PostFXContext.
     static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources()
     {
-        return PostFXContext::RESOURCE_BLUE_NOISE | PostFXContext::RESOURCE_REPROJECTED_DEPTH |
-            PostFXContext::RESOURCE_CLOSEST_MOTION | PostFXContext::RESOURCE_PREVIOUS_DEPTH;
+        return PostFXContext::RESOURCE_BLUE_NOISE |
+            PostFXContext::RESOURCE_REPROJECTED_DEPTH |
+            PostFXContext::RESOURCE_CLOSEST_MOTION |
+            PostFXContext::RESOURCE_PREVIOUS_DEPTH |
+            PostFXContext::RESOURCE_DEPTH_PYRAMID;
     }
 
     /// Render attributes.

@@ -121,8 +121,10 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
     {
         m_pPrefilteredDepth.reset();
         m_pConvolutedDepth.reset();
-        const bool Unorm16Supported      = (pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM).BindFlags & BIND_RENDER_TARGET) != 0;
-        m_BackBufferFormats.DepthPyramid = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
+        // History resampling uses linear filtering. Some WebGPU devices can render to R16_UNORM but cannot filter it.
+        const TextureFormatInfoExt& Unorm16          = pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM);
+        const bool                  Unorm16Supported = (Unorm16.BindFlags & BIND_RENDER_TARGET) != 0 && Unorm16.Filterable;
+        m_BackBufferFormats.DepthPyramid             = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
 
         constexpr Uint32  DepthPrefilteredMipCount = SSAO_DEPTH_PREFILTERED_MAX_MIP + 1;
         const TextureDesc PrefilteredDesc{"ScreenSpaceAmbientOcclusion::DepthPrefiltered", RESOURCE_DIM_TEX_2D,
@@ -362,7 +364,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
     Macros.Add("SUPPORTED_SHADER_SRV", SupportedFeatures.TextureSubresourceViews);
     Macros.Add("SSAO_OPTION_HALF_RESOLUTION", (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != 0);
     Macros.Add("POSTFX_OPTION_OCTAHEDRAL_NORMALS", (m_FeatureFlags & FEATURE_FLAG_OCTAHEDRAL_NORMALS) != 0);
-    Macros.Add("SSAO_OPTION_HALF_PRECISION_DEPTH", (m_FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) != 0);
+    Macros.Add("SSAO_OPTION_HALF_PRECISION_DEPTH", m_BackBufferFormats.DepthPyramid == TEX_FORMAT_R16_UNORM);
 
     // SSAO_ALGORITHM affects only the ambient-occlusion shader. Keep it out of the shared macro set
     // so the other passes do not get algorithm-specific shader/PSO variants.

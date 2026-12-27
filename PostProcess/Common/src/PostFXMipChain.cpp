@@ -65,12 +65,23 @@ void PostFXMipChain::PrepareViews(Uint32 MipLevels)
     }
 }
 
-std::shared_ptr<PostFXMipChain> PostFXMipChainCache::Get(TextureDesc Desc, Uint32 ViewCount, Uint32 Index)
+static void PrepareMipChainDesc(TextureDesc& Desc)
 {
     // The allocation is independent of how many levels a given pass uses.
     Desc.MipLevels = 0;
     Desc.BindFlags |= BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+}
 
+std::shared_ptr<PostFXMipChain> PostFXMipChainCache::Find(TextureDesc Desc, Uint32 Index)
+{
+    PrepareMipChainDesc(Desc);
+    const std::weak_ptr<PostFXMipChain>* pSlot = FindSlot(Desc, Index);
+    return pSlot != nullptr ? pSlot->lock() : nullptr;
+}
+
+std::shared_ptr<PostFXMipChain> PostFXMipChainCache::Get(TextureDesc Desc, Uint32 ViewCount, Uint32 Index)
+{
+    PrepareMipChainDesc(Desc);
     std::weak_ptr<PostFXMipChain>&  Slot   = GetSlot(Desc, Index);
     std::shared_ptr<PostFXMipChain> pChain = Slot.lock();
     if (pChain)

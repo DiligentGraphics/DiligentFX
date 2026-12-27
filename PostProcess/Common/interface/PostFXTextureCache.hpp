@@ -53,6 +53,8 @@ public:
         m_pDevice{pDevice}
     {}
 
+    IRenderDevice* GetDevice() const { return m_pDevice; }
+
     /// Changes when the cache is cleared or replaced, independently of individual resource lifetimes.
     UniqueIdentifier GetVersion() const noexcept { return m_Version.GetID(); }
 
@@ -63,18 +65,23 @@ public:
     }
 
 protected:
-    WeakPtrType& GetSlot(const TextureDesc& Desc, Uint32 Index)
+    WeakPtrType* FindSlot(const TextureDesc& Desc, Uint32 Index)
     {
-        auto It = std::find_if(m_Entries.begin(), m_Entries.end(), [&](const Entry& Item) {
+        const auto It = std::find_if(m_Entries.begin(), m_Entries.end(), [&](const Entry& Item) {
             return Item.Index == Index && Item.Desc == Desc;
         });
-        if (It == m_Entries.end())
-        {
-            // Keep the requested descriptor because the device may expand a zero mip count.
-            It            = m_Entries.insert(It, Entry{Desc, Index, {}});
-            It->Desc.Name = nullptr;
-        }
-        return It->pResource;
+        return It == m_Entries.end() ? nullptr : &It->pResource;
+    }
+
+    WeakPtrType& GetSlot(const TextureDesc& Desc, Uint32 Index)
+    {
+        if (WeakPtrType* pSlot = FindSlot(Desc, Index))
+            return *pSlot;
+
+        // Keep the requested descriptor because the device may expand a zero mip count.
+        m_Entries.push_back(Entry{Desc, Index, {}});
+        m_Entries.back().Desc.Name = nullptr;
+        return m_Entries.back().pResource;
     }
 
     RefCntAutoPtr<IRenderDevice> m_pDevice;
@@ -121,6 +128,9 @@ class PostFXMipChainCache final : public PostFX::Detail::ResourceCacheBase<std::
 {
 public:
     using ResourceCacheBase::ResourceCacheBase;
+
+    /// Look up a live chain without allocating a texture or extending its views.
+    std::shared_ptr<PostFXMipChain> Find(TextureDesc Desc, Uint32 Index = 0);
 
     /// Shares a full mip chain, creating views only for the requested levels.
     std::shared_ptr<PostFXMipChain> Get(TextureDesc Desc, Uint32 ViewCount, Uint32 Index = 0);

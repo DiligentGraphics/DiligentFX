@@ -66,7 +66,16 @@ public:
         RESOURCE_REPROJECTED_DEPTH = 1u << 1u,
         RESOURCE_CLOSEST_MOTION    = 1u << 2u,
         RESOURCE_PREVIOUS_DEPTH    = 1u << 3u,
-        RESOURCE_ALL               = RESOURCE_BLUE_NOISE | RESOURCE_REPROJECTED_DEPTH | RESOURCE_CLOSEST_MOTION | RESOURCE_PREVIOUS_DEPTH
+
+        /// Populate mip zero of an existing full-resolution R32_FLOAT depth pyramid.
+        /// The effect builds the remaining mips using its own filter.
+        RESOURCE_DEPTH_PYRAMID = 1u << 4u,
+
+        RESOURCE_ALL = (RESOURCE_BLUE_NOISE |
+                        RESOURCE_REPROJECTED_DEPTH |
+                        RESOURCE_CLOSEST_MOTION |
+                        RESOURCE_PREVIOUS_DEPTH |
+                        RESOURCE_DEPTH_PYRAMID)
     };
 
     struct FrameDesc
@@ -89,7 +98,7 @@ public:
         /// Device context that will record the rendering commands.
         IDeviceContext* pDeviceContext = nullptr;
 
-        /// Current depth buffer for reprojection and closest motion.
+        /// Current depth buffer for reprojection, the depth pyramid and closest motion.
         ITextureView* pCurrDepthBufferSRV = nullptr;
 
         /// Previous depth buffer. Pass null to retain the depth saved by StoreDepthHistory().
@@ -263,7 +272,7 @@ private:
     bool PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags);
 
     void ComputeBlueNoiseTexture(const RenderAttributes& RenderAttribs);
-    void ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV);
+    void ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV);
     void ComputeClosestMotion(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMotionVectorsSRV);
 
     RenderTechnique& GetRenderTechnique(RENDER_TECH RenderTech, FEATURE_FLAGS FeatureFlags, TEXTURE_FORMAT TextureFormat);

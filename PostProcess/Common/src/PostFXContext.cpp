@@ -341,11 +341,28 @@ void PostFXContext::EnsureResources(const RenderAttributes& RenderAttribs, RESOU
         ComputeBlueNoiseTexture(RenderAttribs);
         m_ValidResources |= RESOURCE_BLUE_NOISE;
     }
-    if (Resources & RESOURCE_REPROJECTED_DEPTH)
+    if (Resources & (RESOURCE_REPROJECTED_DEPTH | RESOURCE_DEPTH_PYRAMID))
     {
-        DEV_CHECK_ERR(RenderAttribs.pCurrDepthBufferSRV != nullptr, "Reprojection requires current depth");
-        ComputeReprojectedDepth(RenderAttribs.pDeviceContext, RenderAttribs.pCurrDepthBufferSRV);
-        m_ValidResources |= RESOURCE_REPROJECTED_DEPTH;
+        IDeviceContext* const pContext  = RenderAttribs.pDeviceContext;
+        ITextureView* const   pDepthSRV = RenderAttribs.pCurrDepthBufferSRV;
+        DEV_CHECK_ERR(pDepthSRV != nullptr, "Reprojection and depth pyramid initialization require current depth");
+
+        const auto Reproject = [&](ITextureView* pMipZeroRTV) {
+            ComputeReprojectedDepth(pContext, pDepthSRV, pMipZeroRTV);
+            m_ValidResources |= RESOURCE_REPROJECTED_DEPTH;
+        };
+        if ((Resources & RESOURCE_DEPTH_PYRAMID) == 0)
+        {
+            Reproject(nullptr);
+        }
+        else if (Resources & RESOURCE_REPROJECTED_DEPTH)
+        {
+            m_DepthPyramidBuilder.PrepareMipZero(*this, pContext, pDepthSRV, Reproject);
+        }
+        else
+        {
+            m_DepthPyramidBuilder.PrepareMipZero(*this, pContext, pDepthSRV);
+        }
     }
     if ((Resources & RESOURCE_CLOSEST_MOTION) && RenderAttribs.pMotionVectorsSRV != nullptr)
     {
@@ -362,7 +379,7 @@ void PostFXContext::EnsureResources(const RenderAttributes& RenderAttribs, RESOU
 void PostFXContext::InvalidateResources(RESOURCE_FLAGS Resources)
 {
     m_ValidResources &= ~Resources;
-    if (Resources & (RESOURCE_REPROJECTED_DEPTH | RESOURCE_CLOSEST_MOTION))
+    if (Resources & (RESOURCE_REPROJECTED_DEPTH | RESOURCE_CLOSEST_MOTION | RESOURCE_DEPTH_PYRAMID))
     {
         m_DepthPyramidBuilder.Invalidate();
     }
@@ -520,9 +537,8 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
             AllPSOsReady = false;
     }
 
-    if (m_RequiredResources & RESOURCE_REPROJECTED_DEPTH)
-    {
-        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_REPROJECTED_DEPTH, FeatureFlags, TEX_FORMAT_UNKNOWN);
+    const auto PrepareReprojection = [&](TEXTURE_FORMAT MipZeroFormat) {
+        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_REPROJECTED_DEPTH, FeatureFlags, MipZeroFormat);
         if (!RenderTech.IsInitializedPSO())
         {
             PipelineResourceLayoutDescX ResourceLayout;
@@ -535,20 +551,36 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
-            RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
+            const bool             WriteMipZero = MipZeroFormat != TEX_FORMAT_UNKNOWN;
+            RefCntAutoPtr<IShader> PS           = PostFXRenderTechnique::CreateShader(
                 RenderAttribs.pDevice, RenderAttribs.pStateCache,
-                "ComputeReprojectedDepth.fx", "ComputeReprojectedDepthPS",
+                "ComputeReprojectedDepth.fx", WriteMipZero ? "ComputeReprojectedDepthAndMipZeroPS" : "ComputeReprojectedDepthPS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
+
+            std::vector<TEXTURE_FORMAT> Formats{m_Resources[RESOURCE_IDENTIFIER_REPROJECTED_DEPTH].AsTexture()->GetDesc().Format};
+            if (WriteMipZero)
+            {
+                Formats.push_back(MipZeroFormat);
+            }
 
             RenderTech.InitializePSO(RenderAttribs.pDevice,
                                      RenderAttribs.pStateCache, "PreparePostFX::ComputeReprojectedDepth",
-                                     VS, PS, ResourceLayout,
-                                     {m_Resources[RESOURCE_IDENTIFIER_REPROJECTED_DEPTH].AsTexture()->GetDesc().Format},
+                                     VS, PS, ResourceLayout, Formats,
                                      TEX_FORMAT_UNKNOWN,
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
         }
         if (AllPSOsReady && !RenderTech.IsReady())
             AllPSOsReady = false;
+    };
+
+    if (m_RequiredResources & RESOURCE_REPROJECTED_DEPTH)
+    {
+        // The image stage may need reprojection again after transparency, without a depth pyramid.
+        PrepareReprojection(TEX_FORMAT_UNKNOWN);
+        if ((m_RequiredResources & RESOURCE_DEPTH_PYRAMID) && m_SupportedFeatures.TextureSubresourceViews)
+        {
+            PrepareReprojection(TEX_FORMAT_R32_FLOAT);
+        }
     }
 
     if (m_RequiredResources & RESOURCE_CLOSEST_MOTION)
@@ -654,9 +686,10 @@ void PostFXContext::ComputeBlueNoiseTexture(const RenderAttributes& RenderAttrib
     RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
 }
 
-void PostFXContext::ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV)
+void PostFXContext::ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV)
 {
-    RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_REPROJECTED_DEPTH, m_FeatureFlags, TEX_FORMAT_UNKNOWN);
+    const TEXTURE_FORMAT MipZeroFormat = pMipZeroRTV != nullptr ? pMipZeroRTV->GetDesc().Format : TEX_FORMAT_UNKNOWN;
+    RenderTechnique&     RenderTech    = GetRenderTechnique(RENDER_TECH_COMPUTE_REPROJECTED_DEPTH, m_FeatureFlags, MipZeroFormat);
     if (!RenderTech.IsInitializedSRB())
     {
         ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
@@ -669,9 +702,10 @@ void PostFXContext::ComputeReprojectedDepth(IDeviceContext* pContext, ITextureVi
 
     ITextureView* pRTVs[] = {
         m_Resources[RESOURCE_IDENTIFIER_REPROJECTED_DEPTH].GetTextureRTV(),
+        pMipZeroRTV,
     };
 
-    pContext->SetRenderTargets(_countof(pRTVs), pRTVs, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->SetRenderTargets(pMipZeroRTV != nullptr ? 2 : 1, pRTVs, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     pContext->SetPipelineState(RenderTech.PSO);
     pContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     pContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
