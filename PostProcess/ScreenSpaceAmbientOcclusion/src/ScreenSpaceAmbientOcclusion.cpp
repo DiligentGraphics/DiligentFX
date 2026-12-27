@@ -172,8 +172,8 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         }
     }
 
-    // Ambient occlusion is the last reader of prefiltered depth. History convolution
-    // rebuilds the depth pyramid with a different filter, always at full resolution.
+    // After ambient occlusion, history convolution can reuse full-resolution mip zero
+    // and rebuild the higher mips with a different filter.
     if (!HalfResolution && DepthPrefilteredMipCount == DepthHistoryConvolutedMipCount)
     {
         m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED, m_Resources[RESOURCE_IDENTIFIER_DEPTH_PREFILTERED].AsTexture());
@@ -1046,6 +1046,9 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
         RenderAttribs.pDeviceContext->CopyTexture(CopyAttribsHistory);
     }
 
+    // ComputePrefilteredDepth already populated mip zero of the shared pyramid and its fallback copy.
+    const bool SharedDepthPyramid = m_Resources[RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED].AsTexture() == m_Resources[RESOURCE_IDENTIFIER_DEPTH_PREFILTERED].AsTexture();
+    if (!SharedDepthPyramid)
     {
         PostFXContext::TextureOperationAttribs CopyAttribs;
         CopyAttribs.pDevice        = RenderAttribs.pDevice;
@@ -1067,16 +1070,19 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
         CopyAttribsHistory.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
         RenderAttribs.pDeviceContext->CopyTexture(CopyAttribsHistory);
 
-        CopyTextureAttribs CopyAttribsDepth;
-        CopyAttribsDepth.pSrcTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED];
-        CopyAttribsDepth.pDstTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED_INTERMEDIATE];
-        CopyAttribsDepth.SrcMipLevel              = 0;
-        CopyAttribsDepth.DstMipLevel              = 0;
-        CopyAttribsDepth.SrcSlice                 = 0;
-        CopyAttribsDepth.DstSlice                 = 0;
-        CopyAttribsDepth.SrcTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-        CopyAttribsDepth.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-        RenderAttribs.pDeviceContext->CopyTexture(CopyAttribsDepth);
+        if (!SharedDepthPyramid)
+        {
+            CopyTextureAttribs CopyAttribsDepth;
+            CopyAttribsDepth.pSrcTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED];
+            CopyAttribsDepth.pDstTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED_INTERMEDIATE];
+            CopyAttribsDepth.SrcMipLevel              = 0;
+            CopyAttribsDepth.DstMipLevel              = 0;
+            CopyAttribsDepth.SrcSlice                 = 0;
+            CopyAttribsDepth.DstSlice                 = 0;
+            CopyAttribsDepth.SrcTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
+            CopyAttribsDepth.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
+            RenderAttribs.pDeviceContext->CopyTexture(CopyAttribsDepth);
+        }
     }
 
     if (SupportedFeatures.TransitionSubresources)
@@ -1148,7 +1154,11 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
                     m_ConvolutedHistoryMipMapRTV[MipLevel],
                     m_ConvolutedDepthMipMapRTV[MipLevel]};
 
-                RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+                // On D3D11 the skipped depth copy would have unbound the full-pyramid SRV.
+                const RESOURCE_STATE_TRANSITION_MODE TransitionMode = SharedDepthPyramid && MipLevel == 1 ?
+                    RESOURCE_STATE_TRANSITION_MODE_TRANSITION :
+                    RESOURCE_STATE_TRANSITION_MODE_NONE;
+                RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, nullptr, TransitionMode);
                 RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
                 RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_NONE);
                 RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
