@@ -668,7 +668,15 @@ void HnPostProcessTask::Prepare(pxr::HdTaskContext* TaskCtx,
     const PostFXContext::FEATURE_FLAGS PostFXFlags = UseReverseDepth ?
         PostFXContext::FEATURE_FLAG_REVERSED_DEPTH :
         PostFXContext::FEATURE_FLAG_NONE;
-    m_PostFXContext->PrepareResources(pDevice, {pRenderParam->GetFrameNumber(), FinalColorDesc.Width, FinalColorDesc.Height}, PostFXFlags);
+    const PostFXContext::RESOURCE_FLAGS RequiredResources =
+        (m_UseSSR ? ScreenSpaceReflection::GetRequiredResources() : PostFXContext::RESOURCE_NONE) |
+        (m_UseSSAO ? ScreenSpaceAmbientOcclusion::GetRequiredResources() : PostFXContext::RESOURCE_NONE) |
+        (m_UseTAA ? TemporalAntiAliasing::GetRequiredResources() : PostFXContext::RESOURCE_NONE) |
+        (m_UseDOF ? DepthOfField::GetRequiredResources(m_Params.DOFFeatureFlags) : PostFXContext::RESOURCE_NONE) |
+        (m_UseBloom ? Bloom::GetRequiredResources() : PostFXContext::RESOURCE_NONE);
+    m_PostFXContext->PrepareResources(pDevice, {pRenderParam->GetFrameNumber(), FinalColorDesc.Width, FinalColorDesc.Height}, PostFXFlags, RequiredResources);
+
+    // Composition binds both output views even when SSR or SSAO is disabled.
     m_SSAO->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.SSAOFeatureFlags);
     m_SSR->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.SSRFeatureFlags);
     m_TAA->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.TAAFeatureFlags);
