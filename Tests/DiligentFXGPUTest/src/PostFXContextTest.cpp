@@ -67,28 +67,28 @@ TEST(PostFXContextTest, IntermediateTextures)
     Desc.BindFlags                   = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
     PostFXTextureCache&     Cache    = First.GetTextureCache();
     const UniqueIdentifier  Version  = Cache.GetVersion();
-    RefCntAutoPtr<ITexture> pTexture = Cache.GetTexture(Desc);
+    RefCntAutoPtr<ITexture> pTexture = Cache.Get(Desc);
     ASSERT_NE(pTexture, nullptr);
 
     Desc.Name                       = "Second use";
-    RefCntAutoPtr<ITexture> pShared = Cache.GetTexture(Desc);
+    RefCntAutoPtr<ITexture> pShared = Cache.Get(Desc);
     EXPECT_EQ(pShared, pTexture);
-    const RefCntAutoPtr<ITexture> pOther = Cache.GetTexture(Desc, 1);
+    const RefCntAutoPtr<ITexture> pOther = Cache.Get(Desc, 1);
     ASSERT_NE(pOther, nullptr);
     EXPECT_NE(pOther, pTexture);
-    EXPECT_EQ(Cache.GetTexture(Desc, 1), pOther);
-    EXPECT_NE(Second.GetTextureCache().GetTexture(Desc), pTexture);
+    EXPECT_EQ(Cache.Get(Desc, 1), pOther);
+    EXPECT_NE(Second.GetTextureCache().Get(Desc), pTexture);
     EXPECT_NE(Second.GetTextureCache().GetVersion(), Version);
 
     First.PrepareResources(pDevice, {1, 16, 16}, PostFXContext::FEATURE_FLAG_REVERSED_DEPTH, PostFXContext::RESOURCE_CLOSEST_MOTION);
     EXPECT_EQ(Cache.GetVersion(), Version);
-    EXPECT_EQ(Cache.GetTexture(Desc), pTexture);
+    EXPECT_EQ(Cache.Get(Desc), pTexture);
 
-    Desc.MipLevels                          = 0;
-    const RefCntAutoPtr<ITexture> pMipChain = Cache.GetTexture(Desc);
-    ASSERT_NE(pMipChain, nullptr);
-    EXPECT_NE(pMipChain, pTexture);
-    EXPECT_EQ(Cache.GetTexture(Desc), pMipChain);
+    Desc.MipLevels                                  = 0;
+    const RefCntAutoPtr<ITexture> pMipmappedTexture = Cache.Get(Desc);
+    ASSERT_NE(pMipmappedTexture, nullptr);
+    EXPECT_NE(pMipmappedTexture, pTexture);
+    EXPECT_EQ(Cache.Get(Desc), pMipmappedTexture);
 
     // Dropping the last owner's reference releases the texture without clearing the cache.
     const RefCntWeakPtr<ITexture> Original{pTexture};
@@ -98,16 +98,16 @@ TEST(PostFXContextTest, IntermediateTextures)
     EXPECT_FALSE(Original.IsValid());
 
     Desc.MipLevels = 1;
-    pTexture       = Cache.GetTexture(Desc);
+    pTexture       = Cache.Get(Desc);
     ASSERT_NE(pTexture, nullptr);
-    EXPECT_EQ(Cache.GetTexture(Desc), pTexture);
-    EXPECT_EQ(Cache.GetTexture(Desc, 1), pOther);
+    EXPECT_EQ(Cache.Get(Desc), pTexture);
+    EXPECT_EQ(Cache.Get(Desc, 1), pOther);
     EXPECT_EQ(Cache.GetVersion(), Version);
 
     // A resize invalidates the lookup even if a caller still owns the old texture.
     First.PrepareResources(pDevice, {2, 8, 8}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
     EXPECT_NE(Cache.GetVersion(), Version);
-    EXPECT_NE(Cache.GetTexture(Desc), pTexture);
+    EXPECT_NE(Cache.Get(Desc), pTexture);
 }
 
 // A one-time color copy, e.g. on the first TAA frame, must not keep the source alive in the cached SRB.
@@ -121,8 +121,8 @@ TEST(PostFXContextTest, ReleasesColorCopySource)
 
     TextureDesc Desc{"Shared HDR", RESOURCE_DIM_TEX_2D, 16, 16, 1, TEX_FORMAT_RGBA16_FLOAT};
     Desc.BindFlags                        = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-    RefCntAutoPtr<ITexture>       pSource = PostFX.GetTextureCache().GetTexture(Desc);
-    const RefCntAutoPtr<ITexture> pDest   = PostFX.GetTextureCache().GetTexture(Desc, 1);
+    RefCntAutoPtr<ITexture>       pSource = PostFX.GetTextureCache().Get(Desc);
+    const RefCntAutoPtr<ITexture> pDest   = PostFX.GetTextureCache().Get(Desc, 1);
     ASSERT_NE(pSource, nullptr);
     ASSERT_NE(pDest, nullptr);
 
@@ -137,6 +137,84 @@ TEST(PostFXContextTest, ReleasesColorCopySource)
     EXPECT_FALSE(Source.IsValid());
 }
 
+// HDR chains share views by descriptor, regardless of how many levels each user filters.
+TEST(PostFXContextTest, MipChainResources)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    IRenderDevice* const                        pDevice = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
+    PostFXMipChainCache                         Cache{pDevice};
+    TextureDesc                                 Desc{"HDR", RESOURCE_DIM_TEX_2D, 128, 64, 1, TEX_FORMAT_RGBA16_FLOAT};
+
+    std::shared_ptr<PostFXMipChain> pChain = Cache.Get(Desc, 3);
+    ASSERT_NE(pChain, nullptr);
+    EXPECT_EQ(pChain->pTexture->GetDesc().MipLevels, 8u);
+    ASSERT_EQ(pChain->RTVs.size(), 3u);
+    const bool PerMipSRVs = pDevice->GetDeviceInfo().Features.TextureSubresourceViews;
+    EXPECT_EQ(pChain->SRVs.size(), PerMipSRVs ? 3u : 0u);
+    EXPECT_EQ(pChain->pIntermediate == nullptr, PerMipSRVs);
+
+    const RefCntWeakPtr<ITextureView> FirstView{pChain->RTVs[0]};
+    Desc.Name = "Another pass";
+    EXPECT_EQ(Cache.Get(Desc, 6), pChain);
+    ASSERT_EQ(pChain->RTVs.size(), 6u);
+    EXPECT_EQ(FirstView.Lock(), pChain->RTVs[0]);
+    EXPECT_EQ(Cache.Get(Desc, 2), pChain);
+    EXPECT_EQ(pChain->RTVs.size(), 6u);
+
+    const std::shared_ptr<PostFXMipChain> pOther = Cache.Get(Desc, 12, 1);
+    ASSERT_NE(pOther, nullptr);
+    EXPECT_NE(pOther->pTexture, pChain->pTexture);
+    EXPECT_EQ(pOther->RTVs.size(), 8u);
+    Desc.Format                                  = TEX_FORMAT_R32_FLOAT;
+    const std::shared_ptr<PostFXMipChain> pDepth = Cache.Get(Desc, 3);
+    ASSERT_NE(pDepth, nullptr);
+    EXPECT_NE(pDepth->pTexture, pChain->pTexture);
+
+    pChain.reset();
+    EXPECT_FALSE(FirstView.IsValid());
+}
+
+// Matching descriptors and indices must not alias standalone textures and mip chains.
+TEST(PostFXContextTest, IndependentTextureAndMipChainCaches)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    IRenderDevice* const                        pDevice = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
+    PostFXContext                               PostFX{pDevice, {}};
+    PostFXTextureCache&                         TextureCache  = PostFX.GetTextureCache();
+    PostFXMipChainCache&                        MipChainCache = PostFX.GetMipChainCache();
+    TextureDesc                                 Desc{"HDR", RESOURCE_DIM_TEX_2D, 64, 64, 1, TEX_FORMAT_RGBA16_FLOAT, 0};
+    Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+
+    const RefCntAutoPtr<ITexture>   pTexture = TextureCache.Get(Desc);
+    std::shared_ptr<PostFXMipChain> pChain   = MipChainCache.Get(Desc, 3);
+    ASSERT_NE(pTexture, nullptr);
+    ASSERT_NE(pChain, nullptr);
+    EXPECT_NE(pChain->pTexture, pTexture);
+    EXPECT_EQ(TextureCache.Get(Desc), pTexture);
+    EXPECT_EQ(MipChainCache.Get(Desc, 3), pChain);
+
+    // Keeping the texture alive must not keep the chain or its views cached.
+    const RefCntAutoPtr<ITexture> pOldTexture = pChain->pTexture;
+    ASSERT_FALSE(pChain->RTVs.empty());
+    const RefCntWeakPtr<ITextureView> FirstView{pChain->RTVs[0]};
+    pChain.reset();
+    EXPECT_FALSE(FirstView.IsValid());
+    pChain = MipChainCache.Get(Desc, 3);
+    ASSERT_NE(pChain, nullptr);
+    EXPECT_NE(pChain->pTexture, pOldTexture);
+    EXPECT_EQ(TextureCache.Get(Desc), pTexture);
+
+    TextureCache.Clear();
+    const RefCntAutoPtr<ITexture> pNewTexture = TextureCache.Get(Desc);
+    ASSERT_NE(pNewTexture, nullptr);
+    EXPECT_NE(pNewTexture, pTexture);
+    EXPECT_EQ(MipChainCache.Get(Desc, 3), pChain);
+
+    MipChainCache.Clear();
+    EXPECT_NE(MipChainCache.Get(Desc, 3), pChain);
+    EXPECT_EQ(TextureCache.Get(Desc), pNewTexture);
+}
+
 // SSAO prepares first in Radient. Its full-resolution depth pyramid must also fit SSR's longer mip chain.
 TEST(PostFXContextTest, SharedDepthPyramid)
 {
@@ -144,45 +222,84 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
     IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
     PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, 64, 64}, PostFXContext::FEATURE_FLAG_NONE);
+    PostFX.PrepareResources(pDevice, {0, 128, 128}, PostFXContext::FEATURE_FLAG_NONE);
     ScreenSpaceAmbientOcclusion SSAO{pDevice, {}};
     ScreenSpaceReflection       SSR{pDevice, {}};
     SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
 
-    TextureDesc Desc{"Shared depth", RESOURCE_DIM_TEX_2D, 64, 64, 1, TEX_FORMAT_R32_FLOAT, 7};
-    Desc.BindFlags                      = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-    PostFXTextureCache&           Cache = PostFX.GetTextureCache();
-    const RefCntWeakPtr<ITexture> Depth{Cache.GetTexture(Desc)};
-    ASSERT_TRUE(Depth.IsValid());
-    const RefCntWeakPtr<ITexture> Copy{Cache.GetTexture(Desc, 1)};
+    TextureDesc Desc{"Shared depth", RESOURCE_DIM_TEX_2D, 128, 128, 1, TEX_FORMAT_R32_FLOAT, 0};
+    Desc.BindFlags                            = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+    PostFXMipChainCache&                Cache = PostFX.GetMipChainCache();
+    const std::weak_ptr<PostFXMipChain> Depth = Cache.Get(Desc, 1);
+    ASSERT_FALSE(Depth.expired());
+    const RefCntWeakPtr<ITexture> DepthTexture{Depth.lock()->pTexture};
+    const RefCntWeakPtr<ITexture> Copy{Depth.lock()->pIntermediate};
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
     SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     SSAO.ReleaseBindings();
-    EXPECT_TRUE(Depth.IsValid());
+    EXPECT_FALSE(Depth.expired());
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
     // Half-resolution SSAO still uses full-resolution depth for history convolution.
     SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
     SSR.ReleaseBindings();
-    EXPECT_TRUE(Depth.IsValid());
+    EXPECT_FALSE(Depth.expired());
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
     // After a same-size cache reset, SSAO must acquire new views even while SSR owns the old pyramid.
     SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     Cache.Clear();
     SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
-    const RefCntWeakPtr<ITexture> Replacement{Cache.GetTexture(Desc)};
-    EXPECT_TRUE(Replacement.IsValid());
-    EXPECT_TRUE(Depth.IsValid());
+    const std::weak_ptr<PostFXMipChain> Replacement = Cache.Get(Desc, 1);
+    EXPECT_FALSE(Replacement.expired());
+    EXPECT_FALSE(Depth.expired());
 
     SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
-    EXPECT_FALSE(Depth.IsValid());
+    EXPECT_TRUE(Depth.expired());
+    EXPECT_FALSE(DepthTexture.IsValid());
     EXPECT_FALSE(Copy.IsValid());
     SSAO.ReleaseBindings();
-    EXPECT_TRUE(Replacement.IsValid());
+    EXPECT_FALSE(Replacement.expired());
     SSR.ReleaseBindings();
-    EXPECT_FALSE(Replacement.IsValid());
+    EXPECT_TRUE(Replacement.expired());
+}
+
+// SSR must refresh only the resource whose cache was cleared at the same resolution.
+TEST(PostFXContextTest, SSRIndependentCacheReset)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
+    IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
+    IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
+    PostFXContext                               PostFX{pDevice, {}};
+    PostFX.PrepareResources(pDevice, {0, 32, 32}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    ScreenSpaceReflection SSR{pDevice, {}};
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+
+    PostFXTextureCache&  TextureCache  = PostFX.GetTextureCache();
+    PostFXMipChainCache& MipChainCache = PostFX.GetMipChainCache();
+    TextureDesc          RayDesc{"Ray direction", RESOURCE_DIM_TEX_2D, 32, 32, 1, TEX_FORMAT_RGBA16_FLOAT};
+    RayDesc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+    const TextureDesc                   DepthDesc{"Depth", RESOURCE_DIM_TEX_2D, 32, 32, 1, TEX_FORMAT_R32_FLOAT};
+    const RefCntWeakPtr<ITexture>       Ray{TextureCache.Get(RayDesc)};
+    const std::weak_ptr<PostFXMipChain> Depth = MipChainCache.Get(DepthDesc, 1);
+    ASSERT_TRUE(Ray.IsValid());
+    ASSERT_FALSE(Depth.expired());
+
+    TextureCache.Clear();
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    EXPECT_FALSE(Ray.IsValid());
+    EXPECT_FALSE(Depth.expired());
+    const RefCntWeakPtr<ITexture> NewRay{TextureCache.Get(RayDesc)};
+    ASSERT_TRUE(NewRay.IsValid());
+
+    MipChainCache.Clear();
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    EXPECT_TRUE(NewRay.IsValid());
+    EXPECT_TRUE(Depth.expired());
+    const std::weak_ptr<PostFXMipChain> NewDepth = MipChainCache.Get(DepthDesc, 1);
+    EXPECT_FALSE(NewDepth.expired());
 }
 
 // Changing ray-tracing resolution frees unused textures but preserves storage held by another pass.
@@ -200,13 +317,13 @@ TEST(PostFXContextTest, SSRResolutionChange)
     TextureDesc Desc{"Shared HDR", RESOURCE_DIM_TEX_2D, 32, 32, 1, TEX_FORMAT_RGBA16_FLOAT};
     Desc.BindFlags                = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
     PostFXTextureCache&     Cache = PostFX.GetTextureCache();
-    RefCntAutoPtr<ITexture> pFull{Cache.GetTexture(Desc)};
+    RefCntAutoPtr<ITexture> pFull{Cache.Get(Desc)};
     ASSERT_NE(pFull, nullptr);
     SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
-    EXPECT_EQ(Cache.GetTexture(Desc), pFull);
+    EXPECT_EQ(Cache.Get(Desc), pFull);
 
     Desc.Width = Desc.Height = 16;
-    const RefCntWeakPtr<ITexture> Half{Cache.GetTexture(Desc)};
+    const RefCntWeakPtr<ITexture> Half{Cache.Get(Desc)};
     ASSERT_TRUE(Half.IsValid());
     SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     EXPECT_FALSE(Half.IsValid());

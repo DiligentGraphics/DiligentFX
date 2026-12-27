@@ -3,16 +3,17 @@ cmake_minimum_required (VERSION 3.10)
 set(SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/PostFXRenderTechnique.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/PostFXContext.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/PostFXDepthPyramid.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/PostFXMipChain.cpp"
 )
 
 set(INCLUDE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/PostFXDepthPyramid.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/PostFXMipGenerator.hpp"
 )
 
 set(INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXRenderTechnique.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXContext.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXMipChain.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXTextureCache.hpp"
 )
 

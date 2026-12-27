@@ -147,7 +147,12 @@ public:
     ITextureView* GetSSRRadianceSRV() const;
 
 private:
-    using RenderTechnique  = PostFXRenderTechnique;
+    struct RenderTechnique : PostFXRenderTechnique
+    {
+        // Mip inputs belong to this technique's SRB and are resolved when it is created.
+        IShaderResourceVariable* pDepthMip = nullptr;
+    };
+
     using ResourceInternal = RefCntAutoPtr<IDeviceObject>;
 
     enum RENDER_TECH : Uint32
@@ -189,6 +194,7 @@ private:
 
     bool PrepareShadersAndPSO(const RenderAttributes& RenderAttribs);
 
+    void ReleaseShaderBindings();
     void UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetTimer);
 
     void ComputeHierarchicalDepthBuffer(const RenderAttributes& RenderAttribs);
@@ -244,13 +250,14 @@ private:
 
     ResourceRegistry m_Resources{RESOURCE_IDENTIFIER_COUNT};
 
-    std::shared_ptr<PostFXDepthPyramid> m_pDepthPyramid;
-    RefCntAutoPtr<ITextureView>         m_DepthStencilMaskDSVReadOnly;
-    RefCntAutoPtr<ITextureView>         m_DepthStencilMaskDSVReadOnlyHalfRes;
+    std::shared_ptr<PostFXMipChain> m_pDepthPyramid;
+    RefCntAutoPtr<ITextureView>     m_DepthStencilMaskDSVReadOnly;
+    RefCntAutoPtr<ITextureView>     m_DepthStencilMaskDSVReadOnlyHalfRes;
 
-    UniqueIdentifier m_TextureCacheVersion = 0;
-    Uint32           m_BackBufferWidth     = 0;
-    Uint32           m_BackBufferHeight    = 0;
+    UniqueIdentifier m_TextureCacheVersion  = 0;
+    UniqueIdentifier m_MipChainCacheVersion = 0;
+    Uint32           m_BackBufferWidth      = 0;
+    Uint32           m_BackBufferHeight     = 0;
 
     FEATURE_FLAGS m_FeatureFlags    = FEATURE_FLAG_NONE;
     bool          m_UseReverseDepth = false;

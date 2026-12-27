@@ -138,6 +138,7 @@ void main()
 
 PostFXContext::PostFXContext(IRenderDevice* pDevice, const CreateInfo& CI) :
     m_TextureCache{pDevice},
+    m_MipChainCache{pDevice},
     m_Settings{CI}
 {
     DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
@@ -238,6 +239,7 @@ void PostFXContext::PrepareResources(IRenderDevice* pDevice, const FrameDesc& De
     if (Resized)
     {
         m_TextureCache.Clear();
+        m_MipChainCache.Clear();
     }
 
     m_FeatureFlags      = FeatureFlags;

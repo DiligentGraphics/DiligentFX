@@ -27,7 +27,6 @@
 #pragma once
 
 #include <array>
-#include <memory>
 #include <unordered_map>
 
 #include "../../../../DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h"
@@ -46,8 +45,6 @@ namespace HLSL
 {
 struct CameraAttribs;
 }
-
-class PostFXDepthPyramid;
 
 class PostFXContext
 {
@@ -207,8 +204,9 @@ public:
         return m_FrameDesc;
     }
 
-    /// Request intermediate textures during resource preparation, after PrepareResources().
-    PostFXTextureCache& GetTextureCache() { return m_TextureCache; }
+    /// Request intermediate resources after PrepareResources().
+    PostFXTextureCache&  GetTextureCache() { return m_TextureCache; }
+    PostFXMipChainCache& GetMipChainCache() { return m_MipChainCache; }
 
     void ClearRenderTarget(const TextureOperationAttribs& Attribs, ITexture* pTexture, float ClearColor[]);
 
@@ -287,12 +285,9 @@ private:
 
     std::unordered_map<RenderTechniqueKey, RenderTechnique, RenderTechniqueKey::Hasher> m_RenderTech;
 
-    ResourceRegistry   m_Resources{RESOURCE_IDENTIFIER_COUNT};
-    PostFXTextureCache m_TextureCache;
-
-    // Only the effects keep the shared full-resolution pyramid alive.
-    friend class PostFXDepthPyramid;
-    std::weak_ptr<PostFXDepthPyramid> m_pDepthPyramid;
+    ResourceRegistry    m_Resources{RESOURCE_IDENTIFIER_COUNT};
+    PostFXTextureCache  m_TextureCache;
+    PostFXMipChainCache m_MipChainCache;
 
     FrameDesc               m_FrameDesc         = {};
     SupportedDeviceFeatures m_SupportedFeatures = {};

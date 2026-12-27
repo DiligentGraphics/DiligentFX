@@ -148,7 +148,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareHDRTarget(const PrepareInfo
     Desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
 
     // Composition runs after surface effects and keeps this texture through transparency and image processing.
-    RefCntAutoPtr<ITexture> pComposedColor = Info.pTextureCache->GetTexture(Desc);
+    RefCntAutoPtr<ITexture> pComposedColor = Info.pTextureCache->Get(Desc);
     if (pComposedColor == nullptr ||
         pComposedColor->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) == nullptr ||
         pComposedColor->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET) == nullptr)

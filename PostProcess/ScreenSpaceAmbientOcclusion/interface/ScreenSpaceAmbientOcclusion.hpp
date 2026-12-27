@@ -43,8 +43,6 @@
 namespace Diligent
 {
 
-struct PostFXMipChain;
-
 namespace HLSL
 {
 struct ScreenSpaceAmbientOcclusionAttribs;
@@ -148,7 +146,13 @@ public:
     ITextureView* GetAmbientOcclusionSRV() const;
 
 private:
-    using RenderTechnique  = PostFXRenderTechnique;
+    struct RenderTechnique : PostFXRenderTechnique
+    {
+        // Mip inputs belong to this technique's SRB and are resolved when it is created.
+        IShaderResourceVariable* pDepthMip   = nullptr;
+        IShaderResourceVariable* pHistoryMip = nullptr;
+    };
+
     using ResourceInternal = RefCntAutoPtr<IDeviceObject>;
 
     enum RENDER_TECH : Uint32
@@ -244,9 +248,9 @@ private:
 
     std::unique_ptr<HLSL::ScreenSpaceAmbientOcclusionAttribs> m_SSAOAttribs;
 
-    std::shared_ptr<PostFXDepthPyramid> m_pPrefilteredDepth;
-    std::shared_ptr<PostFXDepthPyramid> m_pConvolutedDepth;
-    std::unique_ptr<PostFXMipChain>     m_pConvolutedHistory;
+    std::shared_ptr<PostFXMipChain> m_pPrefilteredDepth;
+    std::shared_ptr<PostFXMipChain> m_pConvolutedDepth;
+    std::unique_ptr<PostFXMipChain> m_pConvolutedHistory;
 
     struct
     {
@@ -257,11 +261,11 @@ private:
 
     } m_BackBufferFormats;
 
-    UniqueIdentifier m_TextureCacheVersion = 0;
-    Uint32           m_BackBufferWidth     = 0;
-    Uint32           m_BackBufferHeight    = 0;
-    Uint32           m_CurrentFrameIdx     = 0;
-    Uint32           m_LastFrameIdx        = ~0u;
+    UniqueIdentifier m_MipChainCacheVersion = 0;
+    Uint32           m_BackBufferWidth      = 0;
+    Uint32           m_BackBufferHeight     = 0;
+    Uint32           m_CurrentFrameIdx      = 0;
+    Uint32           m_LastFrameIdx         = ~0u;
 
     FEATURE_FLAGS  m_FeatureFlags    = FEATURE_FLAG_NONE;
     ALGORITHM_TYPE m_Algorithm       = ALGORITHM_TYPE_GTAO;

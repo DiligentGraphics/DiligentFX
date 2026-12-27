@@ -27,69 +27,103 @@
 #pragma once
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 #include "../../../../DiligentCore/Common/interface/RefCntAutoPtr.hpp"
 #include "../../../../DiligentCore/Common/interface/UniqueIdentifier.hpp"
 #include "../../../../DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h"
 
+#include "PostFXMipChain.hpp"
+
 namespace Diligent
 {
 
-/// Intermediate textures shared by sequential passes of one PostFXContext.
-class PostFXTextureCache
+namespace PostFX
+{
+namespace Detail
+{
+
+// The caller owns each resource. Cache entries retain only a weak reference.
+template <typename WeakPtrType>
+class ResourceCacheBase
 {
 public:
-    explicit PostFXTextureCache(IRenderDevice* pDevice) :
+    explicit ResourceCacheBase(IRenderDevice* pDevice) :
         m_pDevice{pDevice}
     {}
 
-    /// Shares a live texture for matching descriptors and indices, ignoring the debug name.
-    /// Use different indices for overlapping lifetimes. Each user must initialize every texel
-    /// it reads. Keep temporal history and persistent outputs outside this cache.
-    /// The callers own the texture. The cache holds only a weak reference.
-    RefCntAutoPtr<ITexture> GetTexture(const TextureDesc& Desc, Uint32 Index = 0)
-    {
-        auto It = std::find_if(m_Textures.begin(), m_Textures.end(), [&](const Entry& Tex) {
-            return Tex.Index == Index && Tex.Desc == Desc;
-        });
-        if (It == m_Textures.end())
-        {
-            // Keep the requested descriptor because the device may normalize it, e.g. expand a zero mip count.
-            It            = m_Textures.insert(It, Entry{Desc, Index, {}});
-            It->Desc.Name = nullptr;
-        }
-
-        RefCntAutoPtr<ITexture> pTexture = It->pTexture.Lock();
-        if (!pTexture)
-        {
-            m_pDevice->CreateTexture(Desc, nullptr, &pTexture);
-            It->pTexture = pTexture;
-        }
-        return pTexture;
-    }
-
-    /// Changes when the cache is cleared or replaced, independently of individual texture lifetimes.
+    /// Changes when the cache is cleared or replaced, independently of individual resource lifetimes.
     UniqueIdentifier GetVersion() const noexcept { return m_Version.GetID(); }
 
-    /// Invalidate all cached allocations. Passes must prepare their resources again before executing.
     void Clear()
     {
-        m_Textures.clear();
+        m_Entries.clear();
         m_Version = {};
     }
+
+protected:
+    WeakPtrType& GetSlot(const TextureDesc& Desc, Uint32 Index)
+    {
+        auto It = std::find_if(m_Entries.begin(), m_Entries.end(), [&](const Entry& Item) {
+            return Item.Index == Index && Item.Desc == Desc;
+        });
+        if (It == m_Entries.end())
+        {
+            // Keep the requested descriptor because the device may expand a zero mip count.
+            It            = m_Entries.insert(It, Entry{Desc, Index, {}});
+            It->Desc.Name = nullptr;
+        }
+        return It->pResource;
+    }
+
+    RefCntAutoPtr<IRenderDevice> m_pDevice;
 
 private:
     struct Entry
     {
-        TextureDesc             Desc;
-        Uint32                  Index = 0;
-        RefCntWeakPtr<ITexture> pTexture;
+        TextureDesc Desc;
+        Uint32      Index = 0;
+        WeakPtrType pResource;
     };
 
-    RefCntAutoPtr<IRenderDevice>       m_pDevice;
-    std::vector<Entry>                 m_Textures;
-    UniqueIdHelper<PostFXTextureCache> m_Version;
+    std::vector<Entry>                m_Entries;
+    UniqueIdHelper<ResourceCacheBase> m_Version;
+};
+
+} // namespace Detail
+} // namespace PostFX
+
+/// Shares intermediate textures between sequential passes of a PostFXContext.
+/// Use different indices for overlapping lifetimes. Each user must initialize every texel
+/// it reads. Keep temporal history and persistent outputs outside the cache.
+class PostFXTextureCache final : public PostFX::Detail::ResourceCacheBase<RefCntWeakPtr<ITexture>>
+{
+public:
+    using ResourceCacheBase::ResourceCacheBase;
+
+    /// Shares a live texture for matching descriptors and indices, ignoring the debug name.
+    RefCntAutoPtr<ITexture> Get(const TextureDesc& Desc, Uint32 Index = 0)
+    {
+        RefCntWeakPtr<ITexture>& Slot     = GetSlot(Desc, Index);
+        RefCntAutoPtr<ITexture>  pTexture = Slot.Lock();
+        if (!pTexture)
+        {
+            m_pDevice->CreateTexture(Desc, nullptr, &pTexture);
+            Slot = pTexture;
+        }
+        return pTexture;
+    }
+};
+
+/// Shares mip chains and their per-level views independently of standalone textures.
+class PostFXMipChainCache final : public PostFX::Detail::ResourceCacheBase<std::weak_ptr<PostFXMipChain>>
+{
+public:
+    using ResourceCacheBase::ResourceCacheBase;
+
+    /// Shares a full mip chain, creating views only for the requested levels.
+    std::shared_ptr<PostFXMipChain> Get(TextureDesc Desc, Uint32 ViewCount, Uint32 Index = 0);
 };
 
 } // namespace Diligent
