@@ -154,13 +154,15 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
     RenderDeviceWithCache_N Device{pDevice};
     {
         TextureDesc Desc;
-        Desc.Name                              = "ScreenSpaceAmbientOcclusion::OcclusionHistoryConvoluted";
-        Desc.Type                              = RESOURCE_DIM_TEX_2D;
-        Desc.Width                             = m_BackBufferWidth;
-        Desc.Height                            = m_BackBufferHeight;
-        Desc.Format                            = m_BackBufferFormats.Occlusion;
-        Desc.MipLevels                         = std::min(ComputeMipLevelsCount(Desc.Width, Desc.Height), DepthHistoryConvolutedMipCount);
-        Desc.BindFlags                         = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionHistoryConvoluted";
+        Desc.Type      = RESOURCE_DIM_TEX_2D;
+        Desc.Width     = m_BackBufferWidth;
+        Desc.Height    = m_BackBufferHeight;
+        Desc.Format    = m_BackBufferFormats.Occlusion;
+        Desc.MipLevels = std::min(ComputeMipLevelsCount(Desc.Width, Desc.Height), DepthHistoryConvolutedMipCount);
+        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        Desc.ClearValue.SetColor(Desc.Format, OcclusionClearColor);
+
         const RefCntAutoPtr<ITexture> pHistory = Device.CreateTexture(Desc);
         RefCntAutoPtr<ITexture>       pIntermediate;
         if (!SupportedFeatures.TextureSubresourceViews)
@@ -186,48 +188,19 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HALF_RES, Device.CreateTexture(Desc));
     }
 
-    for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_OCCLUSION_HISTORY1; TextureIdx++)
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionHistory";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.Occlusion;
+    const auto CreateHistoryTexture = [&](RESOURCE_IDENTIFIER Id, const char* Name, TEXTURE_FORMAT Format) {
+        TextureDesc Desc{Name, RESOURCE_DIM_TEX_2D, m_BackBufferWidth, m_BackBufferHeight, 1, Format};
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        Desc.ClearValue.SetColor(Format, OcclusionClearColor);
 
-        RefCntAutoPtr<ITexture> pTexture     = Device.CreateTexture(Desc);
-        float                   ClearColor[] = {1.0, 0.0, 0.0, 0.0};
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, ClearColor);
-        m_Resources.Insert(TextureIdx, pTexture);
-    }
+        RefCntAutoPtr<ITexture> pTexture = Device.CreateTexture(Desc);
+        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, Desc.ClearValue.Color);
+        m_Resources.Insert(Id, pTexture);
+    };
 
-    for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0; TextureIdx <= RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH1; TextureIdx++)
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionHistoryLength";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.HistoryLength;
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-
-        RefCntAutoPtr<ITexture> pTexture     = Device.CreateTexture(Desc);
-        float                   ClearColor[] = {1.0, 0.0, 0.0, 0.0};
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, ClearColor);
-        m_Resources.Insert(TextureIdx, pTexture);
-    }
-
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionHistoyResolved";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = m_BackBufferFormats.Occlusion;
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESOLVED, Device.CreateTexture(Desc));
-    }
+    CreateHistoryTexture(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0, "ScreenSpaceAmbientOcclusion::OcclusionHistoryLength0", m_BackBufferFormats.HistoryLength);
+    CreateHistoryTexture(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH1, "ScreenSpaceAmbientOcclusion::OcclusionHistoryLength1", m_BackBufferFormats.HistoryLength);
+    CreateHistoryTexture(RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESOLVED, "ScreenSpaceAmbientOcclusion::OcclusionHistoryResolved", m_BackBufferFormats.Occlusion);
 }
 
 POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttributes& RenderAttribs)
@@ -262,10 +235,13 @@ POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttrib
         ComputeConvolutedDepthHistory(RenderAttribs);
         ComputeResampledHistory(RenderAttribs);
         ComputeSpatialReconstruction(RenderAttribs);
+        m_LastFrameIdx = m_CurrentFrameIdx;
     }
     else
     {
         ComputePlaceholderTexture(RenderAttribs);
+        // The placeholder overwrites the resolved AO without updating the history length.
+        m_LastFrameIdx = ~0u;
     }
 
     // Release references to input resources
@@ -692,8 +668,6 @@ void ScreenSpaceAmbientOcclusion::UpdateConstantBuffer(const RenderAttributes& R
         m_SSAOAttribs->AlphaInterpolation = Alpha;
         RenderAttribs.pDeviceContext->UpdateBuffer(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER].AsBuffer(), 0, sizeof(HLSL::ScreenSpaceAmbientOcclusionAttribs), m_SSAOAttribs.get(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     }
-
-    m_LastFrameIdx = m_CurrentFrameIdx;
 }
 
 void ScreenSpaceAmbientOcclusion::ComputeDepthCheckerboard(const RenderAttributes& RenderAttribs)
@@ -829,8 +803,9 @@ void ScreenSpaceAmbientOcclusion::ComputeTemporalAccumulation(const RenderAttrib
     const Uint32 CurrFrameIdx = (FrameIndex + 0) & 0x01;
     const Uint32 PrevFrameIdx = (FrameIndex + 1) & 0x01;
 
+    // Spatial reconstruction overwrites the previous frame's resolved AO only after this pass has read it.
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureCurrOcclusion"}.Set(m_Resources[RESOURCE_IDENTIFIER_OCCLUSION].GetTextureSRV());
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevOcclusion"}.Set(m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0 + PrevFrameIdx].GetTextureSRV());
+    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevOcclusion"}.Set(GetAmbientOcclusionSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureHistory"}.Set(m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0 + PrevFrameIdx].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureCurrDepth"}.Set(RenderAttribs.pPostFXContext->GetReprojectedDepth());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevDepth"}.Set(RenderAttribs.pPostFXContext->GetPreviousDepth());
@@ -838,16 +813,15 @@ void ScreenSpaceAmbientOcclusion::ComputeTemporalAccumulation(const RenderAttrib
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeTemporalAccumulation"};
 
-    float ClearColor[] = {1.0, 0.0, 0.0, 0.0};
-
+    // Write accumulated AO directly to the first mip of the history pyramid.
     ITextureView* pRTVs[] = {
-        m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0 + CurrFrameIdx].GetTextureRTV(),
+        m_pConvolutedHistory->RTVs[0],
         m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0 + CurrFrameIdx].GetTextureRTV(),
     };
 
     RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[0], ClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[1], ClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[0], OcclusionClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[1], OcclusionClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
@@ -866,12 +840,6 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
     }
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeConvolutedDepthHistory"};
-
-    const Uint32 FrameIndex   = RenderAttribs.pPostFXContext->GetFrameDesc().Index;
-    const Uint32 CurrFrameIdx = (FrameIndex + 0) & 0x01;
-
-    RenderAttribs.pDeviceContext->CopyTexture({m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0 + CurrFrameIdx], RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
-                                               m_pConvolutedHistory->pTexture, RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
 
     const PostFXDepthPyramidBuilder::Target History{*m_pConvolutedHistory, RenderTech.pHistoryMip};
     RenderAttribs.pPostFXContext->BuildDepthPyramid(
@@ -942,17 +910,6 @@ void ScreenSpaceAmbientOcclusion::ComputeSpatialReconstruction(const RenderAttri
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
-
-    CopyTextureAttribs CopyAttribs;
-    CopyAttribs.pSrcTexture              = m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESOLVED];
-    CopyAttribs.pDstTexture              = m_Resources[RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0 + CurrFrameIdx];
-    CopyAttribs.SrcMipLevel              = 0;
-    CopyAttribs.DstMipLevel              = 0;
-    CopyAttribs.SrcSlice                 = 0;
-    CopyAttribs.DstSlice                 = 0;
-    CopyAttribs.SrcTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-    CopyAttribs.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-    RenderAttribs.pDeviceContext->CopyTexture(CopyAttribs);
 }
 
 ScreenSpaceAmbientOcclusion::RenderTechnique& ScreenSpaceAmbientOcclusion::GetRenderTechnique(RENDER_TECH RenderTech)

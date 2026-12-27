@@ -550,6 +550,12 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
         EXPECT_EQ(Shared.Draws + SavedDraws, Standalone.Draws);
         EXPECT_EQ(Shared.Copies + SavedCopies, Standalone.Copies);
 
+        // Full-resolution SSAO can use both depth and AO history in place with per-mip views.
+        if (Features.TextureSubresourceViews && Flags == ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE)
+        {
+            EXPECT_EQ(Shared.Copies, 0u);
+        }
+
         // A different view of the same texture may select a different subresource.
         EXPECT_EQ(RunSSAO(pDefaultDepthSRV), Standalone);
         EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
