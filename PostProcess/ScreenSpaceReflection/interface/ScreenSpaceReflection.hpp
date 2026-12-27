@@ -29,7 +29,6 @@
 /// \file
 /// Defines Diligent::ScreenSpaceReflection class implementing screen-space reflection post-process effect.
 
-#include <vector>
 #include <unordered_map>
 #include <memory>
 
@@ -172,8 +171,6 @@ private:
         RESOURCE_IDENTIFIER_INPUT_MOTION_VECTORS,
         RESOURCE_IDENTIFIER_INPUT_LAST = RESOURCE_IDENTIFIER_INPUT_MOTION_VECTORS,
         RESOURCE_IDENTIFIER_CONSTANT_BUFFER,
-        RESOURCE_IDENTIFIER_DEPTH_HIERARCHY,
-        RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE,
         RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK,
         RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES,
         RESOURCE_IDENTIFIER_ROUGHNESS,
@@ -247,10 +244,9 @@ private:
 
     ResourceRegistry m_Resources{RESOURCE_IDENTIFIER_COUNT};
 
-    std::vector<RefCntAutoPtr<ITextureView>> m_HierarchicalDepthMipMapRTV;
-    std::vector<RefCntAutoPtr<ITextureView>> m_HierarchicalDepthMipMapSRV;
-    RefCntAutoPtr<ITextureView>              m_DepthStencilMaskDSVReadOnly;
-    RefCntAutoPtr<ITextureView>              m_DepthStencilMaskDSVReadOnlyHalfRes;
+    std::shared_ptr<PostFXDepthPyramid> m_pDepthPyramid;
+    RefCntAutoPtr<ITextureView>         m_DepthStencilMaskDSVReadOnly;
+    RefCntAutoPtr<ITextureView>         m_DepthStencilMaskDSVReadOnlyHalfRes;
 
     UniqueIdentifier m_TextureCacheVersion = 0;
     Uint32           m_BackBufferWidth     = 0;

@@ -29,7 +29,6 @@
 /// Defines Diligent::ScreenSpaceAmbientOcclusion class implementing screen-space ambient occlusion post-process effect.
 
 #include <unordered_map>
-#include <vector>
 #include <memory>
 
 #include "../../../../DiligentCore/Common/interface/Timer.hpp"
@@ -43,6 +42,8 @@
 
 namespace Diligent
 {
+
+struct PostFXMipChain;
 
 namespace HLSL
 {
@@ -170,17 +171,11 @@ private:
         RESOURCE_IDENTIFIER_INPUT_LAST = RESOURCE_IDENTIFIER_INPUT_NORMAL,
         RESOURCE_IDENTIFIER_CONSTANT_BUFFER,
         RESOURCE_IDENTIFIER_DEPTH_CHECKERBOARD_HALF_RES,
-        RESOURCE_IDENTIFIER_DEPTH_PREFILTERED,
-        RESOURCE_IDENTIFIER_DEPTH_PREFILTERED_INTERMEDIATE,
-        RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED,
-        RESOURCE_IDENTIFIER_DEPTH_CONVOLUTED_INTERMEDIATE,
         RESOURCE_IDENTIFIER_OCCLUSION,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY0,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY1,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH1,
-        RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED,
-        RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_CONVOLUTED_INTERMEDIATE,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESAMPLED,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_RESOLVED,
         RESOURCE_IDENTIFIER_OCCLUSION_UPSAMPLED,
@@ -249,14 +244,9 @@ private:
 
     std::unique_ptr<HLSL::ScreenSpaceAmbientOcclusionAttribs> m_SSAOAttribs;
 
-    std::vector<RefCntAutoPtr<ITextureView>> m_ConvolutedHistoryMipMapRTV;
-    std::vector<RefCntAutoPtr<ITextureView>> m_ConvolutedHistoryMipMapSRV;
-
-    std::vector<RefCntAutoPtr<ITextureView>> m_ConvolutedDepthMipMapRTV;
-    std::vector<RefCntAutoPtr<ITextureView>> m_ConvolutedDepthMipMapSRV;
-
-    std::vector<RefCntAutoPtr<ITextureView>> m_PrefilteredDepthMipMapRTV;
-    std::vector<RefCntAutoPtr<ITextureView>> m_PrefilteredDepthMipMapSRV;
+    std::shared_ptr<PostFXDepthPyramid> m_pPrefilteredDepth;
+    std::shared_ptr<PostFXDepthPyramid> m_pConvolutedDepth;
+    std::unique_ptr<PostFXMipChain>     m_pConvolutedHistory;
 
     struct
     {

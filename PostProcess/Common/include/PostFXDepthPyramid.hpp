@@ -26,6 +26,9 @@
 
 #pragma once
 
+#include <memory>
+#include <vector>
+
 #include "PostFXContext.hpp"
 #include "GraphicsAccessories.hpp"
 
@@ -38,81 +41,53 @@ namespace HLSL
 #include "Shaders/PostProcess/ScreenSpaceAmbientOcclusion/public/ScreenSpaceAmbientOcclusionStructures.fxh"
 } // namespace HLSL
 
-namespace PostFX
+// Resources for one output of a mip generation pass. SSAO filters its history
+// alongside depth, using a separate, persistent chain.
+struct PostFXMipChain
 {
+    PostFXMipChain(ITexture* pTexture, ITexture* pIntermediate, Uint32 MipLevels);
 
-inline void CreateMipViews(ITexture*                                 pTexture,
-                           Uint32                                    MipLevels,
-                           bool                                      CreateSRVs,
-                           std::vector<RefCntAutoPtr<ITextureView>>& RTVs,
-                           std::vector<RefCntAutoPtr<ITextureView>>& SRVs)
+    ITextureView* GetSRV() const { return pTexture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE); }
+    void          PrepareViews(Uint32 MipLevels);
+    void          CopyToIntermediate(IDeviceContext* pContext, Uint32 MipLevel) const;
+
+    RefCntAutoPtr<ITexture>                  pTexture;
+    RefCntAutoPtr<ITexture>                  pIntermediate;
+    std::vector<RefCntAutoPtr<ITextureView>> RTVs;
+    std::vector<RefCntAutoPtr<ITextureView>> SRVs;
+};
+
+// Sequential passes share storage and mip views. Each pass supplies its own
+// filtering technique and generates only the levels it needs.
+class PostFXDepthPyramid
 {
-    RTVs.clear();
-    SRVs.clear();
-    RTVs.resize(MipLevels);
-    if (CreateSRVs)
+public:
+    static std::shared_ptr<PostFXDepthPyramid> Acquire(PostFXContext& Context, TextureDesc Desc);
+
+    ITextureView*  GetSRV() const { return m_Depth.GetSRV(); }
+    TEXTURE_FORMAT GetFormat() const { return m_Depth.pTexture->GetDesc().Format; }
+
+    enum class MipZeroMode
     {
-        SRVs.resize(MipLevels);
-    }
+        SampleDepth,
+        CopyIfSupported,
+        Reuse // The caller has already populated mip zero and its optional intermediate copy.
+    };
 
-    for (Uint32 MipLevel = 0; MipLevel < MipLevels; ++MipLevel)
-    {
-        TextureViewDesc ViewDesc;
-        ViewDesc.ViewType        = TEXTURE_VIEW_RENDER_TARGET;
-        ViewDesc.MostDetailedMip = MipLevel;
-        ViewDesc.NumMipLevels    = 1;
-        pTexture->CreateView(ViewDesc, &RTVs[MipLevel]);
+    void Build(PostFXContext&                                Context,
+               const PostFXContext::TextureOperationAttribs& Attribs,
+               const PostFXRenderTechnique&                  Filter,
+               ITexture*                                     pDepth,
+               Uint32                                        MipLevels,
+               MipZeroMode                                   Mode,
+               const PostFXMipChain*                         pHistory = nullptr) const;
 
-        if (CreateSRVs)
-        {
-            ViewDesc.ViewType = TEXTURE_VIEW_SHADER_RESOURCE;
-            pTexture->CreateView(ViewDesc, &SRVs[MipLevel]);
-        }
-    }
-}
+private:
+    PostFXDepthPyramid(ITexture* pDepth, ITexture* pIntermediate, Uint32 MipLevels) :
+        m_Depth{pDepth, pIntermediate, MipLevels}
+    {}
 
-// SSR and SSAO run sequentially and each rebuilds its own pyramid from mip zero.
-// Use the same allocation regardless of preparation order, but only create views
-// for the levels the current effect generates.
-inline bool PrepareDepthPyramid(PostFXContext&                            Context,
-                                TextureDesc                               Desc,
-                                ResourceRegistry&                         Resources,
-                                Uint32                                    DepthId,
-                                Uint32                                    IntermediateId,
-                                std::vector<RefCntAutoPtr<ITextureView>>& RTVs,
-                                std::vector<RefCntAutoPtr<ITextureView>>& SRVs)
-{
-    const Uint32                    MaxMipLevels = ComputeMipLevelsCount(Desc.Width, Desc.Height);
-    const Uint32                    MipLevels    = std::min(Desc.MipLevels, MaxMipLevels);
-    const PostFXContext::FrameDesc& Frame        = Context.GetFrameDesc();
-    Desc.BindFlags                               = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-    Desc.MipLevels                               = MipLevels;
-    if (Desc.Width == Frame.Width && Desc.Height == Frame.Height && Desc.Format == TEX_FORMAT_R32_FLOAT)
-    {
-        constexpr Uint32 SharedMipCount = 1 + std::max({SSR_DEPTH_HIERARCHY_MAX_MIP, SSAO_DEPTH_PREFILTERED_MAX_MIP, SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP});
-        Desc.MipLevels                  = std::min(SharedMipCount, MaxMipLevels);
-    }
+    PostFXMipChain m_Depth;
+};
 
-    PostFXTextureCache&           Cache  = Context.GetTextureCache();
-    const RefCntAutoPtr<ITexture> pDepth = Cache.GetTexture(Desc);
-    if (!pDepth)
-        return false;
-
-    const bool SubresourceViews = Context.GetSupportedFeatures().TextureSubresourceViews;
-    if (!SubresourceViews)
-    {
-        // Without per-mip SRVs, read from a separate copy while writing the next mip.
-        Desc.Name                                   = "PostFX::DepthPyramidIntermediate";
-        const RefCntAutoPtr<ITexture> pIntermediate = Cache.GetTexture(Desc, 1);
-        if (!pIntermediate)
-            return false;
-        Resources.Insert(IntermediateId, pIntermediate);
-    }
-
-    Resources.Insert(DepthId, pDepth);
-    CreateMipViews(pDepth, MipLevels, SubresourceViews, RTVs, SRVs);
-    return true;
-}
-
-} // namespace PostFX
 } // namespace Diligent

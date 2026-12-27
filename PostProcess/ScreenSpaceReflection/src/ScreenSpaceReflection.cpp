@@ -67,10 +67,7 @@ void ScreenSpaceReflection::ReleaseBindings()
     {
         Entry.second.SRB.Release();
     }
-    m_HierarchicalDepthMipMapRTV.clear();
-    m_HierarchicalDepthMipMapSRV.clear();
-    m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].Release();
-    m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE].Release();
+    m_pDepthPyramid.reset();
     m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].Release();
     m_TextureCacheVersion = 0;
 }
@@ -105,10 +102,11 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
 
         const TextureDesc DepthDesc{"ScreenSpaceReflection::DepthHierarchy", RESOURCE_DIM_TEX_2D,
                                     FrameDesc.Width, FrameDesc.Height, 1, TEX_FORMAT_R32_FLOAT, SSR_DEPTH_HIERARCHY_MAX_MIP + 1};
-        if (!pTexture ||
-            !PostFX::PrepareDepthPyramid(*pPostFXContext, DepthDesc, m_Resources,
-                                         RESOURCE_IDENTIFIER_DEPTH_HIERARCHY, RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE,
-                                         m_HierarchicalDepthMipMapRTV, m_HierarchicalDepthMipMapSRV))
+        if (pTexture)
+        {
+            m_pDepthPyramid = PostFXDepthPyramid::Acquire(*pPostFXContext, DepthDesc);
+        }
+        if (!m_pDepthPyramid)
         {
             m_BackBufferWidth = m_BackBufferHeight = 0;
             return;
@@ -494,7 +492,7 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                                      RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeHierarchicalDepthBuffer",
                                      VS, PS, ResourceLayout,
                                      {
-                                         m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].AsTexture()->GetDesc().Format,
+                                         m_pDepthPyramid->GetFormat(),
                                      },
                                      TEX_FORMAT_UNKNOWN,
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
@@ -759,129 +757,17 @@ void ScreenSpaceReflection::UpdateConstantBuffer(const RenderAttributes& RenderA
 
 void ScreenSpaceReflection::ComputeHierarchicalDepthBuffer(const RenderAttributes& RenderAttribs)
 {
-    RenderTechnique&                              RenderTech        = GetRenderTechnique(RENDER_TECH_COMPUTE_HIERARCHICAL_DEPTH_BUFFER);
-    const PostFXContext::SupportedDeviceFeatures& SupportedFeatures = RenderAttribs.pPostFXContext->GetSupportedFeatures();
+    RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_HIERARCHICAL_DEPTH_BUFFER);
 
     if (!RenderTech.IsInitializedSRB())
         RenderTech.InitializeSRB(false);
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeHierarchicalDepthBuffer"};
 
-    if (SupportedFeatures.CopyDepthToColor)
-    {
-        CopyTextureAttribs CopyAttribs;
-        CopyAttribs.pSrcTexture              = m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH];
-        CopyAttribs.pDstTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY];
-        CopyAttribs.SrcMipLevel              = 0;
-        CopyAttribs.DstMipLevel              = 0;
-        CopyAttribs.SrcSlice                 = 0;
-        CopyAttribs.DstSlice                 = 0;
-        CopyAttribs.SrcTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-        CopyAttribs.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-        RenderAttribs.pDeviceContext->CopyTexture(CopyAttribs);
-    }
-    else
-    {
-        PostFXContext::TextureOperationAttribs CopyAttribs;
-        CopyAttribs.pDevice        = RenderAttribs.pDevice;
-        CopyAttribs.pStateCache    = RenderAttribs.pStateCache;
-        CopyAttribs.pDeviceContext = RenderAttribs.pDeviceContext;
-        RenderAttribs.pPostFXContext->CopyTextureDepth(CopyAttribs, m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH].GetTextureSRV(), m_HierarchicalDepthMipMapRTV[0]);
-    }
-
-    if (!SupportedFeatures.TextureSubresourceViews)
-    {
-        CopyTextureAttribs CopyMipAttribs;
-        CopyMipAttribs.pSrcTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY];
-        CopyMipAttribs.pDstTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE];
-        CopyMipAttribs.SrcMipLevel              = 0;
-        CopyMipAttribs.DstMipLevel              = 0;
-        CopyMipAttribs.SrcSlice                 = 0;
-        CopyMipAttribs.DstSlice                 = 0;
-        CopyMipAttribs.SrcTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-        CopyMipAttribs.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-        RenderAttribs.pDeviceContext->CopyTexture(CopyMipAttribs);
-    }
-
-    if (SupportedFeatures.TransitionSubresources)
-    {
-        StateTransitionDesc TransitionDescW2W[] = {
-            StateTransitionDesc{m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].AsTexture(),
-                                RESOURCE_STATE_UNKNOWN, RESOURCE_STATE_RENDER_TARGET,
-                                STATE_TRANSITION_FLAG_UPDATE_STATE},
-        };
-        RenderAttribs.pDeviceContext->TransitionResourceStates(_countof(TransitionDescW2W), TransitionDescW2W);
-
-        ShaderResourceVariableX TextureLastMipSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureLastMip"};
-        for (Uint32 MipLevel = 1; MipLevel < m_HierarchicalDepthMipMapRTV.size(); MipLevel++)
-        {
-            StateTransitionDesc TranslationW2R[] = {
-                StateTransitionDesc{m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].AsTexture(),
-                                    RESOURCE_STATE_RENDER_TARGET, RESOURCE_STATE_SHADER_RESOURCE,
-                                    MipLevel - 1, 1, 0, REMAINING_ARRAY_SLICES,
-                                    STATE_TRANSITION_TYPE_IMMEDIATE, STATE_TRANSITION_FLAG_NONE},
-            };
-
-            TextureLastMipSV.Set(m_HierarchicalDepthMipMapSRV[MipLevel - 1]);
-            RenderAttribs.pDeviceContext->TransitionResourceStates(_countof(TranslationW2R), TranslationW2R);
-            RenderAttribs.pDeviceContext->SetRenderTargets(1, &m_HierarchicalDepthMipMapRTV[MipLevel], nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
-            RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
-            RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_NONE);
-            RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
-        }
-
-        StateTransitionDesc TransitionDescW2R[] = {
-            StateTransitionDesc{m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].AsTexture(),
-                                RESOURCE_STATE_RENDER_TARGET, RESOURCE_STATE_SHADER_RESOURCE,
-                                static_cast<Uint32>(m_HierarchicalDepthMipMapRTV.size() - 1), 1, 0, REMAINING_ARRAY_SLICES,
-                                STATE_TRANSITION_TYPE_IMMEDIATE, STATE_TRANSITION_FLAG_UPDATE_STATE},
-        };
-        RenderAttribs.pDeviceContext->TransitionResourceStates(_countof(TransitionDescW2R), TransitionDescW2R);
-    }
-    else
-    {
-        if (SupportedFeatures.TextureSubresourceViews)
-        {
-            ShaderResourceVariableX TextureLastMipSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureLastMip"};
-            for (Uint32 MipLevel = 1; MipLevel < m_HierarchicalDepthMipMapRTV.size(); MipLevel++)
-            {
-                TextureLastMipSV.Set(m_HierarchicalDepthMipMapSRV[MipLevel - 1]);
-                RenderAttribs.pDeviceContext->SetRenderTargets(1, &m_HierarchicalDepthMipMapRTV[MipLevel], nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
-                RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
-                RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_NONE);
-                RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
-            }
-        }
-        else
-        {
-            ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureMips"}.Set(m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE].GetTextureSRV());
-
-            for (Uint32 MipLevel = 1; MipLevel < m_HierarchicalDepthMipMapRTV.size(); MipLevel++)
-            {
-                // We use StartVertexLocation to pass the mipmap level of the depth texture for convolution
-                VERIFY_EXPR(SupportedFeatures.ShaderBaseVertexOffset);
-                const Uint32 VertexOffset = 3u * (MipLevel - 1);
-                RenderAttribs.pDeviceContext->SetRenderTargets(1, &m_HierarchicalDepthMipMapRTV[MipLevel], nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-                RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
-                RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-                RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1, VertexOffset});
-                RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-
-                CopyTextureAttribs CopyMipAttribs;
-                CopyMipAttribs.pSrcTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY];
-                CopyMipAttribs.pDstTexture              = m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE];
-                CopyMipAttribs.SrcMipLevel              = MipLevel;
-                CopyMipAttribs.DstMipLevel              = MipLevel;
-                CopyMipAttribs.SrcSlice                 = 0;
-                CopyMipAttribs.DstSlice                 = 0;
-                CopyMipAttribs.SrcTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-                CopyMipAttribs.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-                RenderAttribs.pDeviceContext->CopyTexture(CopyMipAttribs);
-            }
-        }
-    }
-
-    RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+    m_pDepthPyramid->Build(*RenderAttribs.pPostFXContext,
+                           {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
+                           RenderTech, m_Resources[RESOURCE_IDENTIFIER_INPUT_DEPTH], SSR_DEPTH_HIERARCHY_MAX_MIP + 1,
+                           PostFXDepthPyramid::MipZeroMode::CopyIfSupported);
 }
 
 void ScreenSpaceReflection::ComputeStencilMaskAndExtractRoughness(const RenderAttributes& RenderAttribs)
@@ -960,7 +846,7 @@ void ScreenSpaceReflection::ComputeIntersection(const RenderAttributes& RenderAt
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal"}.Set(m_Resources[RESOURCE_IDENTIFIER_INPUT_NORMAL].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRoughness"}.Set(m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureBlueNoise"}.Set(RenderAttribs.pPostFXContext->Get2DBlueNoiseSRV(PostFXContext::BLUE_NOISE_DIMENSION_XY));
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepthHierarchy"}.Set(m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].GetTextureSRV());
+    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepthHierarchy"}.Set(m_pDepthPyramid->GetSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureMotion"}.Set(m_Resources[RESOURCE_IDENTIFIER_INPUT_MOTION_VECTORS].GetTextureSRV());
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeIntersection"};

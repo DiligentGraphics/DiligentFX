@@ -27,6 +27,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <unordered_map>
 
 #include "../../../../DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h"
@@ -45,6 +46,8 @@ namespace HLSL
 {
 struct CameraAttribs;
 }
+
+class PostFXDepthPyramid;
 
 class PostFXContext
 {
@@ -286,6 +289,10 @@ private:
 
     ResourceRegistry   m_Resources{RESOURCE_IDENTIFIER_COUNT};
     PostFXTextureCache m_TextureCache;
+
+    // Only the effects keep the shared full-resolution pyramid alive.
+    friend class PostFXDepthPyramid;
+    std::weak_ptr<PostFXDepthPyramid> m_pDepthPyramid;
 
     FrameDesc               m_FrameDesc         = {};
     SupportedDeviceFeatures m_SupportedFeatures = {};

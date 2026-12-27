@@ -168,14 +168,20 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     EXPECT_TRUE(Depth.IsValid());
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
-    // A same-size cache replacement must drop all old views, including the fallback copy.
+    // After a same-size cache reset, SSAO must acquire new views even while SSR owns the old pyramid.
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     Cache.Clear();
     SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
-    EXPECT_FALSE(Depth.IsValid());
-    EXPECT_FALSE(Copy.IsValid());
     const RefCntWeakPtr<ITexture> Replacement{Cache.GetTexture(Desc)};
     EXPECT_TRUE(Replacement.IsValid());
+    EXPECT_TRUE(Depth.IsValid());
+
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    EXPECT_FALSE(Depth.IsValid());
+    EXPECT_FALSE(Copy.IsValid());
     SSAO.ReleaseBindings();
+    EXPECT_TRUE(Replacement.IsValid());
+    SSR.ReleaseBindings();
     EXPECT_FALSE(Replacement.IsValid());
 }
 
