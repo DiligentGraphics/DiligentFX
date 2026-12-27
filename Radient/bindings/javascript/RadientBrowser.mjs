@@ -13,6 +13,7 @@ const optionalFeatures = [
 export default async function createRadientBrowser({
     moduleOptions = {}, engineCreateInfo = {},
     powerPreference = "high-performance", forceFallbackAdapter = false,
+    __prepareDevice,
 } = {}) {
     if (!globalThis.crossOriginIsolated) {
         throw new Error("Radient requires cross-origin isolation for its Wasm workers");
@@ -46,6 +47,8 @@ export default async function createRadientBrowser({
         if (!engine) throw new Error("The Radient browser instance has been disposed");
     }
     try {
+        // Let the browser test harness check the device before starting Wasm.
+        if (__prepareDevice) await __prepareDevice(device);
         api = await createRadient({
             ...moduleOptions, preinitializedWebGPUDevice: device,
             onRuntimeInitialized() {

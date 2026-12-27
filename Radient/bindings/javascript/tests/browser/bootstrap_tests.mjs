@@ -204,6 +204,38 @@ export function registerTests({test, assert}) {
         assert.equal(error, invalidLimits, "The third attempt must propagate the device limits error");
     });
 
+    for (const phase of ["device creation", "queue verification", "Wasm loading"]) {
+        test(`WebGPU startup retries loss during ${phase} before creating the engine`, async t => {
+            const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
+            const resources = trackInitializationResources(t);
+            const requestDevice = GPUAdapter.prototype.requestDevice;
+            const retry = new Error("Reached the second device request");
+            const loss = {reason: "unknown", message: "A valid external Instance reference no longer exists."};
+            const {promise, resolve} = Promise.withResolvers();
+            GPUAdapter.prototype.requestDevice = async function(...args) {
+                if (resources.devices.length) throw retry;
+                const device = await requestDevice.apply(this, args);
+                Object.defineProperty(device, "lost", {value: promise});
+                if (phase === "device creation") resolve(loss);
+                if (phase === "queue verification") {
+                    device.queue.onSubmittedWorkDone = async () => { throw new DOMException(loss.message, "OperationError"); };
+                }
+                return device;
+            };
+            // Stop at the retry. A failed attempt must never start the engine's
+            // native workers, which cannot be joined until the browser yields.
+            const error = await createTestBrowser({moduleOptions: {
+                preRun() { if (phase === "Wasm loading") resolve(loss); },
+                onRuntimeInitialized() { throw new Error("Unexpected engine initialization"); },
+            }}).catch(reason => reason);
+            assert.equal(error, retry);
+            assert.equal(resources.destroyedDevices.size, 1);
+            assert.equal(resources.workerCount > 0, phase === "Wasm loading");
+            assert.equal(resources.workers.size, 0);
+            assert.equal(resources.intervals.size, 0);
+        });
+    }
+
     for (const [name, options, injectFailure] of [
         ["initial Wasm memory allocation failure", {}, t => {
             // Fail the initial allocation without exhausting actual memory.
