@@ -50,7 +50,8 @@ struct RadientTesseraGeometryFrameAttribs
     RadientEntityID               Camera                = InvalidRadientEntityID;
     ITextureView*                 pPrefilteredEnvMapSRV = nullptr;
     float2                        CameraJitter;
-    PBR_Renderer::DebugViewType   DebugView = PBR_Renderer::DebugViewType::None;
+    PBR_Renderer::DebugViewType   DebugView             = PBR_Renderer::DebugViewType::None;
+    float                         SSRRoughnessThreshold = 0.f;
 };
 
 /// Shared Tessera renderer state used by geometry passes.

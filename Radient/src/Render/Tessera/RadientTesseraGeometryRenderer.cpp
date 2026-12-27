@@ -28,6 +28,7 @@
 #include "Render/Tessera/RadientTesseraSkinData.hpp"
 
 #include "RadientRenderer.h"
+#include "Render/RadientPostFXParameters.hpp"
 #include "Render/RadientVertexAttributes.hpp"
 #include "Render/RadientMaterialFeatures.hpp"
 #include "Assets/RadientTextureAssetManager.hpp"
@@ -182,8 +183,9 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
         IBLSamplingInfo CoatIBL = GetClearcoatIBLSamplingInfo(
             Shading.Clearcoat.Srf, g_PreintegratedGGX, g_LinearClampSampler, Shading.Clearcoat.Normal, Shading.View);
         SrfLighting.Clearcoat.SpecularIBLResponse = GetIBLSingleScattering(Shading.Clearcoat.Srf, CoatIBL);
-#endif
+#else
         Resolved.SpecularIBLResponse = GetSpecularIBLResponse(Shading, SrfLighting, Resolved.ClearcoatAttenuation);
+#endif
     }
 )";
     }
@@ -202,13 +204,28 @@ PBR_Renderer::CreateInfo::PSMainSourceInfo GetTesseraPBRPSMainSource(PBR_Rendere
     Normal    = Shading.BaseLayer.Normal;
     Roughness = Shading.BaseLayer.Srf.PerceptualRoughness;
 #   if ENABLE_CLEAR_COAT
-    Normal    = normalize(lerp(Normal, Shading.Clearcoat.Normal, Shading.Clearcoat.Factor));
-    Roughness = lerp(Roughness, Shading.Clearcoat.Srf.PerceptualRoughness, Shading.Clearcoat.Factor);
-#   endif
+    Normal = normalize(lerp(Normal, Shading.Clearcoat.Normal, Shading.Clearcoat.Factor));
 
+    // Keep the base reflection unless only the clearcoat is smooth enough for SSR.
+    float RoughnessCutoff = g_Frame.Camera.f4ExtraData[0].x;
+    float CoatRoughness   = Shading.Clearcoat.Srf.PerceptualRoughness;
+    float CoatWeight      = CoatRoughness <= RoughnessCutoff ? Shading.Clearcoat.Factor : 0.0;
+    bool  UseBase         = CoatWeight == 0.0 || Roughness <= RoughnessCutoff;
+    float BaseWeight      = UseBase ? Resolved.ClearcoatAttenuation : 0.0;
+    Roughness = UseBase ? lerp(Roughness, CoatRoughness, CoatWeight) : CoatRoughness;
+
+    SSRResponse = (SrfLighting.Base.SpecularIBLResponse * BaseWeight +
+                   SrfLighting.Clearcoat.SpecularIBLResponse * CoatWeight) * Shading.Occlusion;
+    SpecularIBL = (SrfLighting.Base.SpecularIBL * BaseWeight +
+                   SrfLighting.Clearcoat.SpecularIBL * CoatWeight) * Shading.IBLScale * Shading.Occlusion;
+#   else
     SSRResponse = Resolved.SpecularIBLResponse;
     SpecularIBL = Resolved.SpecularIBL;
+#   endif
 #endif
+    // Match the CPU cutoff even on GPUs that round UNORM8 ties differently.
+    Roughness = round(Roughness * 255.0) * (1.0 / 255.0);
+
     // Remove the environment reflection before quantizing either contribution.
     float3 RemainingLighting = max(OutColor.rgb - SpecularIBL, 0.0);
 
@@ -601,6 +618,7 @@ RADIENT_STATUS RadientTesseraGeometryRenderer::BeginView(IRenderDevice*         
         const Uint32 PreviousFrameIndex = pPreviousCamera != &CurrentCamera ? FrameIndex - 1u : FrameIndex;
         WriteCameraShaderAttribs(pDevice, CurrentCamera, Targets.GetUseReverseDepth(), FrameIndex, pFrameAttribs->Camera);
         WriteCameraShaderAttribs(pDevice, *pPreviousCamera, Targets.GetUseReverseDepth(), PreviousFrameIndex, pFrameAttribs->PrevCamera);
+        pFrameAttribs->Camera.f4ExtraData[0].x = RadientPostFX::GetSSRRoughnessCutoff(FrameAttribs.SSRRoughnessThreshold);
         FrameHistory.SetCurrentCamera(CurrentCamera);
         WriteSceneLights(*m_pRenderer,
                          LightList,

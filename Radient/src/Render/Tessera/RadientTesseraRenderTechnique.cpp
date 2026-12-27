@@ -367,6 +367,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::BeginView(const RadientRenderConte
         pView->GetPrefilteredEnvMapSRV(),
         pViewState->PostFX.GetCameraJitter(),
         RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization),
+        ViewDesc.SSR.RoughnessThreshold,
     };
 
     const RADIENT_STATUS Status = m_GeometryRenderer.BeginView(

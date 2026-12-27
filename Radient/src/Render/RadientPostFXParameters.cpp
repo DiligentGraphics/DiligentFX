@@ -28,6 +28,8 @@
 
 #include "DebugUtilities.hpp"
 
+#include <cmath>
+
 namespace Diligent
 {
 
@@ -156,6 +158,23 @@ HLSL::ScreenSpaceReflectionAttribs MakeSSRAttribs(const RadientSSRDesc& Desc)
     Attribs.TemporalVarianceStabilityFactor    = Desc.TemporalVarianceStabilityFactor;
     Attribs.BilateralCleanupSpatialSigmaFactor = Desc.BilateralCleanupSpatialSigmaFactor;
     return Attribs;
+}
+
+float GetSSRRoughnessCutoff(float Threshold)
+{
+    const Uint32 MaxCode = static_cast<Uint32>(Threshold * 255.f);
+    if (MaxCode == 255)
+        return 1.f;
+
+    // Shader round() breaks ties toward the even code. An odd maximum excludes the midpoint.
+    const float Midpoint = static_cast<float>(MaxCode) + 0.5f;
+    const float Cutoff   = Midpoint / 255.f;
+    if ((MaxCode & 1u) != 0)
+        return std::nextafter(Cutoff, 0.f);
+
+    // For an even maximum, the next float may also scale to the same midpoint.
+    const float Next = std::nextafter(Cutoff, 1.f);
+    return Next * 255.f == Midpoint ? Next : Cutoff;
 }
 
 HLSL::DepthOfFieldAttribs MakeDepthOfFieldAttribs(const RadientDepthOfFieldDesc& Desc)

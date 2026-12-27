@@ -29,6 +29,7 @@
 #include "gtest/gtest.h"
 
 #include <array>
+#include <cmath>
 
 namespace Diligent
 {
@@ -165,6 +166,24 @@ TEST(RadientPostFXParametersTest, ConvertsSSAOParameters)
     EXPECT_FLOAT_EQ(Attribs.AlphaInterpolation, 1.f);
     EXPECT_FLOAT_EQ(Attribs.Padding0, 0.f);
     EXPECT_FLOAT_EQ(Attribs.Padding1, 0.f);
+}
+
+// Verify that the cutoff and the next float fall on opposite sides of every UNORM8 boundary.
+TEST(RadientPostFXParametersTest, SSRRoughnessCutoff)
+{
+    for (Uint32 Code = 0; Code < 255; ++Code)
+    {
+        const float Threshold = static_cast<float>(Code) / 255.f;
+        const float Cutoff    = RadientPostFX::GetSSRRoughnessCutoff(Threshold);
+        const float Next      = std::nextafter(Cutoff, 1.f);
+        EXPECT_EQ(std::nearbyint(Cutoff * 255.f), static_cast<float>(Code));
+        EXPECT_EQ(std::nearbyint(Next * 255.f), static_cast<float>(Code + 1));
+    }
+
+    EXPECT_GE(RadientPostFX::GetSSRRoughnessCutoff(0.3f), 0.3f);
+    EXPECT_LT(RadientPostFX::GetSSRRoughnessCutoff(0.5f), 0.5f);
+    EXPECT_GE(RadientPostFX::GetSSRRoughnessCutoff(0.7f), 0.7f);
+    EXPECT_EQ(RadientPostFX::GetSSRRoughnessCutoff(1.f), 1.f);
 }
 
 TEST(RadientPostFXParametersTest, ConvertsSSRParameters)

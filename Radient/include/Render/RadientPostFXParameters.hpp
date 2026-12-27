@@ -57,6 +57,9 @@ HLSL::ScreenSpaceAmbientOcclusionAttribs MakeSSAOAttribs(const RadientSSAODesc& 
 HLSL::ScreenSpaceReflectionAttribs       MakeSSRAttribs(const RadientSSRDesc& Desc);
 HLSL::DepthOfFieldAttribs                MakeDepthOfFieldAttribs(const RadientDepthOfFieldDesc& Desc);
 
+/// Returns the largest unquantized roughness that passes SSR's UNORM8 threshold test.
+float GetSSRRoughnessCutoff(float Threshold);
+
 /// Returns the Diligent depth-of-field feature flags selected by the view settings.
 DepthOfField::FEATURE_FLAGS GetDepthOfFieldFeatureFlags(const RadientDepthOfFieldDesc& Desc);
 
