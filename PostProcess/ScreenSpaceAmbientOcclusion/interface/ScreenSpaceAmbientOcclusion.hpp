@@ -130,7 +130,7 @@ public:
 
     ~ScreenSpaceAmbientOcclusion();
 
-    /// Drops cached bindings to shared inputs when the effect is disabled.
+    /// Drops bindings and shared intermediates when disabled. Prepare resources before using the effect again.
     void ReleaseBindings();
 
     /// Prepares the effect for rendering.
@@ -267,10 +267,11 @@ private:
 
     } m_BackBufferFormats;
 
-    Uint32 m_BackBufferWidth  = 0;
-    Uint32 m_BackBufferHeight = 0;
-    Uint32 m_CurrentFrameIdx  = 0;
-    Uint32 m_LastFrameIdx     = ~0u;
+    UniqueIdentifier m_TextureCacheVersion = 0;
+    Uint32           m_BackBufferWidth     = 0;
+    Uint32           m_BackBufferHeight    = 0;
+    Uint32           m_CurrentFrameIdx     = 0;
+    Uint32           m_LastFrameIdx        = ~0u;
 
     FEATURE_FLAGS  m_FeatureFlags    = FEATURE_FLAG_NONE;
     ALGORITHM_TYPE m_Algorithm       = ALGORITHM_TYPE_GTAO;

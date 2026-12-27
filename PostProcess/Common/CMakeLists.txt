@@ -5,6 +5,10 @@ set(SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/PostFXContext.cpp"
 )
 
+set(INCLUDE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/PostFXDepthPyramid.hpp"
+)
+
 set(INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXRenderTechnique.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXContext.hpp"

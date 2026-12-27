@@ -26,6 +26,7 @@
 
 #include "ScreenSpaceReflection.hpp"
 #include "RenderStateCache.hpp"
+#include "PostProcess/Common/include/PostFXDepthPyramid.hpp"
 #include "CommonlyUsedStates.h"
 #include "GraphicsUtilities.h"
 #include "ScopedDebugGroup.hpp"
@@ -37,12 +38,6 @@
 
 namespace Diligent
 {
-
-namespace HLSL
-{
-#include "Shaders/Common/public/ShaderDefinitions.fxh"
-#include "Shaders/PostProcess/ScreenSpaceReflection/public/ScreenSpaceReflectionStructures.fxh"
-} // namespace HLSL
 
 static DILIGENT_CONSTEXPR DepthStencilStateDesc DSS_WriteAlways{
     True,                  // DepthEnable
@@ -70,15 +65,18 @@ void ScreenSpaceReflection::ReleaseBindings()
     {
         Entry.second.SRB.Release();
     }
+    m_HierarchicalDepthMipMapRTV.clear();
+    m_HierarchicalDepthMipMapSRV.clear();
+    m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].Release();
+    m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE].Release();
     m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].Release();
     m_TextureCacheVersion = 0;
 }
 
 void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
-    const PostFXContext::FrameDesc&               FrameDesc          = pPostFXContext->GetFrameDesc();
-    const PostFXContext::SupportedDeviceFeatures& SupportedFeatures  = pPostFXContext->GetSupportedFeatures();
-    const PostFXContext::FEATURE_FLAGS            PostFXFeatureFlags = pPostFXContext->GetFeatureFlags();
+    const PostFXContext::FrameDesc&    FrameDesc          = pPostFXContext->GetFrameDesc();
+    const PostFXContext::FEATURE_FLAGS PostFXFeatureFlags = pPostFXContext->GetFeatureFlags();
 
     const bool ResolutionChanged = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION);
     m_FeatureFlags               = FeatureFlags;
@@ -102,7 +100,13 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
 
         // Intersection clears this texture. Other passes can reuse it after spatial reconstruction.
         const RefCntAutoPtr<ITexture> pTexture = TextureCache.GetTexture(Desc);
-        if (pTexture == nullptr)
+
+        const TextureDesc DepthDesc{"ScreenSpaceReflection::DepthHierarchy", RESOURCE_DIM_TEX_2D,
+                                    FrameDesc.Width, FrameDesc.Height, 1, TEX_FORMAT_R32_FLOAT, SSR_DEPTH_HIERARCHY_MAX_MIP + 1};
+        if (!pTexture ||
+            !PostFX::PrepareDepthPyramid(*pPostFXContext, DepthDesc, m_Resources,
+                                         RESOURCE_IDENTIFIER_DEPTH_HIERARCHY, RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE,
+                                         m_HierarchicalDepthMipMapRTV, m_HierarchicalDepthMipMapSRV))
         {
             m_BackBufferWidth = m_BackBufferHeight = 0;
             return;
@@ -119,58 +123,6 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
     m_BackBufferHeight = FrameDesc.Height;
 
     RenderDeviceWithCache_N Device{pDevice};
-
-    constexpr Uint32 DepthHierarchyMipCount = SSR_DEPTH_HIERARCHY_MAX_MIP + 1;
-    {
-        m_HierarchicalDepthMipMapRTV.clear();
-        m_HierarchicalDepthMipMapSRV.clear();
-
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceReflection::DepthHierarchy";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = TEX_FORMAT_R32_FLOAT;
-        Desc.MipLevels = std::min(ComputeMipLevelsCount(m_BackBufferWidth, m_BackBufferHeight), DepthHierarchyMipCount);
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_HIERARCHY, Device.CreateTexture(Desc));
-
-        m_HierarchicalDepthMipMapSRV.resize(Desc.MipLevels);
-        m_HierarchicalDepthMipMapRTV.resize(Desc.MipLevels);
-
-        for (Uint32 MipLevel = 0; MipLevel < Desc.MipLevels; MipLevel++)
-        {
-            {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_RENDER_TARGET;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].AsTexture()->CreateView(ViewDesc, &m_HierarchicalDepthMipMapRTV[MipLevel]);
-            }
-
-            if (SupportedFeatures.TextureSubresourceViews)
-            {
-                TextureViewDesc ViewDesc;
-                ViewDesc.ViewType        = TEXTURE_VIEW_SHADER_RESOURCE;
-                ViewDesc.MostDetailedMip = MipLevel;
-                ViewDesc.NumMipLevels    = 1;
-                m_Resources[RESOURCE_IDENTIFIER_DEPTH_HIERARCHY].AsTexture()->CreateView(ViewDesc, &m_HierarchicalDepthMipMapSRV[MipLevel]);
-            }
-        }
-    }
-
-    if (!SupportedFeatures.TextureSubresourceViews)
-    {
-        TextureDesc Desc;
-        Desc.Name      = "ScreenSpaceReflection::DepthHierarchyIntermediate";
-        Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
-        Desc.Format    = TEX_FORMAT_R32_FLOAT;
-        Desc.MipLevels = std::min(ComputeMipLevelsCount(m_BackBufferWidth, m_BackBufferHeight), DepthHierarchyMipCount);
-        Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
-        m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_HIERARCHY_INTERMEDIATE, Device.CreateTexture(Desc));
-    }
 
     {
         TextureDesc Desc;

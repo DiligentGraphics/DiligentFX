@@ -132,7 +132,7 @@ public:
 
     ~ScreenSpaceReflection();
 
-    /// Drops bindings and the shared intermediate when disabled. Prepare resources before using the effect again.
+    /// Drops bindings and shared intermediates when disabled. Prepare resources before using the effect again.
     void ReleaseBindings();
 
     /// Prepares resources for the effect.

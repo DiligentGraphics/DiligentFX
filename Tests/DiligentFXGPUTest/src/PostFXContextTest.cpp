@@ -137,6 +137,48 @@ TEST(PostFXContextTest, ReleasesColorCopySource)
     EXPECT_FALSE(Source.IsValid());
 }
 
+// SSAO prepares first in Radient. Its full-resolution depth pyramid must also fit SSR's longer mip chain.
+TEST(PostFXContextTest, SharedDepthPyramid)
+{
+    Testing::GPUTestingEnvironment::ScopedReset AutoReset;
+    IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
+    IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
+    PostFXContext                               PostFX{pDevice, {}};
+    PostFX.PrepareResources(pDevice, {0, 64, 64}, PostFXContext::FEATURE_FLAG_NONE);
+    ScreenSpaceAmbientOcclusion SSAO{pDevice, {}};
+    ScreenSpaceReflection       SSR{pDevice, {}};
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+
+    TextureDesc Desc{"Shared depth", RESOURCE_DIM_TEX_2D, 64, 64, 1, TEX_FORMAT_R32_FLOAT, 7};
+    Desc.BindFlags                      = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+    PostFXTextureCache&           Cache = PostFX.GetTextureCache();
+    const RefCntWeakPtr<ITexture> Depth{Cache.GetTexture(Desc)};
+    ASSERT_TRUE(Depth.IsValid());
+    const RefCntWeakPtr<ITexture> Copy{Cache.GetTexture(Desc, 1)};
+    EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
+
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSAO.ReleaseBindings();
+    EXPECT_TRUE(Depth.IsValid());
+    EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
+
+    // Half-resolution SSAO still uses full-resolution depth for history convolution.
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
+    SSR.ReleaseBindings();
+    EXPECT_TRUE(Depth.IsValid());
+    EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
+
+    // A same-size cache replacement must drop all old views, including the fallback copy.
+    Cache.Clear();
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
+    EXPECT_FALSE(Depth.IsValid());
+    EXPECT_FALSE(Copy.IsValid());
+    const RefCntWeakPtr<ITexture> Replacement{Cache.GetTexture(Desc)};
+    EXPECT_TRUE(Replacement.IsValid());
+    SSAO.ReleaseBindings();
+    EXPECT_FALSE(Replacement.IsValid());
+}
+
 // Changing ray-tracing resolution frees unused textures but preserves storage held by another pass.
 TEST(PostFXContextTest, SSRResolutionChange)
 {
