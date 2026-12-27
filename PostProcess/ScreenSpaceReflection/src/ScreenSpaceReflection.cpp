@@ -45,6 +45,8 @@ static DILIGENT_CONSTEXPR DepthStencilStateDesc DSS_WriteAlways{
     COMPARISON_FUNC_ALWAYS // DepthFunc
 };
 
+static constexpr float RoughnessClearColor[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+
 ScreenSpaceReflection::ScreenSpaceReflection(IRenderDevice* pDevice, const CreateInfo& CI) :
     m_SSRAttribs{std::make_unique<HLSL::ScreenSpaceReflectionAttribs>()},
     m_Settings{CI}
@@ -132,6 +134,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         Desc.Height    = m_BackBufferHeight;
         Desc.Format    = TEX_FORMAT_R8_UNORM;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        Desc.ClearValue.SetColor(Desc.Format, RoughnessClearColor);
         m_Resources.Insert(RESOURCE_IDENTIFIER_ROUGHNESS, Device.CreateTexture(Desc));
     }
 
@@ -903,6 +906,8 @@ void ScreenSpaceReflection::ComputeStencilMaskAndExtractRoughness(const RenderAt
     ITextureView* pDSV = m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK].GetTextureDSV();
 
     RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, pDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    // Downsampling and bilateral cleanup read discarded pixels. Mark them fully rough every frame.
+    RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[0], RoughnessClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     // Clear depth to 0.0. Pixels that are not discarded write 1.0.
     RenderAttribs.pDeviceContext->ClearDepthStencil(pDSV, CLEAR_DEPTH_FLAG, 0.0, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
