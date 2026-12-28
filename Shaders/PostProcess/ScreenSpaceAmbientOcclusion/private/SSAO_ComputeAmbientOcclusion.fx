@@ -201,6 +201,9 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
         float2 SampleDirection = float2(Omega.x, Omega.y) * F3NDC_XYZ_TO_UVD_SCALE.xy * SampleRadius;
         SampleDirection.x *= g_Camera.f4ViewportSize.y * g_Camera.f4ViewportSize.z; // Aspect ratio correction
 
+        float2 DirectionInTexels = abs(SampleDirection) * float2(GetOcclusionSize(g_Camera.f4ViewportSize.xy));
+        float MaxOffsetInTexels = max(DirectionInTexels.x, DirectionInTexels.y);
+
         for (int SampleIdx = 0; SampleIdx < SSAO_SAMPLES_PER_SLICE; SampleIdx++)
         {
             float Noise = frac(Xi.y + float(SliceIdx + SampleIdx * SSAO_SLICE_COUNT) * 0.6180339887498948482);
@@ -211,13 +214,22 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
             float2 SamplePositionSS1 = PositionSS.xy - SampleOffset;
 
             float MipLevel = clamp(log2(length(SampleOffset * g_Camera.f4ViewportSize.xy)) - g_SSAOAttribs.DepthMIPSamplingOffset, 0.0, float(SSAO_DEPTH_PREFILTERED_MAX_MIP));
-            float3 SamplePositionVS0 = ScreenXYDepthToViewSpace(float3(SamplePositionSS0, SamplePrefilteredDepth(SamplePositionSS0, MipLevel)), g_Camera.mProj);
-            float3 SamplePositionVS1 = ScreenXYDepthToViewSpace(float3(SamplePositionSS1, SamplePrefilteredDepth(SamplePositionSS1, MipLevel)), g_Camera.mProj);
+            float2 SampleDepth = float2(SamplePrefilteredDepth(SamplePositionSS0, MipLevel), SamplePrefilteredDepth(SamplePositionSS1, MipLevel));
+            float3 SamplePositionVS0 = ScreenXYDepthToViewSpace(float3(SamplePositionSS0, SampleDepth.x), g_Camera.mProj);
+            float3 SamplePositionVS1 = ScreenXYDepthToViewSpace(float3(SamplePositionSS1, SampleDepth.y), g_Camera.mProj);
 
 #if SSAO_ALGORITHM == SSAO_ALGORITHM_VBAO
             OccludedBitfield = ComputeSampleOcclusion(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, NBitmask, FalloffMul, FalloffAdd, OccludedBitfield);
 #else
-            MaxCosHorizons = ComputeSampleHorizons(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, MinCosHorizons, MaxCosHorizons, FalloffMul, FalloffAdd);
+            // Both taps stay in the receiver's texel until either axis crosses half a texel.
+            // Reconstructing its depth at the offset positions creates false horizons on slopes.
+            bool SelfSample = Sample * Sample * MaxOffsetInTexels < 0.5;
+#   if SSAO_OPTION_HALF_RESOLUTION
+            // The same texel may hold a thin occluder at a different depth.
+            SelfSample = SelfSample && all(Equal(SampleDepth, float2(Depth, Depth)));
+#   endif
+            float2 NextHorizons = ComputeSampleHorizons(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, MinCosHorizons, MaxCosHorizons, FalloffMul, FalloffAdd);
+            MaxCosHorizons = SelfSample ? MaxCosHorizons : NextHorizons;
 #endif
         }
 
