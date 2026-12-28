@@ -91,6 +91,33 @@ TEST(SSAODepth, OrthographicDownsampling)
     }
 }
 
+// Widening the viewport at fixed pixel density must preserve both the sampling footprint and depth mip selection.
+TEST(SSAODepth, SamplingRadiusAspectRatio)
+{
+    for (bool Perspective : {false, true})
+    {
+        // Odd half-resolution dimensions put a pixel center at UV (0.5, 0.5).
+        const auto GetExtent = [Perspective](float Width) {
+            constexpr float Height = 258.f;
+            const float     Aspect = Width / Height;
+
+            const Diligent::float4x4 Proj = Perspective ?
+                Diligent::float4x4::Projection(Diligent::PI_F / 2, Aspect, 1, 10, false) :
+                Diligent::float4x4::Ortho(4 * Aspect, 4, 1, 10, false);
+
+            float3 Extent{};
+            SSAO::SamplingExtent({Width, Height}, ToShaderMatrix(Proj), &Extent);
+            return float3{Extent.x * Width, Extent.y * Height, Extent.z};
+        };
+        const float3 Square = GetExtent(258.f);
+        EXPECT_GT(Square.x, 0.f);
+        EXPECT_GT(Square.y, 0.f);
+        EXPECT_GT(Square.z, 0.f);
+        ExpectNear(GetExtent(130.f), Square, 5e-5f);
+        ExpectNear(GetExtent(514.f), Square, 5e-5f);
+    }
+}
+
 // Nearly parallel samples can round the horizon cosine one ULP outside [-1, 1].
 TEST(SSAODepth, HorizonAngleRounding)
 {

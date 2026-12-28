@@ -81,9 +81,18 @@ export __extern_cpp float UpsampleOcclusion(int2 Pixel, float* Depth, float* Occ
 
 struct ConstantTexture<T>
 {
-    T Value;
+    T       Value;
+    float3* MaxSample;
+
     T Load(int3 Coord) { return Value; }
-    T SampleLevel(int Sampler, float2 UV, float Level) { return Value; }
+    T SampleLevel(int Sampler, float2 UV, float Level)
+    {
+        if (MaxSample != nullptr)
+        {
+            *MaxSample = max(*MaxSample, float3(abs(UV - 0.5), Level));
+        }
+        return Value;
+    }
 };
 
 struct OcclusionContext
@@ -110,20 +119,41 @@ export __extern_cpp float HorizonAngle(float Cosine)
     return Context.FastACos(Cosine);
 }
 
-// The sample radius keeps both taps in one texel of a 45-degree plane.
-export __extern_cpp float BitmaskVisibility(float Receiver, float Occluder, float4x4 Proj)
+OcclusionContext MakeOcclusionContext(float2 Size, float4x4 Proj)
 {
     OcclusionContext Context = (OcclusionContext)0;
-    Context.g_Camera.f4ViewportSize = float4(64, 64, 1.0 / 64.0, 1.0 / 64.0);
+    Context.g_Camera.f4ViewportSize = float4(Size, 1.0 / Size);
     Context.g_Camera.mProj = Proj;
     Context.g_Camera.mView = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-    Context.g_SSAOAttribs.EffectRadius = 0.04;
     Context.g_SSAOAttribs.RadiusMultiplier = 1.457;
     Context.g_SSAOAttribs.EffectFalloffRange = 0.615;
     Context.g_SSAOAttribs.DepthMIPSamplingOffset = 3.3;
     Context.g_SSAOAttribs.BitmaskThickness = 0.5;
-    Context.g_TextureNormal.Value = normalize(float3(1, 0, -1));
     Context.g_TextureBlueNoise.Value = float2(0.25, 0.5);
+    return Context;
+}
+
+// Record the largest UV offsets and the coarsest depth mip requested at the view center.
+export __extern_cpp void SamplingExtent(float2 Size, float4x4 Proj, float3* MaxSample)
+{
+    OcclusionContext Context = MakeOcclusionContext(Size, Proj);
+    Context.g_SSAOAttribs.EffectRadius = 1.0;
+    Context.g_TextureNormal.Value = float3(0, 0, -1);
+    Context.g_TextureHalfDepth.Value = CameraZToDepth(2.0, Proj);
+    Context.g_TexturePrefilteredDepth.Value = Context.g_TextureHalfDepth.Value;
+    Context.g_TexturePrefilteredDepth.MaxSample = MaxSample;
+
+    OcclusionContext.FullScreenTriangleVSOutput VSOut = (OcclusionContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(0.5 * float2(GetOcclusionSize(Size)), 0, 1);
+    Context.ComputeAmbientOcclusionPS(VSOut);
+}
+
+// The sample radius keeps both taps in one texel of a 45-degree plane.
+export __extern_cpp float BitmaskVisibility(float Receiver, float Occluder, float4x4 Proj)
+{
+    OcclusionContext Context = MakeOcclusionContext(float2(64, 64), Proj);
+    Context.g_SSAOAttribs.EffectRadius = 0.04;
+    Context.g_TextureNormal.Value = normalize(float3(1, 0, -1));
     Context.g_TextureHalfDepth.Value = Receiver;
     Context.g_TexturePrefilteredDepth.Value = Occluder;
 

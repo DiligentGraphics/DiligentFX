@@ -144,7 +144,8 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
     // Undo the projection offset once. Perspective samples scale the offset XY by their own view-space Z.
     bool   IsPerspective = MATRIX_ELEMENT(g_Camera.mProj, 3, 3) == 0.0;
     float2 ProjOffset    = IsPerspective ? MATRIX_ROW(g_Camera.mProj, 2).xy : MATRIX_ROW(g_Camera.mProj, 3).xy;
-    float2 InvProjScale  = rcp(float2(MATRIX_ELEMENT(g_Camera.mProj, 0, 0), MATRIX_ELEMENT(g_Camera.mProj, 1, 1)));
+    float2 ProjScale     = float2(MATRIX_ELEMENT(g_Camera.mProj, 0, 0), MATRIX_ELEMENT(g_Camera.mProj, 1, 1));
+    float2 InvProjScale  = rcp(ProjScale);
     float2 CenterXY      = (TexUVToNormalizedDeviceXY(ScreenCoordUV) - ProjOffset) * InvProjScale;
     float  ViewZ         = DepthToCameraZ(Depth, g_Camera.mProj);
     float3 PositionVS    = float3(CenterXY * (IsPerspective ? ViewZ : 1.0), ViewZ);
@@ -167,14 +168,16 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
 
     float FalloffMul = -1.0 / FalloffRange;
     float FalloffAdd = FalloffFrom / FalloffRange + 1.0;
-    float SampleRadius = 0.5 * EffectRadius * MATRIX_ELEMENT(g_Camera.mProj, 0, 0);
+
+    // The projection already accounts for aspect ratio. Project the same view-space radius along both axes.
+    float2 SampleRadiusNDC = 0.5 * EffectRadius * ProjScale;
     if (IsPerspective)
     {
-        SampleRadius /= PositionVS.z;
+        SampleRadiusNDC /= PositionVS.z;
     }
 
-    // Aspect correction makes the radius in full-resolution pixels independent of the slice direction.
-    float RadiusInPixels = 0.5 * abs(SampleRadius) * g_Camera.f4ViewportSize.y;
+    // With square pixels, either axis gives the same full-resolution radius for mip selection.
+    float RadiusInPixels = 0.5 * abs(SampleRadiusNDC.y) * g_Camera.f4ViewportSize.y;
 
     float Visibility = 0.0;
     for (int SliceIdx = 0; SliceIdx < SSAO_SLICE_COUNT; SliceIdx++)
@@ -200,8 +203,7 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
         float2 MaxCosHorizons = MinCosHorizons;
 #endif
 
-        float2 DirectionNDC = Omega * SampleRadius;
-        DirectionNDC.x *= g_Camera.f4ViewportSize.y * g_Camera.f4ViewportSize.z;
+        float2 DirectionNDC    = Omega * SampleRadiusNDC;
         float2 SampleDirection = DirectionNDC * F3NDC_XYZ_TO_UVD_SCALE.xy;
         float2 ViewStep        = DirectionNDC * InvProjScale;
 
