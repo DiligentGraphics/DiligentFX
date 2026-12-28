@@ -50,7 +50,8 @@ float2 ComputeSliceDirection(float Xi, int Index)
 
 float FastACos(float Value)
 {
-    float AbsValue = abs(Value);
+    // Nearly parallel directions can round |cos(theta)| above one and make the square root invalid.
+    float AbsValue = saturate(abs(Value));
     float Result = -0.156583 * AbsValue + M_HALF_PI;
     Result *= sqrt(1.0 - AbsValue);
     return (Value >= 0.0) ? Result : M_PI - Result;
@@ -61,11 +62,10 @@ float IntegrateArcUniform(float HorizonX, float HorizonY)
     return (1.0f - cos(HorizonX) + (1.0 - cos(HorizonY)));
 }
 
-float IntegrateArcCosWeighted(float HorizonX, float HorizonY, float N, float CosN)
+float IntegrateArcCosWeighted(float HorizonX, float HorizonY, float N, float CosN, float SinN)
 {
     float H1 = HorizonX * 2.0;
     float H2 = HorizonY * 2.0;
-    float SinN = sin(N);
     return 0.25 * ((-cos(H1 - N) + CosN + H1 * SinN) + (-cos(H2 - N) + CosN + H2 * SinN));
 }
 
@@ -118,8 +118,10 @@ float2 ComputeSampleHorizons(float3 SamplePositionVS0, float3 SamplePositionVS1,
     float3 SampleDifference0 = SamplePositionVS0 - PositionVS;
     float3 SampleDifference1 = SamplePositionVS1 - PositionVS;
 
-    float2 SampleDistance   = float2(length(SampleDifference0), length(SampleDifference1));
-    float2 SampleCosHorizon = float2(dot(SampleDifference0 / SampleDistance.x, ViewVS), dot(SampleDifference1 / SampleDistance.y, ViewVS));
+    float2 DistanceSq       = float2(dot(SampleDifference0, SampleDifference0), dot(SampleDifference1, SampleDifference1));
+    float2 InvDistance      = rsqrt(DistanceSq);
+    float2 SampleDistance   = DistanceSq * InvDistance;
+    float2 SampleCosHorizon = float2(dot(SampleDifference0, ViewVS), dot(SampleDifference1, ViewVS)) * InvDistance;
     float2 Weight           = saturate(SampleDistance * FalloffMul + FalloffAdd);
     return max(MaxCosHorizons, lerp(MinCosHorizons, SampleCosHorizon, Weight));
 }
@@ -135,13 +137,18 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
 #else
     float Depth = g_TexturePrefilteredDepth.Load(int3(int2(Position), 0));
 #endif
-    float3 PositionSS = float3(ScreenCoordUV, Depth);
 
-    if (IsBackground(PositionSS.z))
+    if (IsBackground(Depth))
         discard;
 
-    float3 NormalVS = mul(float4(LoadNormalWS(int2(Position)), 0.0), g_Camera.mView).xyz;
-    float3 PositionVS = ScreenXYDepthToViewSpace(PositionSS, g_Camera.mProj);
+    // Undo the projection offset once. Perspective samples scale the offset XY by their own view-space Z.
+    bool   IsPerspective = MATRIX_ELEMENT(g_Camera.mProj, 3, 3) == 0.0;
+    float2 ProjOffset    = IsPerspective ? MATRIX_ROW(g_Camera.mProj, 2).xy : MATRIX_ROW(g_Camera.mProj, 3).xy;
+    float2 InvProjScale  = rcp(float2(MATRIX_ELEMENT(g_Camera.mProj, 0, 0), MATRIX_ELEMENT(g_Camera.mProj, 1, 1)));
+    float2 CenterXY      = (TexUVToNormalizedDeviceXY(ScreenCoordUV) - ProjOffset) * InvProjScale;
+    float  ViewZ         = DepthToCameraZ(Depth, g_Camera.mProj);
+    float3 PositionVS    = float3(CenterXY * (IsPerspective ? ViewZ : 1.0), ViewZ);
+    float3 NormalVS      = mul(float4(LoadNormalWS(int2(Position)), 0.0), g_Camera.mView).xyz;
 
     // Fix self-occlusion
 #if SSAO_OPTION_HALF_PRECISION_DEPTH
@@ -161,11 +168,13 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
     float FalloffMul = -1.0 / FalloffRange;
     float FalloffAdd = FalloffFrom / FalloffRange + 1.0;
     float SampleRadius = 0.5 * EffectRadius * MATRIX_ELEMENT(g_Camera.mProj, 0, 0);
-    if (g_Camera.mProj[3][3] == 0.0)
+    if (IsPerspective)
     {
-        // Perspective
         SampleRadius /= PositionVS.z;
     }
+
+    // Aspect correction makes the radius in full-resolution pixels independent of the slice direction.
+    float RadiusInPixels = 0.5 * abs(SampleRadius) * g_Camera.f4ViewportSize.y;
 
     float Visibility = 0.0;
     for (int SliceIdx = 0; SliceIdx < SSAO_SLICE_COUNT; SliceIdx++)
@@ -185,38 +194,40 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
         uint OccludedBitfield = 0u;
         float NBitmask = -N;
 #else
-        float2 MinCosHorizons;
-        MinCosHorizons.x = cos(N + M_HALF_PI);
-        MinCosHorizons.y = cos(N - M_HALF_PI);
-
-        float2 MaxCosHorizons;
-        MaxCosHorizons.x = MinCosHorizons.x;
-        MaxCosHorizons.y = MinCosHorizons.y;
+        // cos(N + pi/2) = -sin(N) and cos(N - pi/2) = sin(N).
+        float  SinN           = sin(N);
+        float2 MinCosHorizons = float2(-SinN, SinN);
+        float2 MaxCosHorizons = MinCosHorizons;
 #endif
 
-        float2 SampleDirection = float2(Omega.x, Omega.y) * F3NDC_XYZ_TO_UVD_SCALE.xy * SampleRadius;
-        SampleDirection.x *= g_Camera.f4ViewportSize.y * g_Camera.f4ViewportSize.z; // Aspect ratio correction
+        float2 DirectionNDC = Omega * SampleRadius;
+        DirectionNDC.x *= g_Camera.f4ViewportSize.y * g_Camera.f4ViewportSize.z;
+        float2 SampleDirection = DirectionNDC * F3NDC_XYZ_TO_UVD_SCALE.xy;
+        float2 ViewStep        = DirectionNDC * InvProjScale;
 
         float2 DirectionInTexels = abs(SampleDirection) * float2(GetOcclusionSize(g_Camera.f4ViewportSize.xy));
         float MaxOffsetInTexels = max(DirectionInTexels.x, DirectionInTexels.y);
 
         for (int SampleIdx = 0; SampleIdx < SSAO_SAMPLES_PER_SLICE; SampleIdx++)
         {
-            float Noise = frac(Xi.y + float(SliceIdx + SampleIdx * SSAO_SLICE_COUNT) * 0.6180339887498948482);
-            float Sample = (float(SampleIdx) + Noise) / float(SSAO_SAMPLES_PER_SLICE);
+            float Noise    = frac(Xi.y + float(SliceIdx + SampleIdx * SSAO_SLICE_COUNT) * 0.6180339887498948482);
+            float Sample   = (float(SampleIdx) + Noise) / float(SSAO_SAMPLES_PER_SLICE);
+            float SampleSq = Sample * Sample;
 
-            float2 SampleOffset = Sample * Sample * SampleDirection;
-            float2 SamplePositionSS0 = PositionSS.xy + SampleOffset;
-            float2 SamplePositionSS1 = PositionSS.xy - SampleOffset;
+            float2 SampleOffset = SampleSq * SampleDirection;
+            float  MipLevel     = clamp(log2(SampleSq * RadiusInPixels) - g_SSAOAttribs.DepthMIPSamplingOffset, 0.0, float(SSAO_DEPTH_PREFILTERED_MAX_MIP));
+            float2 SampleDepth  = float2(SamplePrefilteredDepth(ScreenCoordUV + SampleOffset, MipLevel),
+                                         SamplePrefilteredDepth(ScreenCoordUV - SampleOffset, MipLevel));
 
-            float MipLevel = clamp(log2(length(SampleOffset * g_Camera.f4ViewportSize.xy)) - g_SSAOAttribs.DepthMIPSamplingOffset, 0.0, float(SSAO_DEPTH_PREFILTERED_MAX_MIP));
-            float2 SampleDepth = float2(SamplePrefilteredDepth(SamplePositionSS0, MipLevel), SamplePrefilteredDepth(SamplePositionSS1, MipLevel));
-            float3 SamplePositionVS0 = ScreenXYDepthToViewSpace(float3(SamplePositionSS0, SampleDepth.x), g_Camera.mProj);
-            float3 SamplePositionVS1 = ScreenXYDepthToViewSpace(float3(SamplePositionSS1, SampleDepth.y), g_Camera.mProj);
+            float2 SampleZ           = float2(DepthToCameraZ(SampleDepth.x, g_Camera.mProj), DepthToCameraZ(SampleDepth.y, g_Camera.mProj));
+            float2 XYScale           = IsPerspective ? SampleZ : float2(1.0, 1.0);
+            float2 ViewOffset        = SampleSq * ViewStep;
+            float3 SamplePositionVS0 = float3((CenterXY + ViewOffset) * XYScale.x, SampleZ.x);
+            float3 SamplePositionVS1 = float3((CenterXY - ViewOffset) * XYScale.y, SampleZ.y);
 
             // Both taps stay in the receiver's texel until either axis crosses half a texel.
             // Reconstructing its depth at the offset positions causes self-occlusion on slopes.
-            bool SelfSample = Sample * Sample * MaxOffsetInTexels < 0.5;
+            bool SelfSample = SampleSq * MaxOffsetInTexels < 0.5;
 #if SSAO_OPTION_HALF_RESOLUTION
             // The same texel may hold a thin occluder at a different depth.
 #   if SSAO_OPTION_HALF_PRECISION_DEPTH
@@ -243,7 +254,7 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
         Visibility += 0.5 * IntegrateArcUniform(HorizonAngles.x, HorizonAngles.y);
 #else
         float2 HorizonAngles = float2(+FastACos(MaxCosHorizons.x), -FastACos(MaxCosHorizons.y));
-        Visibility += ProjNormalLen * IntegrateArcCosWeighted(HorizonAngles.x, HorizonAngles.y, N, CosNorm);
+        Visibility += ProjNormalLen * IntegrateArcCosWeighted(HorizonAngles.x, HorizonAngles.y, N, CosNorm, SinN);
 #endif
     }
 

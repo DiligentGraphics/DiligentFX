@@ -91,6 +91,14 @@ TEST(SSAODepth, OrthographicDownsampling)
     }
 }
 
+// Nearly parallel samples can round the horizon cosine one ULP outside [-1, 1].
+TEST(SSAODepth, HorizonAngleRounding)
+{
+    const float Cosine = std::nextafter(1.f, 2.f);
+    EXPECT_FLOAT_EQ(SSAO::HorizonAngle(+Cosine), 0.f);
+    EXPECT_FLOAT_EQ(SSAO::HorizonAngle(-Cosine), Diligent::PI_F);
+}
+
 // A slope must not occlude itself, but a closer surface in the same texel must still cast occlusion.
 TEST(SSAODepth, BitmaskSelfOcclusion)
 {

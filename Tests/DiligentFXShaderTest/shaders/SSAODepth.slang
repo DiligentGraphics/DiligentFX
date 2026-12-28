@@ -104,6 +104,12 @@ struct OcclusionContext
 #undef cbuffer
 };
 
+export __extern_cpp float HorizonAngle(float Cosine)
+{
+    OcclusionContext Context = (OcclusionContext)0;
+    return Context.FastACos(Cosine);
+}
+
 // The sample radius keeps both taps in one texel of a 45-degree plane.
 export __extern_cpp float BitmaskVisibility(float Receiver, float Occluder, float4x4 Proj)
 {
