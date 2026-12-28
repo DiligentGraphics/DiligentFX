@@ -91,6 +91,42 @@ TEST(SSAODepth, OrthographicDownsampling)
     }
 }
 
+// Reject offscreen history before bilinear clamping, but keep valid subpixel positions at the edges.
+TEST(SSAODepth, TemporalReprojectionBounds)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    for (const float2& Location : {float2{-0.25f, 0.5f}, float2{2.f, 0.5f}, float2{0.5f, -0.25f}, float2{0.5f, 2.f}})
+    {
+        const float2 Result = SSAO::TemporalOcclusion(Location, 0.5f, 0.5f, false, Proj);
+        EXPECT_FLOAT_EQ(Result.x, 0.25f);
+        EXPECT_FLOAT_EQ(Result.y, 1.f);
+    }
+    for (const float2& Location : {float2{0.25f, 0.25f}, float2{1.75f, 1.75f}})
+    {
+        const float2 Result = SSAO::TemporalOcclusion(Location, 0.5f, 0.5f, false, Proj);
+        EXPECT_FLOAT_EQ(Result.x, 0.4375f);
+        EXPECT_FLOAT_EQ(Result.y, 4.f);
+    }
+}
+
+// A change in clip planes must not discard current occlusion, even on a history reset.
+TEST(SSAODepth, TemporalReprojectionDepth)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    for (float Depth : {-0.0001f, 0.f, 1.f, 1.0001f, 1.5f})
+    {
+        for (bool Reset : {false, true})
+        {
+            const float2 Result = SSAO::TemporalOcclusion({0.5f, 0.5f}, Depth, std::clamp(Depth, 0.0001f, 0.9999f), Reset, Proj);
+            EXPECT_FLOAT_EQ(Result.x, 0.25f);
+            EXPECT_FLOAT_EQ(Result.y, 1.f);
+        }
+    }
+    const float2 Reset = SSAO::TemporalOcclusion({0.5f, 0.5f}, 0.5f, 0.5f, true, Proj);
+    EXPECT_FLOAT_EQ(Reset.x, 0.25f);
+    EXPECT_FLOAT_EQ(Reset.y, 1.f);
+}
+
 // Widening the viewport at fixed pixel density must preserve both the sampling footprint and depth mip selection.
 TEST(SSAODepth, SamplingRadiusAspectRatio)
 {

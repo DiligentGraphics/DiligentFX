@@ -1,7 +1,6 @@
 #include "BasicStructures.fxh"
 #include "FullScreenTriangleVSOutput.fxh"
 #include "PostFX_Common.fxh"
-#include "TemporalAntiAliasingStructures.fxh"
 #include "ScreenSpaceAmbientOcclusionStructures.fxh"
 #include "SSAO_Common.fxh"
 
@@ -48,7 +47,7 @@ float LoadCurrOcclusion(int2 PixelCoord)
     return g_TextureCurrOcclusion.Load(int3(PixelCoord, 0));
 }
 
-float LoadCurrDepth(int2 PixelCoord)
+float LoadReprojectedDepth(int2 PixelCoord)
 {
     // Current depth has already been reprojected into the previous camera's depth range.
     return LoadOcclusionDepth(g_TextureCurrDepth, PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy), g_PrevCamera.mProj);
@@ -127,7 +126,7 @@ ProjectionDesc ComputeReprojection(float2 PrevPos, float CurrDepth)
     ProjectionDesc Desc;
     Desc.Occlusion = 1.0;
     Desc.History   = 1.0;
-    Desc.IsSuccess = TotalWeight > 0.01 && !g_SSAOAttribs.ResetAccumulation;
+    Desc.IsSuccess = TotalWeight > 0.01;
     if (Desc.IsSuccess)
     {
         float4 PrevOcclusion = float4(
@@ -152,19 +151,29 @@ ProjectionDesc ComputeReprojection(float2 PrevPos, float CurrDepth)
 
 PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
 {
-    float4 Position = VSOut.f4PixelPos;
-    float Depth = LoadCurrDepth(int2(Position.xy));
-    if (IsBackground(Depth))
-        discard;
-        
-    float2 Motion = LoadMotion(int2(Position.xy));
-    float2 PrevLocation = Position.xy - Motion * float2(GetOcclusionSize(g_CurrCamera.f4ViewportSize.xy));
-    ProjectionDesc Reprojection = ComputeReprojection(PrevLocation, Depth);
-  
+    int2 PixelCoord = int2(VSOut.f4PixelPos.xy);
     PSOutput Output;
+    Output.Occlusion = LoadCurrOcclusion(PixelCoord);
+    Output.History   = 1.0;
+    if (g_SSAOAttribs.ResetAccumulation)
+        return Output;
+
+    // A visible surface can lie outside the previous camera's depth range.
+    // UNORM depth clamps out-of-range values to the near or far plane.
+    float Depth = LoadReprojectedDepth(PixelCoord);
+    if (!(Depth > 0.0 && Depth < 1.0) || IsBackground(Depth))
+        return Output;
+
+    float2 Motion       = LoadMotion(PixelCoord);
+    float2 Size         = float2(GetOcclusionSize(g_CurrCamera.f4ViewportSize.xy));
+    float2 PrevLocation = VSOut.f4PixelPos.xy - Motion * Size;
+    if (!IsInsideScreen(PrevLocation, Size))
+        return Output;
+
+    ProjectionDesc Reprojection = ComputeReprojection(PrevLocation, Depth);
     if (Reprojection.IsSuccess)
     {
-        PixelStatistic PixelStat = ComputePixelStatistic(int2(Position.xy));
+        PixelStatistic PixelStat = ComputePixelStatistic(PixelCoord);
         
         float AspectRatio = g_CurrCamera.f4ViewportSize.x * g_CurrCamera.f4ViewportSize.w;
         float MotionFactor = saturate(1.025 - length(float2(Motion.x * AspectRatio, Motion.y)) * SSAO_TEMPORAL_MOTION_VECTOR_DIFF_FACTOR);
@@ -174,11 +183,8 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
         float OcclusionMax = PixelStat.Mean + VarianceGamma * PixelStat.StdDev;
         
         bool IsInsideRange = OcclusionMin < Reprojection.Occlusion && Reprojection.Occlusion < OcclusionMax;
-        Reprojection.History = IsInsideRange ? Reprojection.History : max(1.0, MotionFactor * Reprojection.History);
+        Output.History = IsInsideRange ? Reprojection.History : max(1.0, MotionFactor * Reprojection.History);
+        Output.Occlusion = lerp(Reprojection.Occlusion, Output.Occlusion, rcp(Output.History));
     }
-  
-    float Alpha = rcp(Reprojection.History);
-    Output.Occlusion = lerp(Reprojection.Occlusion, LoadCurrOcclusion(int2(Position.xy)), Alpha);
-    Output.History = Reprojection.History;
     return Output;
 }

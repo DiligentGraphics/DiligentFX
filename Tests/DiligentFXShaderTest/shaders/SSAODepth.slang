@@ -30,8 +30,51 @@ struct UpsamplingContext
 
 #include "SSAO_ComputeBilateralUpsampling.fx"
 };
+
+struct TemporalContext
+{
+    CameraAttribs                     g_CurrCamera;
+    CameraAttribs                     g_PrevCamera;
+    ScreenSpaceAmbientOcclusionAttribs g_SSAOAttribs;
+
+#include "SSAO_ComputeTemporalAccumulation.fx"
+};
 #undef cbuffer
 #undef Texture2D
+
+// Reproject the first pixel of a 2x2 AO buffer. Keep the old AO inside the current
+// neighborhood range so variance rejection cannot hide an invalid reprojection.
+export __extern_cpp float2 TemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float PrevDepth, bool Reset, float4x4 Proj)
+{
+    TemporalContext Context = (TemporalContext)0;
+    Context.g_CurrCamera.f4ViewportSize = float4(4, 4, 0.25, 0.25);
+    Context.g_PrevCamera.mProj = Proj;
+    Context.g_SSAOAttribs.ResetAccumulation = Reset;
+
+    float CurrAO[4] = {0.25, 0.75, 0.75, 0.25};
+    float PrevAO[4] = {0.5, 0.5, 0.5, 0.5};
+    float History[4] = {3, 3, 3, 3};
+    float CurrDepths[16];
+    float PrevDepths[16];
+    float2 Motion[16];
+    for (int i = 0; i < 16; ++i)
+    {
+        CurrDepths[i] = ReprojectedDepth;
+        PrevDepths[i] = PrevDepth;
+        Motion[i] = (0.5 - PrevLocation) / (2.0 * F3NDC_XYZ_TO_UVD_SCALE.xy);
+    }
+    Context.g_TextureCurrOcclusion = {&CurrAO[0], 2};
+    Context.g_TexturePrevOcclusion = {&PrevAO[0], 2};
+    Context.g_TextureHistory = {&History[0], 2};
+    Context.g_TextureCurrDepth = {&CurrDepths[0], 4};
+    Context.g_TexturePrevDepth = {&PrevDepths[0], 4};
+    Context.g_TextureMotion = {&Motion[0], 4};
+
+    TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
+    TemporalContext.PSOutput Output = Context.ComputeTemporalAccumulationPS(VSOut);
+    return float2(Output.Occlusion, Output.History);
+}
 
 // Return both render targets from the half-resolution downsampling pass.
 export __extern_cpp float2 DownsampleDepth(int2 Pixel, int2 Size, float* Depth, uint Frame, float4x4 Proj)
