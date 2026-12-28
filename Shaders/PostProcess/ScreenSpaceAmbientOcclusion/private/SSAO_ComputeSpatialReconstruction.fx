@@ -37,7 +37,8 @@ float LoadHistory(int2 PixelCoord)
 
 float3 LoadNormalWS(int2 PixelCoord)
 {
-    return DecodePostFXUnitNormal(g_TextureNormal.Load(int3(PixelCoord, 0)));
+    int2 Coord = GetFullResCoord(PixelCoord, int2(g_Camera.f4ViewportSize.xy));
+    return DecodePostFXUnitNormal(g_TextureNormal.Load(int3(Coord, 0)));
 }
  
 float4 ComputeBlurKernelRotation(uint2 PixelCoord, uint FrameIndex)
@@ -67,11 +68,16 @@ float ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut) : SV_T
     if (IsBackground(Depth) || AccumulationFactor >= 1.0)
         return lerp(1.0, LoadOcclusion(int2(Position.xy)), g_SSAOAttribs.AlphaInterpolation);
 
-    float3 PositionSS = float3(Position.xy * g_Camera.f4ViewportSize.zw, Depth);
+    float2 InvSize = GetInvOcclusionSize(g_Camera.f4ViewportSize);
+    float3 PositionSS = float3(Position.xy * InvSize, Depth);
     float3 PositionVS = ScreenXYDepthToViewSpace(PositionSS, g_Camera.mProj);
     float3 NormalVS = mul(float4(LoadNormalWS(int2(Position.xy)), 0.0), g_Camera.mView).xyz;
     float4 Rotator = ComputeBlurKernelRotation(uint2(Position.xy), g_Camera.uiFrameIndex);
     float Radius = lerp(0.0, g_SSAOAttribs.SpatialReconstructionRadius, 1.0 - saturate(AccumulationFactor));
+#if SSAO_OPTION_HALF_RESOLUTION
+    // The reconstruction radius is specified in display pixels.
+    Radius *= 0.5;
+#endif
     float PlaneNormalFactor = 10.0 / (1.0 + DepthToCameraZ(Depth, g_Camera.mProj));
    
     float OcclusionSum = 0.0;
@@ -80,12 +86,12 @@ float ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut) : SV_T
     for (int SampleIdx = 0; SampleIdx < SSAO_SPATIAL_RECONSTRUCTION_SAMPLES; SampleIdx++)
     {
         float2 Xi = RotateVector(Rotator, Poisson[SampleIdx].xy);
-        int2 SampleCoord = ClampScreenCoord(int2(Position.xy + Radius * Xi), int2(g_Camera.f4ViewportSize.xy));
+        int2 SampleCoord = ClampScreenCoord(int2(Position.xy + Radius * Xi), GetOcclusionSize(g_Camera.f4ViewportSize.xy));
         
         float SampledDepth = LoadDepth(SampleCoord);
         float SampledOcclusion = LoadOcclusion(SampleCoord);
 
-        float3 SamplePositionSS = float3((float2(SampleCoord) + 0.5) * g_Camera.f4ViewportSize.zw, SampledDepth);
+        float3 SamplePositionSS = float3((float2(SampleCoord) + 0.5) * InvSize, SampledDepth);
         float3 SamplePositionVS = ScreenXYDepthToViewSpace(SamplePositionSS, g_Camera.mProj);
                 
         float WeightS = ComputeSpatialWeight(Poisson[SampleIdx].z * Poisson[SampleIdx].z, SSAO_SPATIAL_RECONSTRUCTION_SIGMA);

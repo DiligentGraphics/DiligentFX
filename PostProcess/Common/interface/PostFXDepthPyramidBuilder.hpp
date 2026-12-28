@@ -65,6 +65,7 @@ public:
 
     /// If provided, pFirstTarget must have mip zero initialized. The filter writes
     /// this target in render slot zero and depth in slot one.
+    /// Pass null for pDepthSRV to reuse mip zero from an earlier build of the same chain.
     void Build(PostFXContext&               PostFX,
                IRenderDevice*               pDevice,
                IDeviceContext*              pContext,

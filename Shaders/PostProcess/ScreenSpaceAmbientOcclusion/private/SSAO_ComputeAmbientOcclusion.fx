@@ -18,7 +18,6 @@ Texture2D<float>  g_TexturePrefilteredDepth;
 SamplerState      g_TexturePrefilteredDepth_sampler;
 
 Texture2D<float3> g_TextureNormal;
-SamplerState      g_TextureNormal_sampler;
 
 Texture2D<float2> g_TextureBlueNoise;
 
@@ -27,9 +26,10 @@ float2 LoadRandomVector2D(int2 PixelCoord)
     return g_TextureBlueNoise.Load(int3(PixelCoord & 127, 0));
 }
 
-float3 LoadNormalWS(float2 ScreenCoordUV)
+float3 LoadNormalWS(int2 PixelCoord)
 {
-    return DecodePostFXUnitNormal(g_TextureNormal.SampleLevel(g_TextureNormal_sampler, ScreenCoordUV, 0.0));
+    int2 Coord = GetFullResCoord(PixelCoord, int2(g_Camera.f4ViewportSize.xy));
+    return DecodePostFXUnitNormal(g_TextureNormal.Load(int3(Coord, 0)));
 }
 
 float SamplePrefilteredDepth(float2 ScreenCoordUV, float MipLevel)
@@ -63,15 +63,6 @@ float IntegrateArcCosWeighted(float HorizonX, float HorizonY, float N, float Cos
     float H2 = HorizonY * 2.0;
     float SinN = sin(N);
     return 0.25 * ((-cos(H1 - N) + CosN + H1 * SinN) + (-cos(H2 - N) + CosN + H2 * SinN));
-}
-
-float2 GetInvViewportSize()
-{
-#if SSAO_OPTION_HALF_RESOLUTION
-    return 2.0 * g_Camera.f4ViewportSize.zw;
-#else
-    return g_Camera.f4ViewportSize.zw;
-#endif
 }
 
 uint ComputeOccludedSectors(float MinHorizon, float MaxHorizon, uint OccludedBitfield)
@@ -133,13 +124,13 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
 {
     float2 Position = VSOut.f4PixelPos.xy;
 
-    float2 ScreenCoordUV = Position * GetInvViewportSize();
+    float2 ScreenCoordUV = Position * GetInvOcclusionSize(g_Camera.f4ViewportSize);
     float3 PositionSS = float3(ScreenCoordUV, SamplePrefilteredDepth(ScreenCoordUV, 0.0));
 
     if (IsBackground(PositionSS.z))
         discard;
 
-    float3 NormalVS = mul(float4(LoadNormalWS(ScreenCoordUV), 0.0), g_Camera.mView).xyz; 
+    float3 NormalVS = mul(float4(LoadNormalWS(int2(Position)), 0.0), g_Camera.mView).xyz;
     float3 PositionVS = ScreenXYDepthToViewSpace(PositionSS, g_Camera.mProj);
 
     // Fix self-occlusion

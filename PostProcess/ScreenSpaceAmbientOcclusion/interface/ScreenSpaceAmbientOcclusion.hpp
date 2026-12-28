@@ -63,7 +63,7 @@ public:
         /// Use half-precision depth buffer.
         FEATURE_FLAG_HALF_PRECISION_DEPTH = 1u << 0u,
 
-        /// Compute the effect in half resolution.
+        /// Compute and denoise at half resolution, then upsample to the full viewport.
         FEATURE_FLAG_HALF_RESOLUTION = 1u << 1u,
 
         /// The normal buffer stores world-space normals encoded by EncodeOctahedralNormal in RG.
@@ -148,7 +148,7 @@ public:
     /// Adds the ImGui controls to the UI.
     static bool UpdateUI(HLSL::ScreenSpaceAmbientOcclusionAttribs& SSRAttribs, FEATURE_FLAGS& FeatureFlags);
 
-    /// Returns the shader resource view of the occlusion texture.
+    /// Returns the shader resource view of the full-resolution occlusion texture.
     ITextureView* GetAmbientOcclusionSRV() const;
 
 private:
@@ -179,8 +179,8 @@ private:
         RESOURCE_IDENTIFIER_INPUT_NORMAL = 0,
         RESOURCE_IDENTIFIER_INPUT_LAST   = RESOURCE_IDENTIFIER_INPUT_NORMAL,
         RESOURCE_IDENTIFIER_CONSTANT_BUFFER,
-        RESOURCE_IDENTIFIER_DEPTH_CHECKERBOARD_HALF_RES,
-        RESOURCE_IDENTIFIER_OCCLUSION_HALF_RES,
+        RESOURCE_IDENTIFIER_DEPTH_HALF_RES,
+        RESOURCE_IDENTIFIER_OCCLUSION_UPSAMPLED,
         RESOURCE_IDENTIFIER_OCCLUSION,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH0,
         RESOURCE_IDENTIFIER_OCCLUSION_HISTORY_LENGTH1,
@@ -193,9 +193,9 @@ private:
     void ReleaseShaderBindings();
     void UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetTimer);
 
-    void ComputeDepthCheckerboard(const RenderAttributes& RenderAttribs);
+    void ComputeDownsampledDepth(const RenderAttributes& RenderAttribs);
 
-    void ComputePrefilteredDepth(const RenderAttributes& RenderAttribs);
+    void ComputePrefilteredDepth(const RenderAttributes& RenderAttribs, ITextureView* pDepthSRV);
 
     void ComputeAmbientOcclusion(const RenderAttributes& RenderAttribs);
 
@@ -205,7 +205,7 @@ private:
 
     void ComputeResampledHistory(const RenderAttributes& RenderAttribs);
 
-    void ComputeSpatialReconstruction(const RenderAttributes& RenderAttribs);
+    void ComputeSpatialReconstruction(const RenderAttributes& RenderAttribs, ITextureView* pDepthSRV);
 
     void ComputeBilateralUpsampling(const RenderAttributes& RenderAttribs);
 
@@ -254,16 +254,15 @@ private:
 
     std::unique_ptr<HLSL::ScreenSpaceAmbientOcclusionAttribs> m_SSAOAttribs;
 
-    std::shared_ptr<PostFXMipChain> m_pPrefilteredDepth;
-    std::shared_ptr<PostFXMipChain> m_pConvolutedDepth;
+    std::shared_ptr<PostFXMipChain> m_pDepthPyramid;
     std::unique_ptr<PostFXMipChain> m_pConvolutedHistory;
 
     struct
     {
-        TEXTURE_FORMAT DepthPyramid      = TEX_FORMAT_R32_FLOAT;
-        TEXTURE_FORMAT CheckerBoardDepth = TEX_FORMAT_R32_FLOAT;
-        TEXTURE_FORMAT Occlusion         = TEX_FORMAT_R8_UNORM;
-        TEXTURE_FORMAT HistoryLength     = TEX_FORMAT_R16_FLOAT;
+        TEXTURE_FORMAT DepthPyramid  = TEX_FORMAT_R32_FLOAT;
+        TEXTURE_FORMAT HalfResDepth  = TEX_FORMAT_R32_FLOAT;
+        TEXTURE_FORMAT Occlusion     = TEX_FORMAT_R8_UNORM;
+        TEXTURE_FORMAT HistoryLength = TEX_FORMAT_R16_FLOAT;
 
     } m_BackBufferFormats;
 

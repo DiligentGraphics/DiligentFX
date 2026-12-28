@@ -50,7 +50,8 @@ float LoadHistory(int2 PixelCoord)
 
 float3 LoadNormalWS(int2 PixelCoord)
 {
-    return DecodePostFXUnitNormal(g_TextureNormal.Load(int3(PixelCoord, 0)));
+    int2 Coord = GetFullResCoord(PixelCoord, int2(g_Camera.f4ViewportSize.xy));
+    return DecodePostFXUnitNormal(g_TextureNormal.Load(int3(Coord, 0)));
 }
 
 float ComputeResampledHistoryPS(in FullScreenTriangleVSOutput VSOut) : SV_Target0
@@ -63,8 +64,8 @@ float ComputeResampledHistoryPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
     if (IsBackground(Depth) || AccumulationFactor >= 1.0)
         return LoadOcclusion(int2(Position.xy), 0);
         
-    int MipLevel = int(float(SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP) * (1.0 - saturate(AccumulationFactor)));
-    float3 PositionSS = float3(Position.xy * g_Camera.f4ViewportSize.zw, Depth);
+    int MipLevel = int(float(SSAO_HISTORY_MAX_MIP) * (1.0 - saturate(AccumulationFactor)));
+    float3 PositionSS = float3(Position.xy * GetInvOcclusionSize(g_Camera.f4ViewportSize), Depth);
     float3 PositionVS = ScreenXYDepthToViewSpace(PositionSS, g_Camera.mProj);
     float3 NormalVS = mul(float4(LoadNormalWS(int2(Position.xy)), 0.0), g_Camera.mView).xyz;
     float PlaneNormalFactor = 10.0 / (1.0 + DepthToCameraZ(Depth, g_Camera.mProj));
@@ -74,7 +75,7 @@ float ComputeResampledHistoryPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
     
     while (MipLevel >= 0 && WeightSum < 0.995) {
 
-        float2 MipResolution = GetMipResolution(g_Camera.f4ViewportSize.xy, MipLevel);
+        float2 MipResolution = GetMipResolution(float2(GetOcclusionSize(g_Camera.f4ViewportSize.xy)), MipLevel);
         float2 MipLocation = Position.xy * rcp(float(1u << uint(MipLevel)));
 
         int2 MipLocationi = int2(MipLocation - 0.5);

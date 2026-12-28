@@ -36,9 +36,6 @@
 // Sets the sigma in Gaussian weighting for points on the Poisson disk at the spatial reconstruction step
 #define SSAO_SPATIAL_RECONSTRUCTION_SIGMA 0.9
 
-// Sets the sigma of spatial component in the bilateral upsampling step
-#define SSAO_BILATERAL_UPSAMPLING_SIGMA 0.9
-
 // Sets the sigma of depth component in the bilateral upsampling step
 #define SSAO_BILATERAL_UPSAMPLING_DEPTH_SIGMA 0.0075
 

@@ -227,6 +227,7 @@ public:
     void CopyTextureColor(const TextureOperationAttribs& attribs, ITextureView* pSRV, ITextureView* pRTV);
 
     /// Build a filtered depth pyramid, optionally filtering another target alongside it.
+    /// Pass null for pDepthSRV to reuse mip zero from an earlier build of the same chain.
     void BuildDepthPyramid(const TextureOperationAttribs&           Attribs,
                            ITextureView*                            pDepthSRV,
                            const PostFXRenderTechnique&             Filter,

@@ -105,10 +105,10 @@ void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
     const TextureDesc&                            Desc     = Depth.Chain.pTexture->GetDesc();
 
     // Reduced-resolution depth may be regenerated between builds. Keep the full-resolution
-    // scene depth available for other filters, including history convolution.
+    // scene depth available for other filters. A null source explicitly reuses the current base.
     const bool          FullResolution = Desc.Width == Frame.Width && Desc.Height == Frame.Height;
     ITextureView* const pMipZeroRTV    = Depth.Chain.RTVs[0];
-    const bool          ReuseDepth     = FullResolution && IsMipZeroReady(pContext, pDepthSRV, pMipZeroRTV);
+    const bool          ReuseDepth     = pDepthSRV == nullptr || (FullResolution && IsMipZeroReady(pContext, pDepthSRV, pMipZeroRTV));
 
     if (!ReuseDepth)
     {
@@ -129,7 +129,7 @@ void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
         PostFX::GenerateMips(pContext, Features, Filter, MipCount, Targets);
     }
 
-    if (FullResolution)
+    if (FullResolution && !ReuseDepth)
     {
         MarkMipZeroReady(pContext, pDepthSRV, pMipZeroRTV);
     }

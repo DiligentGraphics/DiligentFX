@@ -50,7 +50,7 @@ float LoadCurrOcclusion(int2 PixelCoord)
 
 float LoadCurrDepth(int2 PixelCoord)
 {
-    return g_TextureCurrDepth.Load(int3(PixelCoord, 0));
+    return LoadOcclusionDepth(g_TextureCurrDepth, PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy));
 }
 
 float LoadPrevOcclusion(int2 PixelCoord)
@@ -60,7 +60,7 @@ float LoadPrevOcclusion(int2 PixelCoord)
 
 float LoadPrevDepth(int2 PixelCoord)
 {
-    return g_TexturePrevDepth.Load(int3(PixelCoord, 0));
+    return LoadOcclusionDepth(g_TexturePrevDepth, PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy));
 }
 
 float LoadHistory(int2 PixelCoord)
@@ -70,7 +70,8 @@ float LoadHistory(int2 PixelCoord)
 
 float2 LoadMotion(int2 PixelCoord)
 {
-    return g_TextureMotion.Load(int3(PixelCoord, 0)) * F3NDC_XYZ_TO_UVD_SCALE.xy;
+    int2 Coord = GetFullResCoord(PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy));
+    return g_TextureMotion.Load(int3(Coord, 0)) * F3NDC_XYZ_TO_UVD_SCALE.xy;
 }
 
 float IsCameraZSimilar(float CurrCamZ, float PrevCamZ)
@@ -89,7 +90,7 @@ PixelStatistic ComputePixelStatistic(int2 PixelCoord)
     {
         for (int y = -SearchRadius; y <= SearchRadius; ++y)
         {
-            int2 Location = ClampScreenCoord(PixelCoord + int2(x, y), int2(g_CurrCamera.f4ViewportSize.xy));
+            int2 Location = ClampScreenCoord(PixelCoord + int2(x, y), GetOcclusionSize(g_CurrCamera.f4ViewportSize.xy));
             float SampleOcclusion = LoadCurrOcclusion(Location);
             M1 += SampleOcclusion;
             M2 += SampleOcclusion * SampleOcclusion;
@@ -108,7 +109,7 @@ ProjectionDesc ComputeReprojection(float2 PrevPos, float CurrDepth)
 
     int4   FetchCoords;
     float4 Weights;
-    GetBilinearSamplingInfoUC(PrevPos, int2(g_CurrCamera.f4ViewportSize.xy), FetchCoords, Weights);
+    GetBilinearSamplingInfoUC(PrevPos, GetOcclusionSize(g_CurrCamera.f4ViewportSize.xy), FetchCoords, Weights);
  
     float PrevCamZ00 = DepthToCameraZ(LoadPrevDepth(FetchCoords.xy), g_PrevCamera.mProj);
     float PrevCamZ10 = DepthToCameraZ(LoadPrevDepth(FetchCoords.zy), g_PrevCamera.mProj);
@@ -156,7 +157,7 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
         discard;
         
     float2 Motion = LoadMotion(int2(Position.xy));
-    float2 PrevLocation = Position.xy - Motion * g_CurrCamera.f4ViewportSize.xy;
+    float2 PrevLocation = Position.xy - Motion * float2(GetOcclusionSize(g_CurrCamera.f4ViewportSize.xy));
     ProjectionDesc Reprojection = ComputeReprojection(PrevLocation, Depth);
   
     PSOutput Output;

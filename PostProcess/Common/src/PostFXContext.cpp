@@ -457,7 +457,7 @@ void PostFXContext::CopyTextureDepth(const TextureOperationAttribs& Attribs, ITe
     Attribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     Attribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
 
-    // The last copy may be a checkerboard depth texture that is no longer needed.
+    // The last copy may be a downsampled depth texture that is no longer needed.
     TextureSV.Set(nullptr);
 }
 

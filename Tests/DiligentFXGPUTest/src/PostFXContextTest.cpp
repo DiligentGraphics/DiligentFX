@@ -238,7 +238,7 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     TextureDesc Desc{"Shared depth", RESOURCE_DIM_TEX_2D, 128, 128, 1, TEX_FORMAT_R32_FLOAT, 0};
     Desc.BindFlags                            = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
     PostFXMipChainCache&                Cache = PostFX.GetMipChainCache();
-    const std::weak_ptr<PostFXMipChain> Depth = Cache.Get(Desc, 1);
+    const std::weak_ptr<PostFXMipChain> Depth = Cache.Find(Desc);
     ASSERT_FALSE(Depth.expired());
     const RefCntWeakPtr<ITexture> DepthTexture{Depth.lock()->pTexture};
     const RefCntWeakPtr<ITexture> Copy{Depth.lock()->pIntermediate};
@@ -249,8 +249,7 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     EXPECT_FALSE(Depth.expired());
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
-    // Half-resolution SSAO still uses full-resolution depth for history convolution.
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
     SSR.ReleaseBindings();
     EXPECT_FALSE(Depth.expired());
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
@@ -258,8 +257,8 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     // After a same-size cache reset, SSAO must acquire new views even while SSR owns the old pyramid.
     SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     Cache.Clear();
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
-    const std::weak_ptr<PostFXMipChain> Replacement = Cache.Get(Desc, 1);
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    const std::weak_ptr<PostFXMipChain> Replacement = Cache.Find(Desc);
     EXPECT_FALSE(Replacement.expired());
     EXPECT_FALSE(Depth.expired());
 
@@ -267,13 +266,15 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     EXPECT_TRUE(Depth.expired());
     EXPECT_FALSE(DepthTexture.IsValid());
     EXPECT_FALSE(Copy.IsValid());
-    SSAO.ReleaseBindings();
+
+    // At half resolution, neither the AO estimate nor its history needs the full-resolution pyramid.
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
     EXPECT_FALSE(Replacement.expired());
     SSR.ReleaseBindings();
     EXPECT_TRUE(Replacement.expired());
 }
 
-// Full-resolution occlusion can reuse SSR roughness even when the effects run at half resolution.
+// Full-resolution occlusion can reuse SSR roughness at either ray resolution.
 TEST(PostFXContextTest, SharedRoughnessAndOcclusion)
 {
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
@@ -291,35 +292,33 @@ TEST(PostFXContextTest, SharedRoughnessAndOcclusion)
     constexpr float ClearColor[4] = {1.f, 0.f, 0.f, 0.f};
     Desc.ClearValue.SetColor(Desc.Format, ClearColor);
 
-    for (ScreenSpaceAmbientOcclusion::FEATURE_FLAGS Flags : {ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION})
-    {
-        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
-        const RefCntWeakPtr<ITexture> Original{Cache.Get(Desc)};
-        ASSERT_TRUE(Original.IsValid());
-        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
-        SSR.ReleaseBindings();
-        EXPECT_TRUE(Original.IsValid());
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    const RefCntWeakPtr<ITexture> Original{Cache.Get(Desc)};
+    ASSERT_TRUE(Original.IsValid());
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    SSR.ReleaseBindings();
+    EXPECT_TRUE(Original.IsValid());
 
-        // Neither a depth cache reset nor a change in ray resolution affects the shared texture.
-        PostFX.GetMipChainCache().Clear();
-        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
-        EXPECT_TRUE(Original.IsValid());
-        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    // Neither a depth cache reset nor a change in ray resolution affects the shared texture.
+    PostFX.GetMipChainCache().Clear();
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    EXPECT_TRUE(Original.IsValid());
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
 
-        // The old texture stays alive only until both effects have switched to the new cache version.
-        Cache.Clear();
-        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
-        const RefCntWeakPtr<ITexture> Replacement{Cache.Get(Desc)};
-        ASSERT_TRUE(Replacement.IsValid());
-        EXPECT_TRUE(Original.IsValid());
-        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
-        EXPECT_FALSE(Original.IsValid());
+    // The old texture stays alive only until both effects have switched to the new cache version.
+    Cache.Clear();
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    const RefCntWeakPtr<ITexture> Replacement{Cache.Get(Desc)};
+    ASSERT_TRUE(Replacement.IsValid());
+    EXPECT_TRUE(Original.IsValid());
+    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    EXPECT_FALSE(Original.IsValid());
 
-        SSAO.ReleaseBindings();
-        EXPECT_TRUE(Replacement.IsValid());
-        SSR.ReleaseBindings();
-        EXPECT_FALSE(Replacement.IsValid());
-    }
+    // The upsampled result must remain available independently of SSR's scratch texture.
+    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
+    EXPECT_TRUE(Replacement.IsValid());
+    SSR.ReleaseBindings();
+    EXPECT_FALSE(Replacement.IsValid());
 }
 
 // The opaque pass writes both depths in one draw. A later TAA refresh must leave opaque mip zero intact.
@@ -444,19 +443,23 @@ TEST(PostFXContextTest, FusedDepthReprojection)
     EXPECT_FALSE(OldDepth.IsValid());
 }
 
-// Reprojection or SSR can supply full-resolution depth to SSAO prefiltering or history convolution.
+// Reprojection or SSR can supply full-resolution depth to SSAO. Half-resolution SSAO supplies its own.
 TEST(PostFXContextTest, ReuseDepthMipZero)
 {
+    // An odd viewport must retain its full extent after upsampling.
+    constexpr Uint32 Size   = 65;
+    constexpr float  Extent = static_cast<float>(Size);
+
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
     IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
     IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
     PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, 64, 64}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceAmbientOcclusion::GetRequiredResources());
+    PostFX.PrepareResources(pDevice, {0, Size, Size}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceAmbientOcclusion::GetRequiredResources());
 
     const PostFXContext::TextureOperationAttribs CopyAttribs{pDevice, nullptr, pContext};
     const auto                                   CreateBuffer = [&](TEXTURE_FORMAT Format, float4 Value) {
-        TextureDesc Desc{"Surface input", RESOURCE_DIM_TEX_2D, 64, 64, 1, Format};
+        TextureDesc Desc{"Surface input", RESOURCE_DIM_TEX_2D, Size, Size, 1, Format};
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         RefCntAutoPtr<ITexture> pTexture;
         pDevice->CreateTexture(Desc, nullptr, &pTexture);
@@ -478,7 +481,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
     HLSL::CameraAttribs Camera{};
     Camera.mView = Camera.mProj = Camera.mViewProj = float4x4::Identity();
     Camera.mViewInv = Camera.mProjInv = Camera.mViewProjInv = float4x4::Identity();
-    Camera.f4ViewportSize                                   = {64.f, 64.f, 1.f / 64.f, 1.f / 64.f};
+    Camera.f4ViewportSize                                   = {Extent, Extent, 1.f / Extent, 1.f / Extent};
     Camera.fFarPlaneZ = Camera.fFarPlaneDepth = 1.f;
     PostFXContext::RenderAttributes Frame{pDevice, nullptr, pContext};
     Frame.pCurrCamera = Frame.pPrevCamera = &Camera;
@@ -526,16 +529,28 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
     ITextureView* const                           pOtherDepthSRV = pOtherDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
     for (ScreenSpaceAmbientOcclusion::FEATURE_FLAGS Flags : {ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE,
                                                              ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION,
+                                                             ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION | ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_PRECISION_DEPTH,
                                                              ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_PRECISION_DEPTH})
     {
-        // SSAO alone requests full-resolution history depth even at half resolution.
         SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
         PostFX.Execute(Frame);
         const PassCounts AfterReprojection = RunSSAO(Frame.pCurrDepthBufferSRV);
         const PassCounts Standalone        = RunSSAO(pOtherDepthSRV);
 
+        if (Flags & ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION)
+        {
+            // Upsampling is the only full-resolution pass. It reads the original depth directly.
+            ASSERT_NE(SSAO.GetAmbientOcclusionSRV(), nullptr);
+            const TextureDesc& Output = SSAO.GetAmbientOcclusionSRV()->GetTexture()->GetDesc();
+            EXPECT_EQ(Output.Width, Size);
+            EXPECT_EQ(Output.Height, Size);
+            EXPECT_EQ(AfterReprojection, Standalone);
+            EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
+            continue;
+        }
+
         // R16_UNORM needs a separate conversion. The R32_FLOAT fallback can reuse mip zero.
-        const TextureDesc HalfDepth{"Half-precision depth", RESOURCE_DIM_TEX_2D, 64, 64, 1, TEX_FORMAT_R16_UNORM};
+        const TextureDesc HalfDepth{"Half-precision depth", RESOURCE_DIM_TEX_2D, Size, Size, 1, TEX_FORMAT_R16_UNORM};
         if (PostFX.GetMipChainCache().Find(HalfDepth))
         {
             EXPECT_EQ(AfterReprojection, Standalone);
