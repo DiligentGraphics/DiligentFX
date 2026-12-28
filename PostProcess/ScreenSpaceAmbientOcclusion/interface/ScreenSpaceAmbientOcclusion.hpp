@@ -194,13 +194,13 @@ private:
 
     void ComputeDownsampledDepth(const RenderAttributes& RenderAttribs);
 
-    void ComputePrefilteredDepth(const RenderAttributes& RenderAttribs, ITextureView* pDepthSRV);
+    void ComputePrefilteredDepth(const RenderAttributes& RenderAttribs);
 
-    void ComputeAmbientOcclusion(const RenderAttributes& RenderAttribs);
+    void ComputeAmbientOcclusion(const RenderAttributes& RenderAttribs, ITextureView* pHalfResDepthSRV);
 
     void ComputeTemporalAccumulation(const RenderAttributes& RenderAttribs);
 
-    void ComputeConvolutedDepthHistory(const RenderAttributes& RenderAttribs);
+    void ComputeConvolutedDepthHistory(const RenderAttributes& RenderAttribs, ITextureView* pHalfResDepthSRV);
 
     void ComputeResampledHistory(const RenderAttributes& RenderAttribs);
 

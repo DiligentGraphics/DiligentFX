@@ -16,15 +16,38 @@ struct TestTexture<T>
 #define Texture2D TestTexture
 #include "SSAO_Common.fxh"
 
+#define cbuffer struct
+struct DownsamplingContext
+{
+    CameraAttribs g_Camera;
+
+#include "SSAO_ComputeDownsampledDepth.fx"
+};
+
 struct UpsamplingContext
 {
     CameraAttribs g_Camera;
 
-#define cbuffer struct
 #include "SSAO_ComputeBilateralUpsampling.fx"
-#undef cbuffer
 };
+#undef cbuffer
 #undef Texture2D
+
+// Return both render targets from the half-resolution downsampling pass.
+export __extern_cpp float2 DownsampleDepth(int2 Pixel, int2 Size, float* Depth, uint Frame, float4x4 Proj)
+{
+    DownsamplingContext Context;
+    Context.g_Camera = (CameraAttribs)0;
+    Context.g_Camera.f4ViewportSize = float4(float2(Size), 1.0 / float2(Size));
+    Context.g_Camera.mProj = Proj;
+    Context.g_Camera.uiFrameIndex = Frame;
+    Context.g_TextureDepth = {Depth, Size.x};
+
+    DownsamplingContext.FullScreenTriangleVSOutput VSOut = (DownsamplingContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(float2(Pixel) + 0.5, 0, 1);
+    DownsamplingContext.DepthOutput Output = Context.ComputeDownsampledDepthPS(VSOut);
+    return float2(Output.ReceiverDepth, Output.OccluderDepth);
+}
 
 export __extern_cpp float DownsampleViewZ(float LeftZ, float RightZ, float4x4 Proj)
 {

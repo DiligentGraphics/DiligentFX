@@ -86,6 +86,80 @@ TEST(SSAODepth, OrthographicDownsampling)
     }
 }
 
+// A one-pixel rail must be sampled equally on either side of a block. Adjacent
+// blocks along the rail alternate coverage without moving the receiver.
+TEST(SSAODepth, ThinOccluders)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 100, false));
+    for (bool Vertical : {false, true})
+    {
+        for (int Rail : {2, 3})
+        {
+            float Depth[36];
+            std::fill_n(Depth, 36, 0.4f);
+            for (int i = 0; i < 6; ++i)
+            {
+                Depth[Vertical ? 6 * i + Rail : 6 * Rail + i] = 0.2f;
+            }
+
+            const int2 Neighbor = Vertical ? int2{1, 0} : int2{0, 1};
+            int        Hits     = 0;
+            for (uint32_t Frame = 0; Frame < 4; ++Frame)
+            {
+                const float2 A = SSAO::DownsampleDepth({1, 1}, {6, 6}, Depth, Frame, Proj);
+                const float2 B = SSAO::DownsampleDepth(Neighbor, {6, 6}, Depth, Frame, Proj);
+                EXPECT_FLOAT_EQ(A.x, Rail == 3 ? 0.2f : 0.4f);
+                EXPECT_FLOAT_EQ(B.x, A.x);
+                EXPECT_FLOAT_EQ(B.y, A.y == 0.2f ? 0.4f : 0.2f);
+                Hits += A.y == 0.2f;
+            }
+            EXPECT_EQ(Hits, 2);
+        }
+    }
+}
+
+// Each corner gets one phase. An incomplete block at an odd viewport edge
+// duplicates the last row or column without sampling a neighboring block.
+TEST(SSAODepth, OccluderCoverage)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 100, false));
+    for (int Y : {2, 3, 4})
+    {
+        for (int X : {2, 3, 4})
+        {
+            float Depth[25];
+            std::fill_n(Depth, 25, 0.4f);
+            Depth[5 * Y + X] = 0.2f;
+
+            int Hits = 0;
+            for (uint32_t Frame = 0; Frame < 4; ++Frame)
+            {
+                const float2 Sample = SSAO::DownsampleDepth({X / 2, Y / 2}, {5, 5}, Depth, Frame, Proj);
+                EXPECT_FLOAT_EQ(Sample.x, X >= 3 && Y >= 3 ? 0.2f : 0.4f);
+                Hits += Sample.y == 0.2f;
+            }
+            EXPECT_EQ(Hits, (X == 4 ? 2 : 1) * (Y == 4 ? 2 : 1));
+        }
+    }
+}
+
+// Keep the stable receiver depth on a broad silhouette and inside a thin recess.
+TEST(SSAODepth, StableDepthEdges)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 100, false));
+    for (float Right : {0.4f, 0.2f})
+    {
+        float Depth[12] = {0.2f, 0.2f, 0.2f, 0.4f, Right, Right,
+                           0.2f, 0.2f, 0.2f, 0.4f, Right, Right};
+        for (uint32_t Frame = 0; Frame < 4; ++Frame)
+        {
+            const float2 Sample = SSAO::DownsampleDepth({1, 0}, {6, 2}, Depth, Frame, Proj);
+            EXPECT_FLOAT_EQ(Sample.x, 0.4f);
+            EXPECT_FLOAT_EQ(Sample.y, 0.4f);
+        }
+    }
+}
+
 // A projected plane is linear in device depth. Its slope here rejects all bilateral
 // taps between samples, so missing rows, columns and diagonals must be interpolated.
 TEST(SSAODepth, GrazingPlane)

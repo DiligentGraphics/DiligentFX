@@ -25,6 +25,7 @@
  */
 
 #include "ScreenSpaceAmbientOcclusion.hpp"
+#include "PostProcess/Common/include/PostFXMipGenerator.hpp"
 #include "CommonlyUsedStates.h"
 #include "RenderStateCache.hpp"
 #include "GraphicsUtilities.h"
@@ -136,7 +137,7 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         const bool                  Unorm16Supported = (Unorm16.BindFlags & BIND_RENDER_TARGET) != 0 && Unorm16.Filterable;
         m_BackBufferFormats.DepthPyramid             = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
 
-        // Prefiltering and history convolution use different filters on the same depth data.
+        // History convolution reuses the occluder pyramid after AO evaluation.
         const TextureDesc Desc{"ScreenSpaceAmbientOcclusion::DepthPyramid", RESOURCE_DIM_TEX_2D,
                                Width, Height, 1, m_BackBufferFormats.DepthPyramid};
         m_pDepthPyramid        = MipChainCache.Get(Desc, std::max(SSAO_DEPTH_PREFILTERED_MAX_MIP + 1u, HistoryMips));
@@ -235,19 +236,19 @@ POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttrib
 
     if (AllPSOsReady)
     {
-        ITextureView* pDepthSRV = RenderAttribs.pDepthBufferSRV;
+        ITextureView* pHalfResDepthSRV = nullptr;
         if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
         {
             ComputeDownsampledDepth(RenderAttribs);
-            pDepthSRV = m_Resources[RESOURCE_IDENTIFIER_DEPTH_HALF_RES].GetTextureSRV();
+            pHalfResDepthSRV = m_Resources[RESOURCE_IDENTIFIER_DEPTH_HALF_RES].GetTextureSRV();
         }
 
-        ComputePrefilteredDepth(RenderAttribs, pDepthSRV);
-        ComputeAmbientOcclusion(RenderAttribs);
+        ComputePrefilteredDepth(RenderAttribs);
+        ComputeAmbientOcclusion(RenderAttribs, pHalfResDepthSRV);
         ComputeTemporalAccumulation(RenderAttribs);
-        ComputeConvolutedDepthHistory(RenderAttribs);
+        ComputeConvolutedDepthHistory(RenderAttribs, pHalfResDepthSRV);
         ComputeResampledHistory(RenderAttribs);
-        ComputeSpatialReconstruction(RenderAttribs, pDepthSRV);
+        ComputeSpatialReconstruction(RenderAttribs, pHalfResDepthSRV != nullptr ? pHalfResDepthSRV : RenderAttribs.pDepthBufferSRV);
         if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
         {
             ComputeBilateralUpsampling(RenderAttribs);
@@ -396,6 +397,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.HalfResDepth,
+                                         m_BackBufferFormats.DepthPyramid,
                                      },
                                      TEX_FORMAT_UNKNOWN,
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
@@ -468,6 +470,11 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureBlueNoise", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TexturePrefilteredDepth", Sam_PointClamp);
+
+            if (HalfResolution)
+            {
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureHalfDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
+            }
 
             RenderTech.InitializePSO(RenderAttribs.pDevice,
                                      RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion",
@@ -706,16 +713,17 @@ void ScreenSpaceAmbientOcclusion::ComputeDownsampledDepth(const RenderAttributes
 
     ITextureView* pRTVs[] = {
         m_Resources[RESOURCE_IDENTIFIER_DEPTH_HALF_RES].GetTextureRTV(),
+        m_pDepthPyramid->RTVs[0],
     };
 
-    RenderAttribs.pDeviceContext->SetRenderTargets(1, pRTVs, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
 }
 
-void ScreenSpaceAmbientOcclusion::ComputePrefilteredDepth(const RenderAttributes& RenderAttribs, ITextureView* pDepthSRV)
+void ScreenSpaceAmbientOcclusion::ComputePrefilteredDepth(const RenderAttributes& RenderAttribs)
 {
     RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_PREFILTERED_DEPTH_BUFFER);
 
@@ -729,13 +737,23 @@ void ScreenSpaceAmbientOcclusion::ComputePrefilteredDepth(const RenderAttributes
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeHierarchicalDepthBuffer"};
 
+    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    {
+        // Downsampling wrote occluder depth directly to mip zero. GenerateMips
+        // also initializes the sampling copy on devices without per-mip views.
+        const PostFX::MipTarget Targets[] = {{*m_pDepthPyramid, RenderTech.pDepthMip}};
+        PostFX::GenerateMips(RenderAttribs.pDeviceContext, RenderAttribs.pPostFXContext->GetSupportedFeatures(),
+                             RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1, Targets);
+        return;
+    }
+
     RenderAttribs.pPostFXContext->BuildDepthPyramid(
         {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        pDepthSRV, RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1,
+        RenderAttribs.pDepthBufferSRV, RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1,
         {*m_pDepthPyramid, RenderTech.pDepthMip});
 }
 
-void ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion(const RenderAttributes& RenderAttribs)
+void ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion(const RenderAttributes& RenderAttribs, ITextureView* pHalfResDepthSRV)
 {
     RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_AMBIENT_OCCLUSION);
 
@@ -749,6 +767,10 @@ void ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion(const RenderAttributes
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrefilteredDepth"}.Set(m_pDepthPyramid->GetSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal"}.Set(RenderAttribs.pNormalBufferSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureBlueNoise"}.Set(RenderAttribs.pPostFXContext->Get2DBlueNoiseSRV(PostFXContext::BLUE_NOISE_DIMENSION_ZW));
+    if (pHalfResDepthSRV != nullptr)
+    {
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureHalfDepth"}.Set(pHalfResDepthSRV);
+    }
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeAmbientOcclusion"};
 
@@ -839,7 +861,7 @@ void ScreenSpaceAmbientOcclusion::ComputeTemporalAccumulation(const RenderAttrib
     RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
 }
 
-void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttributes& RenderAttribs)
+void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttributes& RenderAttribs, ITextureView* pHalfResDepthSRV)
 {
     RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_CONVOLUTED_DEPTH_HISTORY);
 
@@ -852,11 +874,12 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeConvolutedDepthHistory"};
 
-    // The prefilter pass already populated mip zero, including its optional sampling copy.
+    // Restore receiver depth for half-resolution history. At full resolution
+    // the prefilter pass already populated mip zero with the scene depth.
     const PostFXDepthPyramidBuilder::Target History{*m_pConvolutedHistory, RenderTech.pHistoryMip};
     RenderAttribs.pPostFXContext->BuildDepthPyramid(
         {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        nullptr, RenderTech, static_cast<Uint32>(m_pConvolutedHistory->RTVs.size()),
+        pHalfResDepthSRV, RenderTech, static_cast<Uint32>(m_pConvolutedHistory->RTVs.size()),
         {*m_pDepthPyramid, RenderTech.pDepthMip}, &History);
 }
 

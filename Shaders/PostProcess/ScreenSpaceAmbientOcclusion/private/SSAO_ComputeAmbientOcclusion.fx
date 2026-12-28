@@ -17,6 +17,10 @@ cbuffer cbScreenSpaceAmbientOcclusionAttribs
 Texture2D<float>  g_TexturePrefilteredDepth;
 SamplerState      g_TexturePrefilteredDepth_sampler;
 
+#if SSAO_OPTION_HALF_RESOLUTION
+Texture2D<float> g_TextureHalfDepth;
+#endif
+
 Texture2D<float3> g_TextureNormal;
 
 Texture2D<float2> g_TextureBlueNoise;
@@ -125,7 +129,17 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
     float2 Position = VSOut.f4PixelPos.xy;
 
     float2 ScreenCoordUV = Position * GetInvOcclusionSize(g_Camera.f4ViewportSize);
-    float3 PositionSS = float3(ScreenCoordUV, g_TexturePrefilteredDepth.Load(int3(int2(Position), 0)));
+#if SSAO_OPTION_HALF_RESOLUTION
+    // Keep the receiver aligned with its normal and motion even when the pyramid samples a thin occluder.
+    float Depth = g_TextureHalfDepth.Load(int3(int2(Position), 0));
+#   if SSAO_OPTION_HALF_PRECISION_DEPTH
+    // Match the R16_UNORM precision of the surrounding depth samples.
+    Depth = round(Depth * 65535.0) * (1.0 / 65535.0);
+#   endif
+#else
+    float Depth = g_TexturePrefilteredDepth.Load(int3(int2(Position), 0));
+#endif
+    float3 PositionSS = float3(ScreenCoordUV, Depth);
 
     if (IsBackground(PositionSS.z))
         discard;
