@@ -909,6 +909,7 @@
     "Diligent::RadientSSAODesc::Enabled": {"default": "False", "kind": "field", "type": "bool:8"},
     "Diligent::RadientSSAODesc::HalfResolution": {"default": "False", "kind": "field", "type": "bool:8"},
     "Diligent::RadientSSAODesc::RadiusMultiplier": {"default": "1.457f", "kind": "field", "type": "float:32"},
+    "Diligent::RadientSSAODesc::SamplesPerSlice": {"default": "3", "kind": "field", "type": "u32"},
     "Diligent::RadientSSAODesc::SliceCount": {"default": "3", "kind": "field", "type": "u32"},
     "Diligent::RadientSSAODesc::SpatialReconstructionRadius": {"default": "4.f", "kind": "field", "type": "float:32"},
     "Diligent::RadientSSAODesc::TemporalStabilityFactor": {"default": "0.9f", "kind": "field", "type": "float:32"},

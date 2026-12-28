@@ -153,6 +153,7 @@ TEST(RadientPostFXParametersTest, ConvertsSSAOParameters)
     Desc.SpatialReconstructionRadius = 3.f;
     Desc.BitmaskThickness            = 0.6f;
     Desc.SliceCount                  = 2;
+    Desc.SamplesPerSlice             = 4;
 
     const HLSL::ScreenSpaceAmbientOcclusionAttribs Attribs = RadientPostFX::MakeSSAOAttribs(Desc);
     EXPECT_FLOAT_EQ(Attribs.EffectRadius, Desc.EffectRadius);
@@ -164,9 +165,9 @@ TEST(RadientPostFXParametersTest, ConvertsSSAOParameters)
     EXPECT_FLOAT_EQ(Attribs.BitmaskThickness, Desc.BitmaskThickness);
     EXPECT_EQ(Attribs.Algorithm, SSAO_ALGORITHM_VBAO);
     EXPECT_EQ(Attribs.SliceCount, Desc.SliceCount);
+    EXPECT_EQ(Attribs.SamplesPerSlice, Desc.SamplesPerSlice);
     EXPECT_EQ(Attribs.ResetAccumulation, FALSE);
     EXPECT_FLOAT_EQ(Attribs.AlphaInterpolation, 1.f);
-    EXPECT_FLOAT_EQ(Attribs.Padding1, 0.f);
 }
 
 // Verify that the cutoff and the next float fall on opposite sides of every UNORM8 boundary.

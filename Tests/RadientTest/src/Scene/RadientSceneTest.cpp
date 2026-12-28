@@ -2024,6 +2024,7 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(DefaultSSAO.SpatialReconstructionRadius, 4.f);
     EXPECT_EQ(DefaultSSAO.BitmaskThickness, 0.5f);
     EXPECT_EQ(DefaultSSAO.SliceCount, 3u);
+    EXPECT_EQ(DefaultSSAO.SamplesPerSlice, 3u);
 
     RadientSSAODesc SSAO{};
     SSAO.Enabled                     = True;
@@ -2036,6 +2037,7 @@ TEST(RadientRendererTest, CreateView)
     SSAO.SpatialReconstructionRadius = 5.f;
     SSAO.BitmaskThickness            = 0.75f;
     SSAO.SliceCount                  = 2;
+    SSAO.SamplesPerSlice             = 4;
 
     EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
     EXPECT_EQ(pView->GetDesc().SSAO, SSAO);
@@ -2045,6 +2047,12 @@ TEST(RadientRendererTest, CreateView)
     SSAO.SliceCount = 4;
     EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
     EXPECT_EQ(pView->GetDesc().SSAO.SliceCount, 4u);
+    EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_NO_CHANGE);
+
+    // Changing only the number of samples per slice must update the view.
+    SSAO.SamplesPerSlice = 2;
+    EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().SSAO.SamplesPerSlice, 2u);
     EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_NO_CHANGE);
 
     // Switching resolution alone must update the view in both directions.
@@ -2424,10 +2432,14 @@ TEST(RadientRendererTest, RejectsInvalidSSAOSettings)
     Invalid.Algorithm       = RADIENT_SSAO_ALGORITHM_COUNT;
     ExpectInvalid(Invalid);
 
-    for (Uint32 SliceCount : {0u, 1u, 5u})
+    for (Uint32 InvalidCount : {0u, 1u, 5u})
     {
         Invalid            = StoredSSAO;
-        Invalid.SliceCount = SliceCount;
+        Invalid.SliceCount = InvalidCount;
+        ExpectInvalid(Invalid);
+
+        Invalid                 = StoredSSAO;
+        Invalid.SamplesPerSlice = InvalidCount;
         ExpectInvalid(Invalid);
     }
 

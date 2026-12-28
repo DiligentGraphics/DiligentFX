@@ -219,13 +219,20 @@ private:
         const FEATURE_FLAGS  FeatureFlags;
         const ALGORITHM_TYPE Algorithm;
         const Uint32         SliceCount;
+        const Uint32         SamplesPerSlice;
         const bool           UseReverseDepth;
 
-        RenderTechniqueKey(RENDER_TECH _RenderTech, FEATURE_FLAGS _FeatureFlags, ALGORITHM_TYPE _Algorithm, Uint32 _SliceCount, bool _UseReverseDepth) :
+        RenderTechniqueKey(RENDER_TECH    _RenderTech,
+                           FEATURE_FLAGS  _FeatureFlags,
+                           ALGORITHM_TYPE _Algorithm,
+                           Uint32         _SliceCount,
+                           Uint32         _SamplesPerSlice,
+                           bool           _UseReverseDepth) :
             RenderTech{_RenderTech},
             FeatureFlags{_FeatureFlags},
             Algorithm{_Algorithm},
             SliceCount{_SliceCount},
+            SamplesPerSlice{_SamplesPerSlice},
             UseReverseDepth{_UseReverseDepth}
         {}
 
@@ -235,6 +242,7 @@ private:
                 FeatureFlags == RHS.FeatureFlags &&
                 Algorithm == RHS.Algorithm &&
                 SliceCount == RHS.SliceCount &&
+                SamplesPerSlice == RHS.SamplesPerSlice &&
                 UseReverseDepth == RHS.UseReverseDepth;
         }
 
@@ -242,7 +250,7 @@ private:
         {
             size_t operator()(const RenderTechniqueKey& Key) const
             {
-                return ComputeHash(Key.RenderTech, Key.FeatureFlags, Key.Algorithm, Key.SliceCount, Key.UseReverseDepth);
+                return ComputeHash(Key.RenderTech, Key.FeatureFlags, Key.Algorithm, Key.SliceCount, Key.SamplesPerSlice, Key.UseReverseDepth);
             }
         };
     };
@@ -275,6 +283,7 @@ private:
     FEATURE_FLAGS  m_FeatureFlags    = FEATURE_FLAG_NONE;
     ALGORITHM_TYPE m_Algorithm       = ALGORITHM_TYPE_GTAO;
     Uint32         m_SliceCount      = 3;
+    Uint32         m_SamplesPerSlice = 3;
     bool           m_UseReverseDepth = false;
     CreateInfo     m_Settings;
 

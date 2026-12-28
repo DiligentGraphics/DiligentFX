@@ -130,7 +130,7 @@ public final class RendererTest {
             }
         });
 
-        run("SSAO resolution and slice count can change independently", () -> {
+        run("SSAO resolution, slice count and samples per slice can change independently", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientSSAODesc ssao = new RadientSSAODesc();
                 equal(false, ssao.HalfResolution);
@@ -142,6 +142,13 @@ public final class RendererTest {
                 ssao.SliceCount = 1;
                 equal(RADIENT_STATUS_INVALID_ARGUMENT, f.view.SetSSAO(ssao));
                 equal(2L, f.snapshot().SSAO.SliceCount);
+                ssao.SliceCount = 2;
+                equal(3L, ssao.SamplesPerSlice);
+                ssao.SamplesPerSlice = 4;
+                effect(ssao, f.view::SetSSAO, () -> equal(4L, f.snapshot().SSAO.SamplesPerSlice));
+                ssao.SamplesPerSlice = 5;
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, f.view.SetSSAO(ssao));
+                equal(4L, f.snapshot().SSAO.SamplesPerSlice);
             }
         });
 

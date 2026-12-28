@@ -109,7 +109,9 @@ bool IsValidSSAO(const RadientSSAODesc& SSAO)
         RadientMath::IsFiniteNonNegative(SSAO.SpatialReconstructionRadius) &&
         RadientMath::IsFiniteNonNegative(SSAO.BitmaskThickness) &&
         SSAO.SliceCount >= 2 &&
-        SSAO.SliceCount <= 4;
+        SSAO.SliceCount <= 4 &&
+        SSAO.SamplesPerSlice >= 2 &&
+        SSAO.SamplesPerSlice <= 4;
 }
 
 bool IsValidSSR(const RadientSSRDesc& SSR)

@@ -24,8 +24,10 @@
 #   define SSAO_SLICE_COUNT 3
 #endif
 
-// Number of samples per slice used in the calculation of ambient occlusion
-#define SSAO_SAMPLES_PER_SLICE 3
+// Default number of radial samples on each side of a slice.
+#ifndef SSAO_SAMPLES_PER_SLICE
+#   define SSAO_SAMPLES_PER_SLICE 3
+#endif
 
 // Number of hemisphere-slice sectors encoded in the visibility bitmask (must fit in a 32-bit uint)
 #define SSAO_BITMASK_SECTOR_COUNT 32
@@ -98,7 +100,8 @@ struct ScreenSpaceAmbientOcclusionAttribs
     // Number of angular slices sampled per pixel, in the [2, 4] range.
     uint  SliceCount                  DEFAULT_VALUE(SSAO_SLICE_COUNT);
 
-    float Padding1                    DEFAULT_VALUE(0.0f);
+    // Number of radial samples on each side of a slice, in the [2, 4] range.
+    uint  SamplesPerSlice             DEFAULT_VALUE(SSAO_SAMPLES_PER_SLICE);
 };
 
 #ifdef CHECK_STRUCT_ALIGNMENT

@@ -142,6 +142,7 @@ HLSL::ScreenSpaceAmbientOcclusionAttribs MakeSSAOAttribs(const RadientSSAODesc& 
     Attribs.BitmaskThickness            = Desc.BitmaskThickness;
     Attribs.Algorithm                   = GetSSAOAlgorithm(Desc.Algorithm);
     Attribs.SliceCount                  = Desc.SliceCount;
+    Attribs.SamplesPerSlice             = Desc.SamplesPerSlice;
     return Attribs;
 }
 

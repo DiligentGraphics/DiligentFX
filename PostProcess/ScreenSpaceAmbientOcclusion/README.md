@@ -46,6 +46,7 @@ The following table lists the parameters and their descriptions.
 | Spatial reconstruction radius            | Controls the kernel size in the spatial reconstruction step. Increasing the value increases the deviation from the ground truth but reduces the noise. |
 | Bitmask thickness                        | View-space occluder thickness used by the VBAO algorithm. Larger values let more light pass behind thin surfaces. |
 | Slice count (`SliceCount`)               | Number of angular slices sampled per pixel for GTAO, HBAO and VBAO. Choose 2, 3 (default) or 4. More slices improve angular coverage at a higher cost. |
+| Samples per slice (`SamplesPerSlice`)    | Number of radial samples on each side of a slice. Choose 2, 3 (default) or 4. The horizon search takes `2 × SliceCount × SamplesPerSlice` depth samples per AO pixel. |
 
 
 The effect can be configured using the `ScreenSpaceAmbientOcclusion::FEATURE_FLAGS` enumeration. The following table lists the flags and their descriptions.

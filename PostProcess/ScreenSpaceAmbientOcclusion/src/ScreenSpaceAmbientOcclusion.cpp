@@ -50,6 +50,8 @@ namespace HLSL
 static constexpr float  OcclusionClearColor[4] = {1.0f, 0.0f, 0.0f, 0.0f};
 static constexpr Uint32 MinSliceCount          = 2;
 static constexpr Uint32 MaxSliceCount          = 4;
+static constexpr Uint32 MinSamplesPerSlice     = 2;
+static constexpr Uint32 MaxSamplesPerSlice     = 4;
 
 // Keep the coarsest history texel at 16x16 screen pixels in both resolution modes.
 static constexpr Uint32 GetHistoryMaxMip(bool HalfResolution)
@@ -226,8 +228,9 @@ POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttrib
     if (!m_pDepthPyramid)
         return POST_FX_EXECUTION_STATUS_FAILED;
 
-    m_Algorithm  = static_cast<ALGORITHM_TYPE>(RenderAttribs.pSSAOAttribs->Algorithm);
-    m_SliceCount = std::clamp(RenderAttribs.pSSAOAttribs->SliceCount, MinSliceCount, MaxSliceCount);
+    m_Algorithm       = static_cast<ALGORITHM_TYPE>(RenderAttribs.pSSAOAttribs->Algorithm);
+    m_SliceCount      = std::clamp(RenderAttribs.pSSAOAttribs->SliceCount, MinSliceCount, MaxSliceCount);
+    m_SamplesPerSlice = std::clamp(RenderAttribs.pSSAOAttribs->SamplesPerSlice, MinSamplesPerSlice, MaxSamplesPerSlice);
 
     ScopedDebugGroup DebugGroupGlobal{RenderAttribs.pDeviceContext, "ScreenSpaceAmbientOcclusion"};
 
@@ -289,6 +292,12 @@ bool ScreenSpaceAmbientOcclusion::UpdateUI(HLSL::ScreenSpaceAmbientOcclusionAttr
         AttribsChanged = true;
     }
     ImGui::HelpMarker("More angular slices reduce noise at the cost of additional depth samples");
+
+    if (ImGui::SliderScalar("Samples per Slice", ImGuiDataType_U32, &SSAOAttribs.SamplesPerSlice, &MinSamplesPerSlice, &MaxSamplesPerSlice, nullptr, ImGuiSliderFlags_AlwaysClamp))
+    {
+        AttribsChanged = true;
+    }
+    ImGui::HelpMarker("Each radial step samples depth on both sides of the slice");
 
     if (AlgorithmType == static_cast<int>(ALGORITHM_TYPE_VBAO))
     {
@@ -451,6 +460,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
             ShaderMacroHelper AmbientOcclusionMacros = Macros;
             AmbientOcclusionMacros.Add("SSAO_ALGORITHM", static_cast<int>(m_Algorithm));
             AmbientOcclusionMacros.Add("SSAO_SLICE_COUNT", static_cast<int>(m_SliceCount));
+            AmbientOcclusionMacros.Add("SSAO_SAMPLES_PER_SLICE", static_cast<int>(m_SamplesPerSlice));
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
                 RenderAttribs.pDevice, RenderAttribs.pStateCache,
@@ -683,12 +693,14 @@ void ScreenSpaceAmbientOcclusion::UpdateConstantBuffer(const RenderAttributes& R
 
     HLSL::ScreenSpaceAmbientOcclusionAttribs Attribs = *RenderAttribs.pSSAOAttribs;
     Attribs.SliceCount                               = m_SliceCount;
+    Attribs.SamplesPerSlice                          = m_SamplesPerSlice;
     Attribs.AlphaInterpolation                       = RenderAttribs.pPostFXContext->GetTransitionAlpha(m_FrameTimer.GetElapsedTimef());
     Attribs.ResetAccumulation =
-        m_LastFrameIdx == ~0u ||                     // No history on the first frame
-        m_CurrentFrameIdx != m_LastFrameIdx + 1 ||   // Reset history if frames were skipped
-        m_SSAOAttribs->SliceCount != m_SliceCount || // The angular sampling pattern changed
-        Attribs.ResetAccumulation != 0;              // Reset history if requested
+        m_LastFrameIdx == ~0u ||                               // No history on the first frame
+        m_CurrentFrameIdx != m_LastFrameIdx + 1 ||             // Reset history if frames were skipped
+        m_SSAOAttribs->SliceCount != m_SliceCount ||           // The angular sampling pattern changed
+        m_SSAOAttribs->SamplesPerSlice != m_SamplesPerSlice || // The radial sampling pattern changed
+        Attribs.ResetAccumulation != 0;                        // Reset history if requested
 
     if (memcmp(&Attribs, m_SSAOAttribs.get(), sizeof(Attribs)) != 0)
     {
@@ -949,11 +961,12 @@ void ScreenSpaceAmbientOcclusion::ComputeSpatialReconstruction(const RenderAttri
 
 ScreenSpaceAmbientOcclusion::RenderTechnique& ScreenSpaceAmbientOcclusion::GetRenderTechnique(RENDER_TECH RenderTech)
 {
-    // Only the ambient occlusion pass depends on the algorithm and slice count.
-    const bool           ComputeAO  = RenderTech == RENDER_TECH_COMPUTE_AMBIENT_OCCLUSION;
-    const ALGORITHM_TYPE Algorithm  = ComputeAO ? m_Algorithm : ALGORITHM_TYPE_GTAO;
-    const Uint32         SliceCount = ComputeAO ? m_SliceCount : 0u;
-    return m_RenderTech[{RenderTech, m_FeatureFlags, Algorithm, SliceCount, m_UseReverseDepth}];
+    // Only the ambient occlusion pass depends on the algorithm and sampling pattern.
+    const bool           ComputeAO       = RenderTech == RENDER_TECH_COMPUTE_AMBIENT_OCCLUSION;
+    const ALGORITHM_TYPE Algorithm       = ComputeAO ? m_Algorithm : ALGORITHM_TYPE_GTAO;
+    const Uint32         SliceCount      = ComputeAO ? m_SliceCount : 0u;
+    const Uint32         SamplesPerSlice = ComputeAO ? m_SamplesPerSlice : 0u;
+    return m_RenderTech[{RenderTech, m_FeatureFlags, Algorithm, SliceCount, SamplesPerSlice, m_UseReverseDepth}];
 }
 
 } // namespace Diligent

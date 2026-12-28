@@ -349,6 +349,9 @@ struct RadientSSAODesc
     /// Number of angular slices sampled per pixel, in the [2, 4] range.
     Uint32 SliceCount DEFAULT_INITIALIZER(3);
 
+    /// Number of radial samples on each side of a slice, in the [2, 4] range.
+    Uint32 SamplesPerSlice DEFAULT_INITIALIZER(3);
+
 #if DILIGENT_CPP_INTERFACE
     constexpr bool operator==(const RadientSSAODesc& Rhs) const
     {
@@ -362,7 +365,8 @@ struct RadientSSAODesc
             TemporalStabilityFactor == Rhs.TemporalStabilityFactor &&
             SpatialReconstructionRadius == Rhs.SpatialReconstructionRadius &&
             BitmaskThickness == Rhs.BitmaskThickness &&
-            SliceCount == Rhs.SliceCount;
+            SliceCount == Rhs.SliceCount &&
+            SamplesPerSlice == Rhs.SamplesPerSlice;
     }
 
     constexpr bool operator!=(const RadientSSAODesc& Rhs) const
