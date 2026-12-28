@@ -83,14 +83,15 @@ public:
         ALGORITHM_TYPE_VBAO = 2
     };
 
-    /// Shared inputs to request from PostFXContext.
-    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources()
+    /// Shared inputs to request from PostFXContext for the flags passed to PrepareResources().
+    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources(FEATURE_FLAGS FeatureFlags = FEATURE_FLAG_NONE)
     {
+        // Half-resolution SSAO builds its pyramid from downsampled depth.
         return PostFXContext::RESOURCE_BLUE_NOISE |
             PostFXContext::RESOURCE_REPROJECTED_DEPTH |
             PostFXContext::RESOURCE_CLOSEST_MOTION |
             PostFXContext::RESOURCE_PREVIOUS_DEPTH |
-            PostFXContext::RESOURCE_DEPTH_PYRAMID;
+            ((FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? PostFXContext::RESOURCE_NONE : PostFXContext::RESOURCE_DEPTH_PYRAMID);
     }
 
     /// Render attributes.

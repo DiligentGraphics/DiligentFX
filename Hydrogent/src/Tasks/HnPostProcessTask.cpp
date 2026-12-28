@@ -670,7 +670,7 @@ void HnPostProcessTask::Prepare(pxr::HdTaskContext* TaskCtx,
         PostFXContext::FEATURE_FLAG_NONE;
     const PostFXContext::RESOURCE_FLAGS RequiredResources =
         (m_UseSSR ? ScreenSpaceReflection::GetRequiredResources() : PostFXContext::RESOURCE_NONE) |
-        (m_UseSSAO ? ScreenSpaceAmbientOcclusion::GetRequiredResources() : PostFXContext::RESOURCE_NONE) |
+        (m_UseSSAO ? ScreenSpaceAmbientOcclusion::GetRequiredResources(m_Params.SSAOFeatureFlags) : PostFXContext::RESOURCE_NONE) |
         (m_UseTAA ? TemporalAntiAliasing::GetRequiredResources() : PostFXContext::RESOURCE_NONE) |
         (m_UseDOF ? DepthOfField::GetRequiredResources(m_Params.DOFFeatureFlags) : PostFXContext::RESOURCE_NONE) |
         (m_UseBloom ? Bloom::GetRequiredResources() : PostFXContext::RESOURCE_NONE);

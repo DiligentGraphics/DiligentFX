@@ -455,7 +455,6 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
     IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
     IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
     PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, Size, Size}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceAmbientOcclusion::GetRequiredResources());
 
     const PostFXContext::TextureOperationAttribs CopyAttribs{pDevice, nullptr, pContext};
     const auto                                   CreateBuffer = [&](TEXTURE_FORMAT Format, float4 Value) {
@@ -532,6 +531,8 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
                                                              ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION | ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_PRECISION_DEPTH,
                                                              ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_PRECISION_DEPTH})
     {
+        const PostFXContext::RESOURCE_FLAGS Resources = ScreenSpaceAmbientOcclusion::GetRequiredResources(Flags);
+        PostFX.PrepareResources(pDevice, {0, Size, Size}, PostFXContext::FEATURE_FLAG_NONE, Resources);
         SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
         PostFX.Execute(Frame);
         const PassCounts AfterReprojection = RunSSAO(Frame.pCurrDepthBufferSRV);
@@ -579,7 +580,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
         float ClearDepth[4] = {0.75f};
         PostFX.ClearRenderTarget(CopyAttribs, pOtherDepth, ClearDepth);
         PostFX.InvalidateResources(PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_CLOSEST_MOTION);
-        PostFX.EnsureResources(Frame, ScreenSpaceAmbientOcclusion::GetRequiredResources());
+        PostFX.EnsureResources(Frame, Resources);
         EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
 
         // Reusing the same views on a new frame must still refresh mip zero.
@@ -697,11 +698,14 @@ TEST(PostFXContextTest, DemandDrivenResources)
     EXPECT_EQ(PostFX.GetPreviousDepth(), nullptr);
     EXPECT_EQ(PostFX.GetClosestMotionVectors(), nullptr);
 
-    constexpr PostFXContext::RESOURCE_FLAGS SSR = ScreenSpaceReflection::GetRequiredResources();
-    constexpr PostFXContext::RESOURCE_FLAGS TAA = TemporalAntiAliasing::GetRequiredResources(/*UseExternalPreviousDepth=*/true);
+    constexpr PostFXContext::RESOURCE_FLAGS SSR  = ScreenSpaceReflection::GetRequiredResources();
+    constexpr PostFXContext::RESOURCE_FLAGS SSAO = ScreenSpaceAmbientOcclusion::GetRequiredResources();
+    constexpr PostFXContext::RESOURCE_FLAGS TAA  = TemporalAntiAliasing::GetRequiredResources(/*UseExternalPreviousDepth=*/true);
     EXPECT_TRUE(SSR & PostFXContext::RESOURCE_DEPTH_PYRAMID);
     EXPECT_FALSE(TAA & PostFXContext::RESOURCE_DEPTH_PYRAMID);
-    EXPECT_EQ(ScreenSpaceAmbientOcclusion::GetRequiredResources(), SSR | PostFXContext::RESOURCE_CLOSEST_MOTION);
+    EXPECT_EQ(SSAO, SSR | PostFXContext::RESOURCE_CLOSEST_MOTION);
+    EXPECT_EQ(ScreenSpaceAmbientOcclusion::GetRequiredResources(ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION),
+              SSAO & ~PostFXContext::RESOURCE_DEPTH_PYRAMID);
     EXPECT_EQ(TemporalAntiAliasing::GetRequiredResources(), TAA | PostFXContext::RESOURCE_PREVIOUS_DEPTH);
 
     RefCntAutoPtr<ITexture> pDepth  = CreateInput(pDevice, TEX_FORMAT_R32_FLOAT, 16);
