@@ -50,7 +50,8 @@ float LoadCurrOcclusion(int2 PixelCoord)
 
 float LoadCurrDepth(int2 PixelCoord)
 {
-    return LoadOcclusionDepth(g_TextureCurrDepth, PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy));
+    // Current depth has already been reprojected into the previous camera's depth range.
+    return LoadOcclusionDepth(g_TextureCurrDepth, PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy), g_PrevCamera.mProj);
 }
 
 float LoadPrevOcclusion(int2 PixelCoord)
@@ -60,7 +61,7 @@ float LoadPrevOcclusion(int2 PixelCoord)
 
 float LoadPrevDepth(int2 PixelCoord)
 {
-    return LoadOcclusionDepth(g_TexturePrevDepth, PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy));
+    return LoadOcclusionDepth(g_TexturePrevDepth, PixelCoord, int2(g_CurrCamera.f4ViewportSize.xy), g_PrevCamera.mProj);
 }
 
 float LoadHistory(int2 PixelCoord)
@@ -105,7 +106,7 @@ PixelStatistic ComputePixelStatistic(int2 PixelCoord)
 
 ProjectionDesc ComputeReprojection(float2 PrevPos, float CurrDepth)
 {
-    float CurrCamZ = DepthToCameraZ(CurrDepth, g_CurrCamera.mProj);
+    float CurrCamZ = DepthToCameraZ(CurrDepth, g_PrevCamera.mProj);
 
     int4   FetchCoords;
     float4 Weights;

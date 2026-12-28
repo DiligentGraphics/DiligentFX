@@ -53,7 +53,7 @@ int2 GetFullResCoord(int2 PixelCoord, int2 ViewportSize)
 #endif
 }
 
-float LoadOcclusionDepth(Texture2D<float> Depth, int2 PixelCoord, int2 ViewportSize)
+float LoadOcclusionDepth(Texture2D<float> Depth, int2 PixelCoord, int2 ViewportSize, float4x4 Proj)
 {
 #if SSAO_OPTION_HALF_RESOLUTION
     int2 P0 = 2 * PixelCoord;
@@ -68,7 +68,12 @@ float LoadOcclusionDepth(Texture2D<float> Depth, int2 PixelCoord, int2 ViewportS
     float MinDepth = min(min(D.x, D.y), min(D.z, D.w));
     float MaxDepth = max(max(D.x, D.y), max(D.z, D.w));
     float MeanDepth = 0.25 * dot(D, float4(1.0, 1.0, 1.0, 1.0));
-    float Threshold = SSAO_BILATERAL_UPSAMPLING_DEPTH_SIGMA * abs(DepthFarPlane - MeanDepth);
+    // Orthographic depth is linear. Subtract the depth at view-space Z = 0 so the
+    // depth range and the threshold scale by the same amount when the clip planes change.
+    float ReferenceDepth = MATRIX_ELEMENT(Proj, 3, 3) == 0.0 ?
+        DepthFarPlane :
+        NormalizedDeviceZToDepth(MATRIX_ELEMENT(Proj, 3, 2));
+    float Threshold = SSAO_BILATERAL_UPSAMPLING_DEPTH_SIGMA * abs(MeanDepth - ReferenceDepth);
     return MaxDepth - MinDepth < Threshold ? MeanDepth : D.w;
 #else
     return Depth.Load(int3(PixelCoord, 0));

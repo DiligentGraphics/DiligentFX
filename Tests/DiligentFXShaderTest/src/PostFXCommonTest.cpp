@@ -40,6 +40,11 @@ namespace PostFX
 #include <PostFXCommon.inc>
 }
 
+namespace SSAO
+{
+#include <SSAODepth.inc>
+}
+
 namespace SSR
 {
 #include <SSRIntersection.inc>
@@ -66,6 +71,17 @@ Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Src)
         }
     }
     return Result;
+}
+
+// Changing the orthographic clip planes must preserve recesses and averaging on gentle slopes.
+TEST(SSAODepth, OrthographicDownsampling)
+{
+    for (float FarZ : {10.f, 100.f})
+    {
+        const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, FarZ, false));
+        EXPECT_NEAR(SSAO::DownsampleViewZ(2.f, 2.5f, Proj), 2.5f, 1e-5f);
+        EXPECT_NEAR(SSAO::DownsampleViewZ(2.f, 2.01f, Proj), 2.005f, 1e-5f);
+    }
 }
 
 // The fallback filter reads mip 3 to produce mip 4, even when one axis is already a single texel.
