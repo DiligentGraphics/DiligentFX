@@ -496,6 +496,7 @@ void HnBeginFrameTask::UpdateFrameConstants(IDeviceContext* pCtx,
             const float4x4  ViewProj    = ViewMatrix * ProjMatrix;
 
             VERIFY_EXPR(m_FrameBufferWidth > 0 && m_FrameBufferHeight > 0);
+            CamAttribs.uiFrameIndex   = RenderParam->GetFrameNumber();
             CamAttribs.f4ViewportSize = float4{
                 static_cast<float>(m_FrameBufferWidth),
                 static_cast<float>(m_FrameBufferHeight),
