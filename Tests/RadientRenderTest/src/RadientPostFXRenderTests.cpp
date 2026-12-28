@@ -55,7 +55,10 @@ namespace Testing
 
 std::string GetPostFXCaptureBasePath(const char* TestName, const char* BackendSuffix)
 {
-    return std::string{"PostEffects/"} + TestName + '/' + TestName + '_' + BackendSuffix;
+    // Group tests named Effect_Variant with the baseline Effect test.
+    const std::string Name{TestName};
+    const std::string Effect = Name.substr(0, Name.find('_'));
+    return "PostEffects/" + Effect + '/' + Name + '_' + BackendSuffix;
 }
 
 namespace
@@ -788,7 +791,7 @@ TEST_F(RadientRender, SSAO)
     RenderSSAO(false);
 }
 
-TEST_F(RadientRender, SSAOHalfResolution)
+TEST_F(RadientRender, SSAO_HalfResolution)
 {
     RenderSSAO(true);
 }
