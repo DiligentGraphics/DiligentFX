@@ -56,7 +56,8 @@ float ComputeBilateralUpsamplingPS(in FullScreenTriangleVSOutput VSOut) : SV_Tar
         return 1.0;
 
     float Z = DepthToCameraZ(Depth, g_Camera.mProj);
-    float InvSigma = rcp(max(Z, 1e-6) * SSAO_BILATERAL_UPSAMPLING_DEPTH_SIGMA);
+    // Fold sqrt(log2(e) / 2) into the scale once per pixel so exp(-x^2 / 2) becomes exp2(-(0.8493218 * x)^2).
+    float GaussianScale = (0.8493218 / SSAO_BILATERAL_UPSAMPLING_DEPTH_SIGMA) / max(Z, 1e-6);
 
     int4 FetchCoords;
     float4 Weights;
@@ -79,8 +80,8 @@ float ComputeBilateralUpsamplingPS(in FullScreenTriangleVSOutput VSOut) : SV_Tar
         Depths[i] = g_TextureHalfDepth.Load(int3(Coord, 0));
         Occlusion[i] = g_TextureOcclusion.Load(int3(Coord, 0));
         float SampleZ = DepthToCameraZ(Depths[i], g_Camera.mProj);
-        float Error = (SampleZ - Z) * InvSigma;
-        float Weight = Weights[i] * exp(-0.5 * Error * Error);
+        float Error = (SampleZ - Z) * GaussianScale;
+        float Weight = Weights[i] * exp2(-Error * Error);
         OcclusionSum += Occlusion[i] * Weight;
         WeightSum += Weight;
     }
