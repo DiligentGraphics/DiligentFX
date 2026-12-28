@@ -125,7 +125,7 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
     float2 Position = VSOut.f4PixelPos.xy;
 
     float2 ScreenCoordUV = Position * GetInvOcclusionSize(g_Camera.f4ViewportSize);
-    float3 PositionSS = float3(ScreenCoordUV, SamplePrefilteredDepth(ScreenCoordUV, 0.0));
+    float3 PositionSS = float3(ScreenCoordUV, g_TexturePrefilteredDepth.Load(int3(int2(Position), 0)));
 
     if (IsBackground(PositionSS.z))
         discard;
