@@ -63,6 +63,16 @@ float GetOcclusionDepthThreshold(float Depth, float4x4 Proj)
     return SSAO_BILATERAL_UPSAMPLING_DEPTH_SIGMA * abs(Depth - ReferenceDepth);
 }
 
+float QuantizeOcclusionDepth(float Depth)
+{
+#if SSAO_OPTION_HALF_PRECISION_DEPTH
+    // Round the receiver and occluder identically, independent of render target rounding.
+    return round(Depth * 65535.0) * (1.0 / 65535.0);
+#else
+    return Depth;
+#endif
+}
+
 struct OcclusionDepthBlock
 {
     float4 Depths;

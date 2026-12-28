@@ -56,6 +56,6 @@ DepthOutput ComputeDownsampledDepthPS(in FullScreenTriangleVSOutput VSOut)
 
     DepthOutput Output;
     Output.ReceiverDepth = Block.ReceiverDepth;
-    Output.OccluderDepth = GetOccluderDepth(Block, PixelCoord, ViewportSize);
+    Output.OccluderDepth = QuantizeOcclusionDepth(GetOccluderDepth(Block, PixelCoord, ViewportSize));
     return Output;
 }

@@ -78,3 +78,50 @@ export __extern_cpp float UpsampleOcclusion(int2 Pixel, float* Depth, float* Occ
     VSOut.f4PixelPos = float4(float2(Pixel) + 0.5, 0, 1);
     return Context.ComputeBilateralUpsamplingPS(VSOut);
 }
+
+struct ConstantTexture<T>
+{
+    T Value;
+    T Load(int3 Coord) { return Value; }
+    T SampleLevel(int Sampler, float2 UV, float Level) { return Value; }
+};
+
+struct OcclusionContext
+{
+    CameraAttribs                     g_Camera;
+    ScreenSpaceAmbientOcclusionAttribs g_SSAOAttribs;
+
+#define cbuffer struct
+#define Texture2D ConstantTexture
+#define SamplerState int
+#define SSAO_ALGORITHM SSAO_ALGORITHM_VBAO
+#define discard return 2.0 // Make an unexpected background discard fail the test.
+#include "SSAO_ComputeAmbientOcclusion.fx"
+#undef discard
+#undef SSAO_ALGORITHM
+#undef SamplerState
+#undef Texture2D
+#undef cbuffer
+};
+
+// The sample radius keeps both taps in one texel of a 45-degree plane.
+export __extern_cpp float BitmaskVisibility(float Receiver, float Occluder, float4x4 Proj)
+{
+    OcclusionContext Context = (OcclusionContext)0;
+    Context.g_Camera.f4ViewportSize = float4(64, 64, 1.0 / 64.0, 1.0 / 64.0);
+    Context.g_Camera.mProj = Proj;
+    Context.g_Camera.mView = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    Context.g_SSAOAttribs.EffectRadius = 0.04;
+    Context.g_SSAOAttribs.RadiusMultiplier = 1.457;
+    Context.g_SSAOAttribs.EffectFalloffRange = 0.615;
+    Context.g_SSAOAttribs.DepthMIPSamplingOffset = 3.3;
+    Context.g_SSAOAttribs.BitmaskThickness = 0.5;
+    Context.g_TextureNormal.Value = normalize(float3(1, 0, -1));
+    Context.g_TextureBlueNoise.Value = float2(0.25, 0.5);
+    Context.g_TextureHalfDepth.Value = Receiver;
+    Context.g_TexturePrefilteredDepth.Value = Occluder;
+
+    OcclusionContext.FullScreenTriangleVSOutput VSOut = (OcclusionContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(16.5, 16.5, 0, 1);
+    return Context.ComputeAmbientOcclusionPS(VSOut);
+}

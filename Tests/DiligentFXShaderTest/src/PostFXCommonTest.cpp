@@ -47,6 +47,11 @@ namespace SSAO
 #include <SSAODepth.inc>
 }
 
+namespace SSAO16
+{
+#include <SSAODepthUNorm16.inc>
+}
+
 namespace SSR
 {
 #include <SSRIntersection.inc>
@@ -84,6 +89,30 @@ TEST(SSAODepth, OrthographicDownsampling)
         EXPECT_NEAR(SSAO::DownsampleViewZ(2.f, 2.5f, Proj), 2.5f, 1e-5f);
         EXPECT_NEAR(SSAO::DownsampleViewZ(2.f, 2.01f, Proj), 2.005f, 1e-5f);
     }
+}
+
+// A slope must not occlude itself, but a closer surface in the same texel must still cast occlusion.
+TEST(SSAODepth, BitmaskSelfOcclusion)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 0.125f, 4.125f, false));
+    EXPECT_FLOAT_EQ(SSAO::BitmaskVisibility(0.5f, 0.5f, Proj), 1.f);
+    EXPECT_LT(SSAO::BitmaskVisibility(0.5f, 0.495f, Proj), 1.f);
+}
+
+// Keep the receiver at full precision for upsampling. Only the occluder target stores UNORM16.
+TEST(SSAODepth, QuantizedOccluder)
+{
+    const Matrix<float, 4, 4> Proj     = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 0.125f, 4.125f, false));
+    float                     Depth[4] = {0.25f, 0.25f, 0.25f, 0.25f};
+
+    const float2 Sample = SSAO16::DownsampleDepth({0, 0}, {2, 2}, Depth, 0, Proj);
+    EXPECT_FLOAT_EQ(Sample.x, 0.25f);
+    EXPECT_FLOAT_EQ(Sample.y, 16384.f / 65535.f);
+    EXPECT_FLOAT_EQ(SSAO16::BitmaskVisibility(Sample.x, Sample.y, Proj), 1.f);
+
+    // A one-ULP difference on readback represents the same code. The next closer code does not.
+    EXPECT_FLOAT_EQ(SSAO16::BitmaskVisibility(Sample.x, std::nextafter(Sample.y, 1.f), Proj), 1.f);
+    EXPECT_LT(SSAO16::BitmaskVisibility(Sample.x, 16383.f / 65535.f, Proj), 1.f);
 }
 
 // A one-pixel rail must be sampled equally on either side of a block. Adjacent

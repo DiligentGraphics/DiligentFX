@@ -71,12 +71,18 @@ endfunction()
 
 add_cpu_shader(PostFXCommon shaders/PostFXCommon.slang)
 
+set(SSAO_INCLUDE_DIRS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/Common/private"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/ScreenSpaceAmbientOcclusion/public"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/ScreenSpaceAmbientOcclusion/private"
+)
 add_cpu_shader(SSAODepth shaders/SSAODepth.slang
-    INCLUDE_DIRS
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/Common/private"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/ScreenSpaceAmbientOcclusion/public"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/ScreenSpaceAmbientOcclusion/private"
-    DEFINES SSAO_OPTION_HALF_RESOLUTION=1 SSAO_OPTION_INVERTED_DEPTH=0
+    INCLUDE_DIRS ${SSAO_INCLUDE_DIRS}
+    DEFINES SSAO_OPTION_HALF_RESOLUTION=1 SSAO_OPTION_INVERTED_DEPTH=0 SSAO_OPTION_HALF_PRECISION_DEPTH=0
+)
+add_cpu_shader(SSAODepthUNorm16 shaders/SSAODepth.slang
+    INCLUDE_DIRS ${SSAO_INCLUDE_DIRS}
+    DEFINES SSAO_OPTION_HALF_RESOLUTION=1 SSAO_OPTION_INVERTED_DEPTH=0 SSAO_OPTION_HALF_PRECISION_DEPTH=1
 )
 
 set(SSR_INCLUDE_DIRS

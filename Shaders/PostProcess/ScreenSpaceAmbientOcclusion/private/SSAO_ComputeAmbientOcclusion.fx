@@ -131,11 +131,7 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
     float2 ScreenCoordUV = Position * GetInvOcclusionSize(g_Camera.f4ViewportSize);
 #if SSAO_OPTION_HALF_RESOLUTION
     // Keep the receiver aligned with its normal and motion even when the pyramid samples a thin occluder.
-    float Depth = g_TextureHalfDepth.Load(int3(int2(Position), 0));
-#   if SSAO_OPTION_HALF_PRECISION_DEPTH
-    // Match the R16_UNORM precision of the surrounding depth samples.
-    Depth = round(Depth * 65535.0) * (1.0 / 65535.0);
-#   endif
+    float Depth = QuantizeOcclusionDepth(g_TextureHalfDepth.Load(int3(int2(Position), 0)));
 #else
     float Depth = g_TexturePrefilteredDepth.Load(int3(int2(Position), 0));
 #endif
@@ -218,16 +214,23 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
             float3 SamplePositionVS0 = ScreenXYDepthToViewSpace(float3(SamplePositionSS0, SampleDepth.x), g_Camera.mProj);
             float3 SamplePositionVS1 = ScreenXYDepthToViewSpace(float3(SamplePositionSS1, SampleDepth.y), g_Camera.mProj);
 
-#if SSAO_ALGORITHM == SSAO_ALGORITHM_VBAO
-            OccludedBitfield = ComputeSampleOcclusion(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, NBitmask, FalloffMul, FalloffAdd, OccludedBitfield);
-#else
             // Both taps stay in the receiver's texel until either axis crosses half a texel.
-            // Reconstructing its depth at the offset positions creates false horizons on slopes.
+            // Reconstructing its depth at the offset positions causes self-occlusion on slopes.
             bool SelfSample = Sample * Sample * MaxOffsetInTexels < 0.5;
-#   if SSAO_OPTION_HALF_RESOLUTION
+#if SSAO_OPTION_HALF_RESOLUTION
             // The same texel may hold a thin occluder at a different depth.
+#   if SSAO_OPTION_HALF_PRECISION_DEPTH
+            // Allow float conversion error without accepting an adjacent UNORM16 code.
+            SelfSample = SelfSample && all(Less(abs(SampleDepth - Depth), float2(0.5, 0.5) / 65535.0));
+#   else
             SelfSample = SelfSample && all(Equal(SampleDepth, float2(Depth, Depth)));
 #   endif
+#endif
+
+#if SSAO_ALGORITHM == SSAO_ALGORITHM_VBAO
+            uint NextBitfield = ComputeSampleOcclusion(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, NBitmask, FalloffMul, FalloffAdd, OccludedBitfield);
+            OccludedBitfield = SelfSample ? OccludedBitfield : NextBitfield;
+#else
             float2 NextHorizons = ComputeSampleHorizons(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, MinCosHorizons, MaxCosHorizons, FalloffMul, FalloffAdd);
             MaxCosHorizons = SelfSample ? MaxCosHorizons : NextHorizons;
 #endif
