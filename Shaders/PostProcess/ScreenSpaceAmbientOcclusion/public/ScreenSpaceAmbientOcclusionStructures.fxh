@@ -39,6 +39,9 @@
 // Sets the sigma of depth component in the bilateral upsampling step
 #define SSAO_BILATERAL_UPSAMPLING_DEPTH_SIGMA 0.0075
 
+// Use the slope fallback when the total bilateral weight is at or below this threshold.
+#define SSAO_BILATERAL_UPSAMPLING_MIN_WEIGHT_SUM 1e-8
+
 // Defines the threshold for pixel velocity difference that determines whether a pixel is considered to have "no history" in the temporal accumulation step
 #define SSAO_TEMPORAL_MOTION_VECTOR_DIFF_FACTOR 128.0
 

@@ -24,6 +24,8 @@
  *  of the possibility of such damages.
  */
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "BasicMath.hpp"
@@ -82,6 +84,56 @@ TEST(SSAODepth, OrthographicDownsampling)
         EXPECT_NEAR(SSAO::DownsampleViewZ(2.f, 2.5f, Proj), 2.5f, 1e-5f);
         EXPECT_NEAR(SSAO::DownsampleViewZ(2.f, 2.01f, Proj), 2.005f, 1e-5f);
     }
+}
+
+// A projected plane is linear in device depth. Its slope here rejects all bilateral
+// taps between samples, so missing rows, columns and diagonals must be interpolated.
+TEST(SSAODepth, GrazingPlane)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 1, 1, 10, false));
+    float                     Depth[36];
+    for (int Y = 0; Y < 6; ++Y)
+    {
+        for (int X = 0; X < 6; ++X)
+        {
+            Depth[6 * Y + X] = 0.04f + 0.04f * static_cast<float>(X) + 0.14f * static_cast<float>(Y);
+        }
+    }
+
+    float AO[9] = {0.125f, 0.25f, 0,
+                   0.5f, 0.75f, 0,
+                   0, 0, 0};
+    EXPECT_FLOAT_EQ(SSAO::UpsampleOcclusion({3, 2}, Depth, AO, Proj), 0.5f);
+    EXPECT_FLOAT_EQ(SSAO::UpsampleOcclusion({2, 3}, Depth, AO, Proj), 0.625f);
+    EXPECT_FLOAT_EQ(SSAO::UpsampleOcclusion({2, 2}, Depth, AO, Proj), 0.4375f);
+    EXPECT_FLOAT_EQ(SSAO::UpsampleOcclusion({3, 3}, Depth, AO, Proj), 0.75f);
+
+    // Move the top-left tap off the plane. Only the other diagonal still spans it.
+    Depth[6 + 1] = 0.85f;
+    EXPECT_FLOAT_EQ(SSAO::UpsampleOcclusion({2, 2}, Depth, AO, Proj), 0.375f);
+}
+
+// A slope may continue on only one side of a silhouette. An isolated foreground
+// row has no continuation and must not inherit the background's occlusion.
+TEST(SSAODepth, SlopeAtSilhouette)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 100, false));
+
+    float AO[9] = {0.25f, 0.25f, 0.25f,
+                   0.75f, 0.75f, 0.75f,
+                   0.75f, 0.75f, 0.75f};
+
+    const auto UpsampleRow = [&](const std::array<float, 6>& Rows) {
+        float Depth[36];
+        for (size_t Y = 0; Y < Rows.size(); ++Y)
+        {
+            std::fill_n(Depth + 6 * Y, 6, Rows[Y]);
+        }
+        return SSAO::UpsampleOcclusion({3, 2}, Depth, AO, Proj);
+    };
+    EXPECT_FLOAT_EQ(UpsampleRow({0.2f, 0.3f, 0.4f, 0.8f, 0.8f, 0.8f}), 0.25f);
+    EXPECT_FLOAT_EQ(UpsampleRow({0.8f, 0.8f, 0.4f, 0.5f, 0.6f, 0.7f}), 0.75f);
+    EXPECT_FLOAT_EQ(UpsampleRow({0.8f, 0.8f, 0.4f, 0.8f, 0.8f, 0.8f}), 1.0f);
 }
 
 // The fallback filter reads mip 3 to produce mip 4, even when one axis is already a single texel.
