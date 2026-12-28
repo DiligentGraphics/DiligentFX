@@ -27,17 +27,19 @@ float GetOccluderDepth(OcclusionDepthBlock Block, int2 PixelCoord, int2 Viewport
     float4 D = Block.Depths;
     float Selected = Offset.y != 0 ? (Offset.x != 0 ? D.w : D.z) : (Offset.x != 0 ? D.y : D.x);
 
-    // Only switch samples if the closer pixel is flanked by matching background
-    // depths. This keeps the regular sampling grid on slopes and ordinary edges.
+    // Sample the other side of the closer pixel along the same direction.
     int2 Corner = GetFullResCoord(PixelCoord, ViewportSize);
     int2 SampleCoord = min(2 * PixelCoord + Offset, Corner);
     int2 Step = Corner - SampleCoord;
-    bool CornerIsCloser = ClosestDepth(Selected, D.w) == D.w;
+    float ForegroundDepth = ClosestDepth(Selected, D.w);
+    bool CornerIsCloser = ForegroundDepth == D.w;
     int2 Outside = CornerIsCloser ? Corner + Step : SampleCoord - Step;
     float OutsideDepth = g_TextureDepth.Load(int3(clamp(Outside, int2(0, 0), ViewportSize - 1), 0));
-    float BackgroundDepth = CornerIsCloser ? Selected : D.w;
-    bool Thin = abs(Selected - D.w) > Block.Threshold && abs(BackgroundDepth - OutsideDepth) < Block.Threshold;
-    return Thin ? Selected : Block.ReceiverDepth;
+
+    // A thin occluder must be closer than both neighbors. Their depths may differ on a slope.
+    float NearestNeighborDepth = ClosestDepth(CornerIsCloser ? Selected : D.w, OutsideDepth);
+    float Separation = (ForegroundDepth - NearestNeighborDepth) * (DepthNearPlane - DepthFarPlane);
+    return Separation > Block.Threshold ? Selected : Block.ReceiverDepth;
 }
 
 struct DepthOutput

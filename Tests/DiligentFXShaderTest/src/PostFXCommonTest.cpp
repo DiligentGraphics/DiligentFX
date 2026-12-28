@@ -118,6 +118,35 @@ TEST(SSAODepth, ThinOccluders)
     }
 }
 
+// A sloped floor must keep its receiver depth. A one-pixel rail above it
+// must contribute in two of the four phases regardless of row parity.
+TEST(SSAODepth, ThinOccludersOnSlopes)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 1, 1, 10, false));
+    for (int RailRow : {-1, 2, 3})
+    {
+        float Depth[12];
+        for (int Row = 0; Row < 6; ++Row)
+        {
+            const float FloorDepth = 0.8f - 0.01f * static_cast<float>(Row);
+            Depth[2 * Row] = Depth[2 * Row + 1] = Row == RailRow ? 0.7f : FloorDepth;
+        }
+
+        int RailHits = 0;
+        for (uint32_t Frame = 0; Frame < 4; ++Frame)
+        {
+            const float2 Sample = SSAO::DownsampleDepth({0, 1}, {2, 6}, Depth, Frame, Proj);
+            EXPECT_FLOAT_EQ(Sample.x, Depth[2 * 3]);
+            if (RailRow < 0)
+            {
+                EXPECT_FLOAT_EQ(Sample.y, Sample.x);
+            }
+            RailHits += Sample.y == 0.7f;
+        }
+        EXPECT_EQ(RailHits, RailRow < 0 ? 0 : 2);
+    }
+}
+
 // Each corner gets one phase. An incomplete block at an odd viewport edge
 // duplicates the last row or column without sampling a neighboring block.
 TEST(SSAODepth, OccluderCoverage)
