@@ -152,6 +152,7 @@ TEST(RadientPostFXParametersTest, ConvertsSSAOParameters)
     Desc.TemporalStabilityFactor     = 0.85f;
     Desc.SpatialReconstructionRadius = 3.f;
     Desc.BitmaskThickness            = 0.6f;
+    Desc.SliceCount                  = 2;
 
     const HLSL::ScreenSpaceAmbientOcclusionAttribs Attribs = RadientPostFX::MakeSSAOAttribs(Desc);
     EXPECT_FLOAT_EQ(Attribs.EffectRadius, Desc.EffectRadius);
@@ -162,9 +163,9 @@ TEST(RadientPostFXParametersTest, ConvertsSSAOParameters)
     EXPECT_FLOAT_EQ(Attribs.SpatialReconstructionRadius, Desc.SpatialReconstructionRadius);
     EXPECT_FLOAT_EQ(Attribs.BitmaskThickness, Desc.BitmaskThickness);
     EXPECT_EQ(Attribs.Algorithm, SSAO_ALGORITHM_VBAO);
+    EXPECT_EQ(Attribs.SliceCount, Desc.SliceCount);
     EXPECT_EQ(Attribs.ResetAccumulation, FALSE);
     EXPECT_FLOAT_EQ(Attribs.AlphaInterpolation, 1.f);
-    EXPECT_FLOAT_EQ(Attribs.Padding0, 0.f);
     EXPECT_FLOAT_EQ(Attribs.Padding1, 0.f);
 }
 

@@ -39,7 +39,7 @@ float SamplePrefilteredDepth(float2 ScreenCoordUV, float MipLevel)
 
 float2 ComputeSliceDirection(float Xi, int Index)
 {
-    float Rotation = float(Index) / 3.0;
+    float Rotation = float(Index) / float(SSAO_SLICE_COUNT);
     float Phi = (Xi + Rotation) * M_PI;
     return float2(cos(Phi), sin(Phi));
 }
@@ -198,7 +198,7 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
 
         for (int SampleIdx = 0; SampleIdx < SSAO_SAMPLES_PER_SLICE; SampleIdx++)
         {
-            float Noise = frac(Xi.y + float(SliceIdx + SampleIdx * SSAO_SAMPLES_PER_SLICE) * 0.6180339887498948482);
+            float Noise = frac(Xi.y + float(SliceIdx + SampleIdx * SSAO_SLICE_COUNT) * 0.6180339887498948482);
             float Sample = (float(SampleIdx) + Noise) / float(SSAO_SAMPLES_PER_SLICE);
 
             float2 SampleOffset = Sample * Sample * SampleDirection;

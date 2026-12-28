@@ -343,6 +343,9 @@ struct RadientSSAODesc
     /// View-space occluder thickness used by the visibility-bitmask algorithm.
     Float32 BitmaskThickness DEFAULT_INITIALIZER(0.5f);
 
+    /// Number of angular slices sampled per pixel, in the [2, 4] range.
+    Uint32 SliceCount DEFAULT_INITIALIZER(3);
+
 #if DILIGENT_CPP_INTERFACE
     constexpr bool operator==(const RadientSSAODesc& Rhs) const
     {
@@ -354,7 +357,8 @@ struct RadientSSAODesc
             DepthMIPSamplingOffset == Rhs.DepthMIPSamplingOffset &&
             TemporalStabilityFactor == Rhs.TemporalStabilityFactor &&
             SpatialReconstructionRadius == Rhs.SpatialReconstructionRadius &&
-            BitmaskThickness == Rhs.BitmaskThickness;
+            BitmaskThickness == Rhs.BitmaskThickness &&
+            SliceCount == Rhs.SliceCount;
     }
 
     constexpr bool operator!=(const RadientSSAODesc& Rhs) const

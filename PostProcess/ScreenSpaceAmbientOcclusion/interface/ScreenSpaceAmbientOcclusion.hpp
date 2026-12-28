@@ -219,12 +219,14 @@ private:
         const RENDER_TECH    RenderTech;
         const FEATURE_FLAGS  FeatureFlags;
         const ALGORITHM_TYPE Algorithm;
+        const Uint32         SliceCount;
         const bool           UseReverseDepth;
 
-        RenderTechniqueKey(RENDER_TECH _RenderTech, FEATURE_FLAGS _FeatureFlags, ALGORITHM_TYPE _Algorithm, bool _UseReverseDepth) :
+        RenderTechniqueKey(RENDER_TECH _RenderTech, FEATURE_FLAGS _FeatureFlags, ALGORITHM_TYPE _Algorithm, Uint32 _SliceCount, bool _UseReverseDepth) :
             RenderTech{_RenderTech},
             FeatureFlags{_FeatureFlags},
             Algorithm{_Algorithm},
+            SliceCount{_SliceCount},
             UseReverseDepth{_UseReverseDepth}
         {}
 
@@ -233,6 +235,7 @@ private:
             return RenderTech == RHS.RenderTech &&
                 FeatureFlags == RHS.FeatureFlags &&
                 Algorithm == RHS.Algorithm &&
+                SliceCount == RHS.SliceCount &&
                 UseReverseDepth == RHS.UseReverseDepth;
         }
 
@@ -240,7 +243,7 @@ private:
         {
             size_t operator()(const RenderTechniqueKey& Key) const
             {
-                return ComputeHash(Key.RenderTech, Key.FeatureFlags, Key.Algorithm, Key.UseReverseDepth);
+                return ComputeHash(Key.RenderTech, Key.FeatureFlags, Key.Algorithm, Key.SliceCount, Key.UseReverseDepth);
             }
         };
     };
@@ -273,6 +276,7 @@ private:
 
     FEATURE_FLAGS  m_FeatureFlags    = FEATURE_FLAG_NONE;
     ALGORITHM_TYPE m_Algorithm       = ALGORITHM_TYPE_GTAO;
+    Uint32         m_SliceCount      = 3;
     bool           m_UseReverseDepth = false;
     CreateInfo     m_Settings;
 

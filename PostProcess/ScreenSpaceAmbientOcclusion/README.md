@@ -45,6 +45,7 @@ The following table lists the parameters and their descriptions.
 | Temporal stability factor                | The value is responsible for interpolating between the current and previous frame. |
 | Spatial reconstruction radius            | Controls the kernel size in the spatial reconstruction step. Increasing the value increases the deviation from the ground truth but reduces the noise. |
 | Bitmask thickness                        | View-space occluder thickness used by the VBAO algorithm. Larger values let more light pass behind thin surfaces. |
+| Slice count (`SliceCount`)               | Number of angular slices sampled per pixel for GTAO, HBAO and VBAO. Choose 2, 3 (default) or 4. More slices improve angular coverage at a higher cost. |
 
 
 The effect can be configured using the `ScreenSpaceAmbientOcclusion::FEATURE_FLAGS` enumeration. The following table lists the flags and their descriptions.

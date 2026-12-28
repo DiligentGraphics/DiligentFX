@@ -19,8 +19,10 @@
 // Maximum number of frames using denoiser
 #define SSAO_OCCLUSION_HISTORY_MAX_FRAMES_WITH_DENOISING 8
 
-// Number of slices used in the calculation of ambient occlusion
-#define SSAO_SLICE_COUNT 3
+// Default number of angular slices when the shader is compiled without an override.
+#ifndef SSAO_SLICE_COUNT
+#   define SSAO_SLICE_COUNT 3
+#endif
 
 // Number of samples per slice used in the calculation of ambient occlusion
 #define SSAO_SAMPLES_PER_SLICE 3
@@ -93,7 +95,9 @@ struct ScreenSpaceAmbientOcclusionAttribs
     // Ambient occlusion algorithm (SSAO_ALGORITHM_GTAO / SSAO_ALGORITHM_HBAO / SSAO_ALGORITHM_VBAO)
     uint  Algorithm                   DEFAULT_VALUE(SSAO_ALGORITHM_GTAO);
 
-    float Padding0                    DEFAULT_VALUE(0.0f);
+    // Number of angular slices sampled per pixel, in the [2, 4] range.
+    uint  SliceCount                  DEFAULT_VALUE(SSAO_SLICE_COUNT);
+
     float Padding1                    DEFAULT_VALUE(0.0f);
 };
 

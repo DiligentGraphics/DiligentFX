@@ -130,6 +130,18 @@ public final class RendererTest {
             }
         });
 
+        run("SSAO slice count defaults to three and can change independently", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                RadientSSAODesc ssao = new RadientSSAODesc();
+                equal(3L, ssao.SliceCount);
+                ssao.SliceCount = 2;
+                effect(ssao, f.view::SetSSAO, () -> equal(2L, f.snapshot().SSAO.SliceCount));
+                ssao.SliceCount = 1;
+                equal(RADIENT_STATUS_INVALID_ARGUMENT, f.view.SetSSAO(ssao));
+                equal(2L, f.snapshot().SSAO.SliceCount);
+            }
+        });
+
         run("grid settings round-trip and preserve native defaults", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientGridDesc grid = new RadientGridDesc();

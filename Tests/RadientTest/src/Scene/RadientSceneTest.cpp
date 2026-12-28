@@ -2022,6 +2022,7 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(DefaultSSAO.TemporalStabilityFactor, 0.9f);
     EXPECT_EQ(DefaultSSAO.SpatialReconstructionRadius, 4.f);
     EXPECT_EQ(DefaultSSAO.BitmaskThickness, 0.5f);
+    EXPECT_EQ(DefaultSSAO.SliceCount, 3u);
 
     RadientSSAODesc SSAO{};
     SSAO.Enabled                     = True;
@@ -2033,9 +2034,16 @@ TEST(RadientRendererTest, CreateView)
     SSAO.TemporalStabilityFactor     = 0.8f;
     SSAO.SpatialReconstructionRadius = 5.f;
     SSAO.BitmaskThickness            = 0.75f;
+    SSAO.SliceCount                  = 2;
 
     EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
     EXPECT_EQ(pView->GetDesc().SSAO, SSAO);
+    EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_NO_CHANGE);
+
+    // Changing only the slice count must update the view.
+    SSAO.SliceCount = 4;
+    EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().SSAO.SliceCount, 4u);
     EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_NO_CHANGE);
 
     const RadientSSRDesc& DefaultSSR = pView->GetDesc().SSR;
@@ -2405,6 +2413,13 @@ TEST(RadientRendererTest, RejectsInvalidSSAOSettings)
     RadientSSAODesc Invalid = StoredSSAO;
     Invalid.Algorithm       = RADIENT_SSAO_ALGORITHM_COUNT;
     ExpectInvalid(Invalid);
+
+    for (Uint32 SliceCount : {0u, 1u, 5u})
+    {
+        Invalid            = StoredSSAO;
+        Invalid.SliceCount = SliceCount;
+        ExpectInvalid(Invalid);
+    }
 
     const Float32 InvalidNonNegativeValues[] = {-0.1f, NaN, Infinity};
     for (Float32 Value : InvalidNonNegativeValues)
