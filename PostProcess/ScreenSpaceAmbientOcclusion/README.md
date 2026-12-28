@@ -38,8 +38,8 @@ The following table lists the parameters and their descriptions.
 
 | **Name**                                 | **Notes** |
 | -----------------------------------------|-----------|
-| Effect radius                            | World-space ambient occlusion radius. |
-| Effect falloff range                     | Gently reduces sample impact as it gets out of the 'Effect radius' bounds. |
+| Effect radius                            | World-space ambient occlusion radius. Zero disables occlusion and resets temporal history. |
+| Effect falloff range                     | Fraction of the radius over which occlusion fades. Values below 0.001 use 0.001 for a nearly sharp cutoff. |
 | Radius multiplier                        | Use different value as compared to the ground truth radius to counter inherent screen space biases. |
 | Depth MIP sampling offset                | Controls the main trade-off between performance (memory bandwidth) and quality (temporal stability is the first affected, thin objects next). |
 | Temporal stability factor                | The value is responsible for interpolating between the current and previous frame. |

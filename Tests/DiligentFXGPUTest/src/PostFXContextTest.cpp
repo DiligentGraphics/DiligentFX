@@ -535,6 +535,12 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
         PostFX.PrepareResources(pDevice, {0, Size, Size}, PostFXContext::FEATURE_FLAG_NONE, Resources);
         SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
         PostFX.Execute(Frame);
+
+        // Zero radius must skip all SSAO draws and copies, leaving the reprojected depth available for reuse.
+        SSAOSettings.EffectRadius = 0.f;
+        EXPECT_EQ(RunSSAO(pOtherDepthSRV), PassCounts{});
+        SSAOSettings.EffectRadius = 1.f;
+
         const PassCounts AfterReprojection = RunSSAO(Frame.pCurrDepthBufferSRV);
         const PassCounts Standalone        = RunSSAO(pOtherDepthSRV);
 

@@ -53,6 +53,9 @@ static constexpr Uint32 MaxSliceCount          = 4;
 static constexpr Uint32 MinSamplesPerSlice     = 2;
 static constexpr Uint32 MaxSamplesPerSlice     = 4;
 
+// Approximate a sharp cutoff without dividing by zero in depth prefiltering and AO sampling.
+static constexpr float MinEffectFalloffRange = 0.001f;
+
 // Keep the coarsest history texel at 16x16 screen pixels in both resolution modes.
 static constexpr Uint32 GetHistoryMaxMip(bool HalfResolution)
 {
@@ -228,11 +231,18 @@ POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttrib
     if (!m_pDepthPyramid)
         return POST_FX_EXECUTION_STATUS_FAILED;
 
-    m_Algorithm       = static_cast<ALGORITHM_TYPE>(RenderAttribs.pSSAOAttribs->Algorithm);
-    m_SliceCount      = std::clamp(RenderAttribs.pSSAOAttribs->SliceCount, MinSliceCount, MaxSliceCount);
-    m_SamplesPerSlice = std::clamp(RenderAttribs.pSSAOAttribs->SamplesPerSlice, MinSamplesPerSlice, MaxSamplesPerSlice);
-
     ScopedDebugGroup DebugGroupGlobal{RenderAttribs.pDeviceContext, "ScreenSpaceAmbientOcclusion"};
+
+    const HLSL::ScreenSpaceAmbientOcclusionAttribs& Attribs = *RenderAttribs.pSSAOAttribs;
+    if (Attribs.EffectRadius * Attribs.RadiusMultiplier == 0.f)
+    {
+        ComputePlaceholderTexture(RenderAttribs);
+        return POST_FX_EXECUTION_STATUS_READY;
+    }
+
+    m_Algorithm       = static_cast<ALGORITHM_TYPE>(Attribs.Algorithm);
+    m_SliceCount      = std::clamp(Attribs.SliceCount, MinSliceCount, MaxSliceCount);
+    m_SamplesPerSlice = std::clamp(Attribs.SamplesPerSlice, MinSamplesPerSlice, MaxSamplesPerSlice);
 
     const bool AllPSOsReady = PrepareShadersAndPSO(RenderAttribs) && RenderAttribs.pPostFXContext->IsPSOsReady();
     UpdateConstantBuffer(RenderAttribs, !AllPSOsReady);
@@ -261,8 +271,6 @@ POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttrib
     else
     {
         ComputePlaceholderTexture(RenderAttribs);
-        // No new history was produced for this frame.
-        m_LastFrameIdx = ~0u;
     }
 
     return AllPSOsReady ?
@@ -308,11 +316,11 @@ bool ScreenSpaceAmbientOcclusion::UpdateUI(HLSL::ScreenSpaceAmbientOcclusionAttr
 
     if (ImGui::SliderFloat("Effect Radius", &SSAOAttribs.EffectRadius, 0.0f, 10.0f))
         AttribsChanged = true;
-    ImGui::HelpMarker("World-space radius of ambient occlusion");
+    ImGui::HelpMarker("World-space radius of ambient occlusion. Zero disables occlusion.");
 
     if (ImGui::SliderFloat("Effect Falloff Range", &SSAOAttribs.EffectFalloffRange, 0.0f, 1.0f))
         AttribsChanged = true;
-    ImGui::HelpMarker("The value gently reduces sample impact as it gets out of the 'Effect radius' bounds");
+    ImGui::HelpMarker("Fraction of the radius over which occlusion fades. Zero gives a nearly sharp cutoff.");
 
     if (ImGui::SliderFloat("Radius Multiplier", &SSAOAttribs.RadiusMultiplier, 0.3f, 3.0f))
         AttribsChanged = true;
@@ -694,6 +702,7 @@ void ScreenSpaceAmbientOcclusion::UpdateConstantBuffer(const RenderAttributes& R
     HLSL::ScreenSpaceAmbientOcclusionAttribs Attribs = *RenderAttribs.pSSAOAttribs;
     Attribs.SliceCount                               = m_SliceCount;
     Attribs.SamplesPerSlice                          = m_SamplesPerSlice;
+    Attribs.EffectFalloffRange                       = std::max(Attribs.EffectFalloffRange, MinEffectFalloffRange);
     Attribs.AlphaInterpolation                       = RenderAttribs.pPostFXContext->GetTransitionAlpha(m_FrameTimer.GetElapsedTimef());
     Attribs.ResetAccumulation =
         m_LastFrameIdx == ~0u ||                               // No history on the first frame
@@ -831,6 +840,9 @@ void ScreenSpaceAmbientOcclusion::ComputePlaceholderTexture(const RenderAttribut
 
     float ClearColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     RenderAttribs.pPostFXContext->ClearRenderTarget(CopyAttribs, GetAmbientOcclusionSRV()->GetTexture(), ClearColor);
+
+    // No new history was produced for this frame.
+    m_LastFrameIdx = ~0u;
 }
 
 void ScreenSpaceAmbientOcclusion::ComputeTemporalAccumulation(const RenderAttributes& RenderAttribs)

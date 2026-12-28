@@ -325,10 +325,11 @@ struct RadientSSAODesc
     /// Compute ambient occlusion at half the view width and height, then upsample to full resolution.
     Bool HalfResolution DEFAULT_INITIALIZER(False);
 
-    /// World-space radius of ambient occlusion.
+    /// World-space radius of ambient occlusion. Zero disables occlusion.
     Float32 EffectRadius DEFAULT_INITIALIZER(1.f);
 
     /// Fraction of EffectRadius over which sample contribution falls off, in the [0, 1] range.
+    /// Values below 0.001 use 0.001 for a nearly sharp cutoff.
     Float32 EffectFalloffRange DEFAULT_INITIALIZER(0.615f);
 
     /// Radius correction used to compensate for screen-space sampling bias.
