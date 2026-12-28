@@ -562,7 +562,8 @@ TEST_F(RadientRender, Bloom)
     Capture.Capture(pTestingSwapChain);
 }
 
-TEST_F(RadientRender, SSAO)
+// Capture the same scene and camera motion at both SSAO resolutions.
+void RadientRenderTestFixture::RenderSSAO(bool HalfResolution)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
 
@@ -650,32 +651,44 @@ TEST_F(RadientRender, SSAO)
     ASSERT_EQ(GetEngine()->CreateSceneWriter(pScene, &pWriter), RADIENT_STATUS_OK);
     ASSERT_NE(pWriter, nullptr);
 
-    RadientTransform FloorTransform{};
-    FloorTransform.Position = {0.f, -0.125f, 0.f};
-    FloorTransform.Scale    = {8.f, 0.25f, 8.f};
-    ASSERT_EQ(AddDrawable(pWriter, "Floor", pCube, FloorTransform), RADIENT_STATUS_OK);
+    struct Box
+    {
+        const char*   Name;
+        RadientFloat3 Position;
+        RadientFloat3 Scale;
+        float         Yaw = 0.f;
+    };
+    static constexpr Box Boxes[] = {
+        {"Floor", {0.f, -0.125f, 0.f}, {8.f, 0.25f, 8.f}},
+        {"Back wall", {0.f, 2.5f, -2.5f}, {8.f, 5.f, 0.25f}},
+        {"Cube", {-1.45f, 0.45f, 0.f}, {0.9f, 0.9f, 0.9f}, PI_F / 8.f},
+        {"Stacked cube", {-1.45f, 1.2f, 0.f}, {0.6f, 0.6f, 0.6f}, PI_F / 8.f},
 
-    RadientTransform BackWallTransform{};
-    BackWallTransform.Position = {0.f, 2.f, -2.5f};
-    BackWallTransform.Scale    = {8.f, 4.f, 0.25f};
-    ASSERT_EQ(AddDrawable(pWriter, "Back wall", pCube, BackWallTransform), RADIENT_STATUS_OK);
+        // Grazing views of the shelf and divider stress depth filtering along both axes.
+        {"Shelf", {0.f, 1.675f, -1.375f}, {4.8f, 0.15f, 2.f}},
+        {"Divider", {-0.25f, 2.425f, -1.375f}, {0.15f, 1.35f, 2.f}},
+        {"Wall cube", {-0.85f, 2.2f, -1.925f}, {0.9f, 0.9f, 0.9f}},
 
-    RadientTransform CubeTransform{};
-    CubeTransform.Position = {-1.25f, 0.5f, 0.f};
-    ASSERT_EQ(AddDrawable(pWriter, "Cube", pCube, CubeTransform), RADIENT_STATUS_OK);
+        // Thin upright bars cast occlusion on the flat wall.
+        {"Left bar", {0.6f, 2.4f, -2.25f}, {0.013f, 1.3f, 0.013f}},
+        {"Right bar", {1.4f, 2.4f, -2.25f}, {0.013f, 1.3f, 0.013f}},
 
-    RadientTransform StackedCubeTransform{};
-    StackedCubeTransform.Position = {-1.25f, 1.35f, 0.f};
-    StackedCubeTransform.Scale    = {0.7f, 0.7f, 0.7f};
-    ASSERT_EQ(AddDrawable(pWriter, "Stacked cube", pCube, StackedCubeTransform), RADIENT_STATUS_OK);
-
-    RadientTransform SmallCubeTransform{};
-    SmallCubeTransform.Position = {1.5f, 0.35f, -2.f};
-    SmallCubeTransform.Scale    = {0.7f, 0.7f, 0.7f};
-    ASSERT_EQ(AddDrawable(pWriter, "Wall cube", pCube, SmallCubeTransform), RADIENT_STATUS_OK);
+        // At 512x512 these one-pixel rails cover rows 403 and 404 over the sloping floor.
+        // Both should cast occlusion without picking up the darker floor underneath.
+        {"Left rail", {-0.85f, 0.086f, 2.f}, {1.3f, 0.006f, 0.006f}},
+        {"Right rail", {0.85f, 0.079f, 2.f}, {1.3f, 0.006f, 0.006f}},
+    };
+    for (const Box& Part : Boxes)
+    {
+        RadientTransform Transform{};
+        Transform.Position = Part.Position;
+        Transform.Rotation = RadientMath::ToRadientQuaternion(QuaternionF::RotationFromAxisAngle(float3{0.f, 1.f, 0.f}, Part.Yaw));
+        Transform.Scale    = Part.Scale;
+        ASSERT_EQ(AddDrawable(pWriter, Part.Name, pCube, Transform), RADIENT_STATUS_OK);
+    }
 
     RadientTransform SphereTransform{};
-    SphereTransform.Position = {0.3f, 0.75f, 0.7f};
+    SphereTransform.Position = {0.1f, 0.75f, 0.7f};
     ASSERT_EQ(AddDrawable(pWriter, "Sphere", pSphere, SphereTransform), RADIENT_STATUS_OK);
 
     RadientTransform SmallSphereTransform{};
@@ -683,10 +696,12 @@ TEST_F(RadientRender, SSAO)
     SmallSphereTransform.Scale    = {0.5f, 0.5f, 0.5f};
     ASSERT_EQ(AddDrawable(pWriter, "Floating sphere", pSphere, SmallSphereTransform), RADIENT_STATUS_OK);
 
+    static constexpr float PanDistance = 0.08f;
+
     RadientEntityDesc CameraDesc{};
     CameraDesc.Name      = "SSAO test camera";
-    CameraDesc.Transform = MakeCameraTransform(float3{6.f, 4.5f, 7.f},
-                                               float3{0.f, 0.6f, 0.f},
+    CameraDesc.Transform = MakeCameraTransform(float3{-PanDistance, 1.4f, 6.f},
+                                               float3{-PanDistance, 0.9f, 0.f},
                                                float3{0.f, 1.f, 0.f});
 
     RadientEntityID CameraEntity = InvalidRadientEntityID;
@@ -718,6 +733,7 @@ TEST_F(RadientRender, SSAO)
     ViewDesc.ToneMapping.Mode             = RADIENT_TONE_MAPPING_MODE_NONE;
     ViewDesc.TemporalAntiAliasing.Enabled = False;
     ViewDesc.SSAO.Enabled                 = True;
+    ViewDesc.SSAO.HalfResolution          = HalfResolution;
     ViewDesc.SSAO.EffectRadius            = 1.f;
 
     double Time = 0.0;
@@ -748,14 +764,33 @@ TEST_F(RadientRender, SSAO)
     ASSERT_EQ(GetRenderer()->CreateView(ViewDesc, &pView), RADIENT_STATUS_OK);
     ASSERT_NE(pView, nullptr);
 
-    static constexpr Uint32 StableFrameCount = 16;
-    for (Uint32 FrameIndex = 0; FrameIndex < StableFrameCount; ++FrameIndex)
+    // Let the four sampling phases accumulate, then pan across the silhouettes
+    // to exercise history rejection on the newly exposed wall.
+    static constexpr Uint32 StaticFrames = 8;
+    static constexpr Uint32 PanFrames    = 8;
+    for (Uint32 FrameIndex = 0; FrameIndex < StaticFrames + PanFrames; ++FrameIndex)
     {
+        if (FrameIndex >= StaticFrames)
+        {
+            CameraDesc.Transform.Position.x += PanDistance / PanFrames;
+            ASSERT_EQ(pWriter->SetLocalTransform(CameraEntity, CameraDesc.Transform), RADIENT_STATUS_OK);
+            ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+        }
         ASSERT_EQ(RenderFrameAndWait(GetRenderer(), pView, pDevice, pContext, Time), RADIENT_STATUS_OK)
             << "Capture view became pending after renderer warm-up at frame " << FrameIndex;
     }
 
     Capture.Capture(pTestingSwapChain);
+}
+
+TEST_F(RadientRender, SSAO)
+{
+    RenderSSAO(false);
+}
+
+TEST_F(RadientRender, SSAOHalfResolution)
+{
+    RenderSSAO(true);
 }
 
 TEST_F(RadientRender, SSR)
