@@ -322,6 +322,9 @@ struct RadientSSAODesc
     /// Ambient occlusion algorithm.
     RADIENT_SSAO_ALGORITHM Algorithm DEFAULT_INITIALIZER(RADIENT_SSAO_ALGORITHM_GTAO);
 
+    /// Compute ambient occlusion at half the view width and height, then upsample to full resolution.
+    Bool HalfResolution DEFAULT_INITIALIZER(False);
+
     /// World-space radius of ambient occlusion.
     Float32 EffectRadius DEFAULT_INITIALIZER(1.f);
 
@@ -351,6 +354,7 @@ struct RadientSSAODesc
     {
         return Enabled == Rhs.Enabled &&
             Algorithm == Rhs.Algorithm &&
+            HalfResolution == Rhs.HalfResolution &&
             EffectRadius == Rhs.EffectRadius &&
             EffectFalloffRange == Rhs.EffectFalloffRange &&
             RadiusMultiplier == Rhs.RadiusMultiplier &&

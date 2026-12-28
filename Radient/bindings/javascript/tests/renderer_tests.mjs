@@ -107,7 +107,7 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         }
     });
 
-    test("SSAO slice count defaults to three and can change independently", t => {
+    test("SSAO resolution and slice count can change independently", t => {
         const {view, snapshot} = fixture(t);
         assert.equal(snapshot().SSAO.SliceCount, 3);
         assert.equal(view.SetSSAO({SliceCount: 2}), OK);
@@ -115,6 +115,10 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         assert.equal(view.SetSSAO({SliceCount: 2}), NO_CHANGE);
         assert.equal(view.SetSSAO({SliceCount: 1}), INVALID_ARGUMENT);
         assert.equal(snapshot().SSAO.SliceCount, 2);
+        assert.equal(snapshot().SSAO.HalfResolution, false);
+        assert.equal(view.SetSSAO({SliceCount: 2, HalfResolution: true}), OK);
+        assert.equal(snapshot().SSAO.HalfResolution, true);
+        assert.equal(view.SetSSAO({SliceCount: 2, HalfResolution: true}), NO_CHANGE);
     });
 
     test("grid settings round-trip and preserve native defaults", t => {

@@ -2015,6 +2015,7 @@ TEST(RadientRendererTest, CreateView)
     const RadientSSAODesc& DefaultSSAO = pView->GetDesc().SSAO;
     EXPECT_EQ(DefaultSSAO.Enabled, False);
     EXPECT_EQ(DefaultSSAO.Algorithm, RADIENT_SSAO_ALGORITHM_GTAO);
+    EXPECT_EQ(DefaultSSAO.HalfResolution, False);
     EXPECT_EQ(DefaultSSAO.EffectRadius, 1.f);
     EXPECT_EQ(DefaultSSAO.EffectFalloffRange, 0.615f);
     EXPECT_EQ(DefaultSSAO.RadiusMultiplier, 1.457f);
@@ -2045,6 +2046,15 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
     EXPECT_EQ(pView->GetDesc().SSAO.SliceCount, 4u);
     EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_NO_CHANGE);
+
+    // Switching resolution alone must update the view in both directions.
+    for (Bool HalfResolution : {True, False})
+    {
+        SSAO.HalfResolution = HalfResolution;
+        EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_OK);
+        EXPECT_EQ(pView->GetDesc().SSAO.HalfResolution, HalfResolution);
+        EXPECT_EQ(pView->SetSSAO(SSAO), RADIENT_STATUS_NO_CHANGE);
+    }
 
     const RadientSSRDesc& DefaultSSR = pView->GetDesc().SSR;
     EXPECT_EQ(DefaultSSR.Enabled, False);

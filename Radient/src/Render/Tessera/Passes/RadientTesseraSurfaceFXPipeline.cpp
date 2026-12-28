@@ -32,6 +32,19 @@
 namespace Diligent
 {
 
+namespace
+{
+
+ScreenSpaceAmbientOcclusion::FEATURE_FLAGS GetSSAOFeatureFlags(const RadientSSAODesc& Desc)
+{
+    ScreenSpaceAmbientOcclusion::FEATURE_FLAGS Flags = ScreenSpaceAmbientOcclusion::FEATURE_FLAG_OCTAHEDRAL_NORMALS;
+    if (Desc.HalfResolution)
+        Flags |= ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION;
+    return Flags;
+}
+
+} // namespace
+
 PostFXContext::RESOURCE_FLAGS RadientTesseraSurfaceFXPipeline::GetRequiredResources(const RadientViewDesc& View)
 {
     PostFXContext::RESOURCE_FLAGS Resources = PostFXContext::RESOURCE_NONE;
@@ -41,7 +54,7 @@ PostFXContext::RESOURCE_FLAGS RadientTesseraSurfaceFXPipeline::GetRequiredResour
     }
     if (View.SSAO.Enabled)
     {
-        Resources |= ScreenSpaceAmbientOcclusion::GetRequiredResources();
+        Resources |= ScreenSpaceAmbientOcclusion::GetRequiredResources(GetSSAOFeatureFlags(View.SSAO));
     }
     return Resources;
 }
@@ -69,7 +82,7 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
             m_pSSAO = std::make_unique<ScreenSpaceAmbientOcclusion>(pDevice, ScreenSpaceAmbientOcclusion::CreateInfo{});
         }
 
-        m_pSSAO->PrepareResources(pDevice, pContext, pPostFXContext, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_OCTAHEDRAL_NORMALS);
+        m_pSSAO->PrepareResources(pDevice, pContext, pPostFXContext, GetSSAOFeatureFlags(View.SSAO));
         if (m_pSSAO->GetAmbientOcclusionSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
 

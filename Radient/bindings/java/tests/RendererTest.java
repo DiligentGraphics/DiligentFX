@@ -130,9 +130,12 @@ public final class RendererTest {
             }
         });
 
-        run("SSAO slice count defaults to three and can change independently", () -> {
+        run("SSAO resolution and slice count can change independently", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientSSAODesc ssao = new RadientSSAODesc();
+                equal(false, ssao.HalfResolution);
+                ssao.HalfResolution = true;
+                effect(ssao, f.view::SetSSAO, () -> equal(true, f.snapshot().SSAO.HalfResolution));
                 equal(3L, ssao.SliceCount);
                 ssao.SliceCount = 2;
                 effect(ssao, f.view::SetSSAO, () -> equal(2L, f.snapshot().SSAO.SliceCount));
