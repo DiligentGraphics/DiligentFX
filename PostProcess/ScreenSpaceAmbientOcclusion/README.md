@@ -9,6 +9,7 @@ Kitchen scene rendered by [Hydrogent](https://github.com/DiligentGraphics/Dilige
 - [Introduction](#introduction)
 - [Integration guidelines](#integration-guidelines)
     - [Input resources](#input-resources)
+    - [Quality profiles](#quality-profiles)
     - [Host API](#host-api)
 - [Implementation details](#implementation-details)
 - [References](#references)
@@ -58,6 +59,25 @@ The effect can be configured using the `ScreenSpaceAmbientOcclusion::FEATURE_FLA
 
 The ambient occlusion algorithm is selected with `HLSL::ScreenSpaceAmbientOcclusionAttribs::Algorithm` using the `SSAO_ALGORITHM_GTAO`, `SSAO_ALGORITHM_HBAO`, or `SSAO_ALGORITHM_VBAO` constants. These values match the host-side `ScreenSpaceAmbientOcclusion::ALGORITHM_TYPE` enumeration.
 
+### Quality profiles
+
+`ScreenSpaceAmbientOcclusion::ApplyQualitySettings()` updates `SliceCount`, `SamplesPerSlice` and `FEATURE_FLAG_HALF_RESOLUTION` in place. It preserves the algorithm and all other settings. The default SSAO settings match `HIGH_QUALITY`.
+
+| Profile | Resolution | Slices | Samples per side of each slice |
+| --- | --- | ---: | ---: |
+| `MAX_PERFORMANCE` | Half | 2 | 2 |
+| `PERFORMANCE` | Half | 2 | 3 |
+| `BALANCED` | Half | 3 | 3 |
+| `QUALITY` | Full | 2 | 3 |
+| `HIGH_QUALITY` | Full | 3 | 3 |
+| `ULTRA` | Full | 4 | 4 |
+
+Apply the profile before calling `GetRequiredResources()` and `PrepareResources()` so both use the updated resolution.
+
+```cpp
+ScreenSpaceAmbientOcclusion::ApplyQualitySettings(
+    POST_FX_QUALITY_PROFILE::BALANCED, SSAOAttribs, ActiveFeatures);
+```
 
 ### Host API
 

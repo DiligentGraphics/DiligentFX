@@ -25,6 +25,7 @@
  */
 
 #include "Render/RadientPostFXParameters.hpp"
+#include "ScreenSpaceAmbientOcclusion.hpp"
 
 #include "gtest/gtest.h"
 
@@ -168,6 +169,33 @@ TEST(RadientPostFXParametersTest, ConvertsSSAOParameters)
     EXPECT_EQ(Attribs.SamplesPerSlice, Desc.SamplesPerSlice);
     EXPECT_EQ(Attribs.ResetAccumulation, FALSE);
     EXPECT_FLOAT_EQ(Attribs.AlphaInterpolation, 1.f);
+}
+
+// Switch to half resolution and back to the defaults without losing the view's other settings.
+TEST(RadientPostFXParametersTest, AppliesSSAOQualityProfiles)
+{
+    using SSAO = ScreenSpaceAmbientOcclusion;
+
+    RadientSSAODesc Desc;
+    Desc.Algorithm       = RADIENT_SSAO_ALGORITHM_VBAO;
+    Desc.EffectRadius    = 2.f;
+    Desc.SliceCount      = 4;
+    Desc.SamplesPerSlice = 4;
+
+    constexpr SSAO::FEATURE_FLAGS            OtherFlags   = SSAO::FEATURE_FLAG_HALF_PRECISION_DEPTH | SSAO::FEATURE_FLAG_OCTAHEDRAL_NORMALS;
+    SSAO::FEATURE_FLAGS                      FeatureFlags = OtherFlags;
+    HLSL::ScreenSpaceAmbientOcclusionAttribs Attribs      = RadientPostFX::MakeSSAOAttribs(Desc);
+
+    SSAO::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::MAX_PERFORMANCE, Attribs, FeatureFlags);
+    EXPECT_EQ(FeatureFlags, OtherFlags | SSAO::FEATURE_FLAG_HALF_RESOLUTION);
+
+    const HLSL::ScreenSpaceAmbientOcclusionAttribs Defaults{};
+    SSAO::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::HIGH_QUALITY, Attribs, FeatureFlags);
+    EXPECT_EQ(FeatureFlags, OtherFlags);
+    EXPECT_EQ(Attribs.SliceCount, Defaults.SliceCount);
+    EXPECT_EQ(Attribs.SamplesPerSlice, Defaults.SamplesPerSlice);
+    EXPECT_EQ(Attribs.Algorithm, SSAO_ALGORITHM_VBAO);
+    EXPECT_FLOAT_EQ(Attribs.EffectRadius, Desc.EffectRadius);
 }
 
 // Verify that the cutoff and the next float fall on opposite sides of every UNORM8 boundary.

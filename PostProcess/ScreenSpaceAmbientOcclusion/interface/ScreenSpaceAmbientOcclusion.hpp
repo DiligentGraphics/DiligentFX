@@ -39,6 +39,7 @@
 
 #include "PostProcess/Common/interface/PostFXRenderTechnique.hpp"
 #include "PostProcess/Common/interface/PostFXContext.hpp"
+#include "PostProcess/Common/interface/PostFXQualityProfile.hpp"
 
 namespace Diligent
 {
@@ -82,6 +83,12 @@ public:
         /// Visibility Bitmask Ambient Occlusion (partial occlusion via a per-sector bit field).
         ALGORITHM_TYPE_VBAO = 2
     };
+
+    /// Updates only SliceCount, SamplesPerSlice and FEATURE_FLAG_HALF_RESOLUTION.
+    /// Apply the profile before calling GetRequiredResources() and PrepareResources().
+    static void ApplyQualitySettings(POST_FX_QUALITY_PROFILE                   Profile,
+                                     HLSL::ScreenSpaceAmbientOcclusionAttribs& Attribs,
+                                     FEATURE_FLAGS&                            FeatureFlags);
 
     /// Shared inputs to request from PostFXContext for the flags passed to PrepareResources().
     static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources(FEATURE_FLAGS FeatureFlags = FEATURE_FLAG_NONE)

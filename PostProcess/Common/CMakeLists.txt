@@ -16,6 +16,7 @@ set(INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXContext.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXDepthPyramidBuilder.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXMipChain.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXQualityProfile.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/interface/PostFXTextureCache.hpp"
 )
 
