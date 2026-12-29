@@ -179,6 +179,7 @@ TEST(SSAODepth, TemporalHistoryTaps)
     Check({0.5f, 0.5f, 0.5f, 0.5f}, 0.4375f, (15 * 2 + 5 * 4 + 9 * 8 + 3 * 16) / 32.f);
     Check({0.5f, 0.8f, 0.8f, 0.5f}, (15 * AO.x + 3 * AO.w) / 18, (15 * 2 + 3 * 16) / 18.f);
     Check({0.8f, 0.5f, 0.5f, 0.8f}, (5 * AO.y + 9 * AO.z) / 14, (5 * 4 + 9 * 8) / 14.f);
+    Check({0.5f, 0.5f, 0.8f, 0.8f}, (15 * AO.x + 5 * AO.y) / 20, 2.5f);
     Check({0.8f, 0.8f, 0.8f, 0.8f}, 0.25f, 1.f);
 }
 
@@ -203,11 +204,34 @@ TEST(SSAODepth, TemporalOccluderRemoval)
     EXPECT_EQ(Visibility, 0.f);
 
     Advance(1.f, 1.f / 512.f);
+    // Cap the incremented history at 16 before applying the motion factor of 0.9.
+    EXPECT_NEAR(History, 14.4f, 1e-5f);
     EXPECT_GT(Visibility, 0.f);
     EXPECT_LT(Visibility, 1.f);
     for (int Frame = 1; Frame < 8; ++Frame)
         Advance(1.f, 1.f / 512.f);
     EXPECT_EQ(Visibility, 1.f);
+}
+
+// Keep a darker neighbor across a depth edge while the receiver recovers from stale R8 history.
+TEST(SSAODepth, TemporalRecoveryAtDepthEdge)
+{
+    const Matrix<float, 4, 4> Proj       = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    float                     Visibility = 0.f;
+    float                     History    = 16.f;
+    for (int Frame = 0; Frame < 64; ++Frame)
+    {
+        const float2 Result = SSAO::ReprojectHistory({0.5f + 1.f / 512.f, 0.5f}, {0.5f, 0.8f, 0.8f, 0.5f},
+                                                     {History, 16, 16, History}, {Visibility, 0, 0, Visibility},
+                                                     {1.f, 0.5f}, Proj);
+        const float  Next   = std::round(Result.x * 255.f) / 255.f;
+        EXPECT_GE(Next, Visibility);
+        Visibility = Next;
+        History    = Result.y;
+    }
+
+    // At a 1/16 update rate, a residual of up to eight R8 levels can round away.
+    EXPECT_NEAR(Visibility, 1.f, 8.f / 255.f);
 }
 
 // Cap the contribution of previous AO (0.5) to current AO (0.25) without shortening the history.
@@ -379,7 +403,19 @@ TEST(SSAOVisibility, VBAO)
 {
     CheckVisibility({VBAO::SlopeVisibility, VBAO::ConeVisibility, VBAO::StepVisibility},
                     {VBAOFullRes::SlopeVisibility, VBAOFullRes::ConeVisibility, VBAOFullRes::StepVisibility},
-                    {20.f / 32, 55.f / 96, 68.f / 96, 78.f / 96, 78.f / 96});
+                    {20.f / 32, 55.f / 96, 71.f / 96, 78.f / 96, 78.f / 96});
+}
+
+// A coplanar sample must never mask a sector, even at oblique view angles.
+TEST(SSAOVisibility, VBAOFlatPerspectivePlane)
+{
+    const Matrix<float, 4, 4> Proj     = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 1.f, 0.125f, 4.125f, false));
+    const Matrix<float, 4, 4> Reversed = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 1.f, 4.125f, 0.125f, false));
+    for (float X = 0.5f; X < 513.f; X += 1.f)
+    {
+        ASSERT_FLOAT_EQ(VBAO::StepVisibility(Proj, X, 2.f, 0.615f), 1.f) << X;
+        ASSERT_FLOAT_EQ(VBAOFullRes::StepVisibility(Reversed, X, 2.f, 0.615f), 1.f) << X;
+    }
 }
 
 // Keep the receiver at full precision for upsampling. Only the occluder target stores UNORM16.

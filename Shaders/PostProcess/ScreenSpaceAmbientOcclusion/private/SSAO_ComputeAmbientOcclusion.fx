@@ -92,7 +92,7 @@ uint ComputeOccludedSectors(float MinHorizon, float MaxHorizon, uint OccludedBit
     return Result;
 }
 
-uint ComputeSampleOcclusion(float3 SamplePositionVS0, float3 SamplePositionVS1, float3 PositionVS, float3 ViewVS, float NSlice, float FalloffMul, float FalloffAdd, uint OccludedBitfield)
+uint ComputeSampleOcclusion(float3 SamplePositionVS0, float3 SamplePositionVS1, float3 PositionVS, float3 NormalVS, float3 ViewVS, float NSlice, float FalloffMul, float FalloffAdd, uint OccludedBitfield)
 {
     float3 DeltaPos0     = SamplePositionVS0 - PositionVS;
     float3 DeltaPos1     = SamplePositionVS1 - PositionVS;
@@ -106,9 +106,11 @@ uint ComputeSampleOcclusion(float3 SamplePositionVS0, float3 SamplePositionVS1, 
 
     FrontBack = saturate((float4(-FrontBack.xy, FrontBack.zw) - NSlice + M_HALF_PI) / M_PI);
 
-    if (Weight.x > 0.0)
+    // FastACos can move a coplanar sample just inside the hemisphere and mask a whole sector.
+    // Test the receiver's tangent plane before converting the angles to sector indices.
+    if (Weight.x > 0.0 && dot(DeltaPos0, NormalVS) > 0.0)
         OccludedBitfield = ComputeOccludedSectors(FrontBack.y, FrontBack.x, OccludedBitfield);
-    if (Weight.y > 0.0)
+    if (Weight.y > 0.0 && dot(DeltaPos1, NormalVS) > 0.0)
         OccludedBitfield = ComputeOccludedSectors(FrontBack.z, FrontBack.w, OccludedBitfield);
     return OccludedBitfield;
 }
@@ -241,7 +243,7 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
 #endif
 
 #if SSAO_ALGORITHM == SSAO_ALGORITHM_VBAO
-            uint NextBitfield = ComputeSampleOcclusion(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, NBitmask, FalloffMul, FalloffAdd, OccludedBitfield);
+            uint NextBitfield = ComputeSampleOcclusion(SamplePositionVS0, SamplePositionVS1, PositionVS, NormalVS, ViewVS, NBitmask, FalloffMul, FalloffAdd, OccludedBitfield);
             OccludedBitfield = SelfSample ? OccludedBitfield : NextBitfield;
 #else
             float2 NextHorizons = ComputeSampleHorizons(SamplePositionVS0, SamplePositionVS1, PositionVS, ViewVS, MinCosHorizons, MaxCosHorizons, FalloffMul, FalloffAdd);
