@@ -640,6 +640,13 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHistory", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
+            if (RenderAttribs.pDevice->GetDeviceInfo().IsGLDevice())
+            {
+                // OpenGL requires a mipmapped minification filter for texelFetch above the base level.
+                ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureOcclusion", Sam_PointClamp);
+                ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDepth", Sam_PointClamp);
+            }
+
             RenderTech.InitializePSO(RenderAttribs.pDevice,
                                      RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeResampledHistory",
                                      VS, PS, ResourceLayout,
