@@ -137,7 +137,7 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
 
     if (UpdateDepth)
     {
-        // History resampling uses linear filtering. Some WebGPU devices can render to R16_UNORM but cannot filter it.
+        // The AO pass binds the prefiltered depth pyramid as a filterable texture on WebGPU.
         const TextureFormatInfoExt& Unorm16          = pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM);
         const bool                  Unorm16Supported = (Unorm16.BindFlags & BIND_RENDER_TARGET) != 0 && Unorm16.Filterable;
         m_BackBufferFormats.DepthPyramid             = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
@@ -636,11 +636,9 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureOcclusion", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHistory", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
-                .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDepth", Sam_LinearClamp)
-                .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureOcclusion", Sam_PointClamp);
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
             RenderTech.InitializePSO(RenderAttribs.pDevice,
                                      RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeResampledHistory",

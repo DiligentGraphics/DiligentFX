@@ -165,6 +165,31 @@ TEST(SSAODepth, TemporalHistoryClipping)
     EXPECT_EQ(Visibility, 255.f);
 }
 
+// A 9x9 viewport yields 5x5 AO and a 2x2 first mip. Clamp the bilinear footprint at all four edges.
+TEST(SSAODepth, ResampleOddHistoryMip)
+{
+    const Matrix<float, 4, 4> Proj      = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    float                     Mip1[]    = {0.f, 0.25f, 0.75f, 1.f};
+    constexpr float           Weights[] = {0.f, 0.1f, 0.5f, 0.9f, 1.f};
+    for (int y = 0; y < 5; ++y)
+    {
+        for (int x = 0; x < 5; ++x)
+        {
+            const float Expected = 0.25f * Weights[x] + 0.75f * Weights[y];
+            EXPECT_NEAR(SSAO::ResampleHistory({x, y}, {9, 9}, 3.f, Proj, {2, 2, 1}, Mip1), Expected, 1e-6f) << x << ", " << y;
+        }
+    }
+}
+
+// A new history may request a coarser mip than a small viewport contains.
+TEST(SSAODepth, ResampleShortHistoryChain)
+{
+    const Matrix<float, 4, 4> Proj    = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    float                     LastMip = 0.75f;
+    EXPECT_FLOAT_EQ(SSAO::ResampleHistory({4, 0}, {9, 1}, 1.f, Proj, {1, 1, 2}, &LastMip), LastMip);
+    EXPECT_FLOAT_EQ(SSAO::ResampleHistory({0, 0}, {1, 1}, 1.f, Proj, {1, 1, 0}, &LastMip), LastMip);
+}
+
 // Widening the viewport at fixed pixel density must preserve both the sampling footprint and depth mip selection.
 TEST(SSAODepth, SamplingRadiusAspectRatio)
 {

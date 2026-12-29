@@ -91,6 +91,51 @@ export __extern_cpp float2 UniformTemporalOcclusion(float CurrentAO, float Previ
                                 15.0 / 16.0, 15.0, float2(CurrentAO, CurrentAO), PreviousAO);
 }
 
+// Expose one history mip. Unexpected AO loads return a value outside the valid range.
+struct HistoryTexture<T>
+{
+    T Value;
+    T* Data;
+    int3 MipInfo; // Width, height and level of the supplied mip.
+
+    T Load(int3 Coord)
+    {
+        if (Data == nullptr || Coord.z != MipInfo.z || any(Coord.xy < 0) || any(Coord.xy >= MipInfo.xy))
+            return Value;
+        return Data[Coord.y * MipInfo.x + Coord.x];
+    }
+};
+
+struct ResamplingContext
+{
+    CameraAttribs g_Camera;
+
+#define cbuffer struct
+#define Texture2D HistoryTexture
+#define SSAO_HISTORY_MAX_MIP (SSAO_DEPTH_HISTORY_CONVOLUTED_MAX_MIP - 1)
+#include "SSAO_ComputeResampledHistory.fx"
+#undef SSAO_HISTORY_MAX_MIP
+#undef Texture2D
+#undef cbuffer
+};
+
+// A front-facing plane gives every tap unit geometry weight.
+export __extern_cpp float ResampleHistory(int2 Pixel, int2 Size, float History, float4x4 Proj, int3 MipInfo, float* Occlusion)
+{
+    ResamplingContext Context = (ResamplingContext)0;
+    Context.g_Camera.f4ViewportSize = float4(float2(Size), 1.0 / float2(Size));
+    Context.g_Camera.mProj = Proj;
+    Context.g_Camera.mView = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    Context.g_TextureDepth.Value = 0.5;
+    Context.g_TextureHistory.Value = History;
+    Context.g_TextureNormal.Value = float3(0, 0, -1);
+    Context.g_TextureOcclusion = {-1.0, Occlusion, MipInfo};
+
+    ResamplingContext.FullScreenTriangleVSOutput VSOut = (ResamplingContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(float2(Pixel) + 0.5, 0, 1);
+    return Context.ComputeResampledHistoryPS(VSOut);
+}
+
 // Return both render targets from the half-resolution downsampling pass.
 export __extern_cpp float2 DownsampleDepth(int2 Pixel, int2 Size, float* Depth, uint Frame, float4x4 Proj)
 {
