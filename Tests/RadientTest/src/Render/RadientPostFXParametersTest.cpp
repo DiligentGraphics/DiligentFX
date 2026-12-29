@@ -198,6 +198,28 @@ TEST(RadientPostFXParametersTest, AppliesSSAOQualityProfiles)
     EXPECT_FLOAT_EQ(Attribs.EffectRadius, Desc.EffectRadius);
 }
 
+// Applying a preset restores sampling settings without changing the view's other SSAO controls.
+TEST(RadientPostFXParametersTest, AppliesQualityToSSAODesc)
+{
+    RadientSSAODesc Desc;
+    Desc.Enabled      = True;
+    Desc.Algorithm    = RADIENT_SSAO_ALGORITHM_HBAO;
+    Desc.EffectRadius = 2.f;
+
+    const RadientSSAODesc Original = Desc;
+    ASSERT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_MAX_PERFORMANCE, Desc), RADIENT_STATUS_OK);
+    EXPECT_TRUE(Desc.HalfResolution);
+    EXPECT_LT(Desc.SliceCount, Original.SliceCount);
+    EXPECT_LT(Desc.SamplesPerSlice, Original.SamplesPerSlice);
+
+    const RadientSSAODesc Performance = Desc;
+    EXPECT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_COUNT, Desc), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Desc, Performance);
+
+    ASSERT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_HIGH_QUALITY, Desc), RADIENT_STATUS_OK);
+    EXPECT_EQ(Desc, Original);
+}
+
 // Verify that the cutoff and the next float fall on opposite sides of every UNORM8 boundary.
 TEST(RadientPostFXParametersTest, SSRRoughnessCutoff)
 {

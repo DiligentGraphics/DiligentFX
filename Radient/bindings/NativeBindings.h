@@ -38,4 +38,14 @@ DILIGENT_BEGIN_NAMESPACE(Diligent)
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(UpdateRadientGPUResources)(IRadientEngine* pEngine,
                                                                    Bool            FlushContext);
 
+#if DILIGENT_CPP_INTERFACE
+namespace RadientBindings
+{
+/// Bindings pass descriptors by value. Return an updated copy and preserve the input.
+RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile,
+                                               const RadientSSAODesc&  Input,
+                                               RadientSSAODesc&        SSAO);
+} // namespace RadientBindings
+#endif
+
 DILIGENT_END_NAMESPACE

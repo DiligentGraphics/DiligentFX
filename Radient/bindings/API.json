@@ -16,6 +16,7 @@
       "Radient/interface/RadientBackend.h"
     ],
     "exclude": [
+      "Diligent::ApplyRadientSSAOQualitySettings",
       "Diligent::RadientDataBlobReadReleaseCallbackType",
       "Diligent::RadientDataBlobDestroyCallbackType",
       "Diligent::RadientAnimationPropertyBindingDesc",

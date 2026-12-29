@@ -107,6 +107,22 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         }
     });
 
+    test("SSAO quality settings return a copy that supports manual overrides", t => {
+        const {view, snapshot} = fixture(t);
+        const input = {Enabled: true, EffectRadius: 2, HalfResolution: false};
+        const {status, value} = api.ApplyRadientSSAOQualitySettings(
+            constants.RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED, input);
+        assert.equal(status, OK);
+        assert.equal(input.HalfResolution, false);
+        assert.equal(value.HalfResolution, true);
+        assert.equal(value.Enabled, true);
+        assert.equal(value.EffectRadius, input.EffectRadius);
+
+        value.SamplesPerSlice = 4;
+        assert.equal(view.SetSSAO(value), OK);
+        assert.deepEqual(snapshot().SSAO, value);
+    });
+
     test("SSAO resolution, slice count and samples per slice can change independently", t => {
         const {view, snapshot} = fixture(t);
         assert.equal(snapshot().SSAO.SliceCount, 3);

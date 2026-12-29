@@ -59,6 +59,12 @@ RADIENT_STATUS UpdateRadientGPUResources(IRadientEngine* pEngine, Bool FlushCont
 
 namespace RadientBindings
 {
+RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile, const RadientSSAODesc& Input, RadientSSAODesc& SSAO)
+{
+    SSAO = Input;
+    return Diligent::ApplyRadientSSAOQualitySettings(Profile, SSAO);
+}
+
 Uint64 GetMaterialDefaultByteCount(const RadientMaterialParameterDesc& Desc)
 {
     if (Desc.pDefaultValue == nullptr)

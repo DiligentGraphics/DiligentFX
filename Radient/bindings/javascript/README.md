@@ -248,6 +248,21 @@ discovered by CMake and run unchanged in Node and a browser. They check public A
 selection, metadata, marshalling, ownership, and a few connected scene operations;
 native tests remain responsible for exhaustive scene behavior.
 
+## SSAO quality profiles
+
+`ApplyRadientSSAOQualitySettings` returns a copy of the descriptor with the
+selected quality profile applied. It preserves whether SSAO is enabled. You can
+override individual settings before passing the result to `SetSSAO`.
+
+```js
+const {status, value} = api.ApplyRadientSSAOQualitySettings(
+    api.RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED, ssao);
+if (status === api.RADIENT_STATUS.RADIENT_STATUS_OK) {
+    value.Enabled = true;
+    view.SetSSAO(value);
+}
+```
+
 ## Camera and light components
 
 `SetCamera(entity, descriptor)` and `SetLight(entity, descriptor)` add or replace

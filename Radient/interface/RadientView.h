@@ -87,6 +87,32 @@ DILIGENT_TYPED_ENUM(RADIENT_DEBUG_VISUALIZATION, Uint8)
     RADIENT_DEBUG_VISUALIZATION_COUNT
 };
 
+/// Rendering quality profiles in order of increasing quality.
+/// Each effect maps these profiles to its own settings.
+DILIGENT_TYPED_ENUM(RADIENT_QUALITY_PROFILE, Uint8)
+{
+    /// Minimizes GPU work when frame time is critical, accepting more noise and less detail.
+    RADIENT_QUALITY_PROFILE_MAX_PERFORMANCE = 0,
+
+    /// Favors frame rate while retaining more detail than MAX_PERFORMANCE.
+    RADIENT_QUALITY_PROFILE_PERFORMANCE,
+
+    /// Balances image quality and GPU cost for interactive rendering.
+    RADIENT_QUALITY_PROFILE_BALANCED,
+
+    /// Favors fine detail over frame rate.
+    RADIENT_QUALITY_PROFILE_QUALITY,
+
+    /// Prioritizes image quality while keeping GPU cost below ULTRA.
+    RADIENT_QUALITY_PROFILE_HIGH_QUALITY,
+
+    /// Maximizes image quality at the highest GPU cost.
+    RADIENT_QUALITY_PROFILE_ULTRA,
+
+    /// Number of selectable profiles. Passing this value as a profile is invalid.
+    RADIENT_QUALITY_PROFILE_COUNT
+};
+
 /// Tone mapping mode.
 DILIGENT_TYPED_ENUM(RADIENT_TONE_MAPPING_MODE, Uint8)
 {
@@ -377,6 +403,18 @@ struct RadientSSAODesc
 #endif
 };
 typedef struct RadientSSAODesc RadientSSAODesc;
+
+#include "../../../DiligentCore/Primitives/interface/DefineGlobalFuncHelperMacros.h"
+
+/// Applies the selected quality profile to the descriptor in place without enabling or disabling SSAO.
+/// The caller may override individual settings before creating a view or calling SetSSAO().
+/// Returns RADIENT_STATUS_OK on success. An invalid profile or a null descriptor in C
+/// returns RADIENT_STATUS_INVALID_ARGUMENT without modifying the descriptor.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ApplyRadientSSAOQualitySettings)(
+    RADIENT_QUALITY_PROFILE Profile,
+    RadientSSAODesc REF     SSAO);
+
+#include "../../../DiligentCore/Primitives/interface/UndefGlobalFuncHelperMacros.h"
 
 /// Per-view screen-space reflection settings.
 /// Currently consumed by the Tessera render technique.

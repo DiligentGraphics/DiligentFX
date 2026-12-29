@@ -127,6 +127,21 @@ transparency. Only sRGB target views encode the output as sRGB.
 Java-created targets have no backing color view or swap chain, so passing one
 returns `RADIENT_STATUS_INVALID_ARGUMENT`.
 
+## SSAO quality profiles
+
+`ApplyRadientSSAOQualitySettings` returns a copy of the descriptor with the
+selected quality profile applied. It preserves whether SSAO is enabled. You can
+override individual settings before passing the result to `SetSSAO`.
+
+```java
+var result = ApplyRadientSSAOQualitySettings(
+    RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED, ssao);
+if (result.returnValue == RADIENT_STATUS.RADIENT_STATUS_OK) {
+    result.SSAO.Enabled = true;
+    view.SetSSAO(result.SSAO);
+}
+```
+
 ## Scene instantiation
 
 `ImportSceneWithInfo()` and `InstantiateSceneWithInfo()` return an owned

@@ -27,11 +27,29 @@
 #include "Render/RadientPostFXParameters.hpp"
 
 #include "DebugUtilities.hpp"
+#include "ScreenSpaceAmbientOcclusion.hpp"
 
 #include <cmath>
 
 namespace Diligent
 {
+
+RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile, RadientSSAODesc& SSAO)
+{
+    // Radient and PostFX use the same ordering, from maximum performance to ultra.
+    static_assert(RADIENT_QUALITY_PROFILE_COUNT == static_cast<Uint8>(POST_FX_QUALITY_PROFILE::COUNT));
+    if (Profile >= RADIENT_QUALITY_PROFILE_COUNT)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    HLSL::ScreenSpaceAmbientOcclusionAttribs   Attribs;
+    ScreenSpaceAmbientOcclusion::FEATURE_FLAGS Flags = ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE;
+    ScreenSpaceAmbientOcclusion::ApplyQualitySettings(static_cast<POST_FX_QUALITY_PROFILE>(Profile), Attribs, Flags);
+
+    SSAO.HalfResolution  = (Flags & ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION) != 0;
+    SSAO.SliceCount      = Attribs.SliceCount;
+    SSAO.SamplesPerSlice = Attribs.SamplesPerSlice;
+    return RADIENT_STATUS_OK;
+}
 
 namespace RadientPostFX
 {
@@ -202,3 +220,14 @@ DepthOfField::FEATURE_FLAGS GetDepthOfFieldFeatureFlags(const RadientDepthOfFiel
 } // namespace RadientPostFX
 
 } // namespace Diligent
+
+extern "C"
+{
+    Diligent::RADIENT_STATUS Diligent_ApplyRadientSSAOQualitySettings(Diligent::RADIENT_QUALITY_PROFILE Profile, Diligent::RadientSSAODesc* pSSAO)
+    {
+        if (pSSAO == nullptr)
+            return Diligent::RADIENT_STATUS_INVALID_ARGUMENT;
+
+        return Diligent::ApplyRadientSSAOQualitySettings(Profile, *pSSAO);
+    }
+}

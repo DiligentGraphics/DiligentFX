@@ -15,7 +15,7 @@ from configuration import load_config
 
 
 def short(name):
-    return name.removeprefix("Diligent::")
+    return name.rsplit("::", 1)[-1]
 
 
 def symbol(name):

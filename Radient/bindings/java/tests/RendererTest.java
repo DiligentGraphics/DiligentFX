@@ -130,6 +130,24 @@ public final class RendererTest {
             }
         });
 
+        run("SSAO quality settings return a copy that supports manual overrides", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                RadientSSAODesc input = new RadientSSAODesc();
+                input.Enabled = true;
+                input.EffectRadius = 2.f;
+                var result = ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED, input);
+                ok(result.returnValue);
+                equal(false, input.HalfResolution);
+                equal(true, result.SSAO.HalfResolution);
+                equal(true, result.SSAO.Enabled);
+                equal(input.EffectRadius, result.SSAO.EffectRadius);
+
+                result.SSAO.SamplesPerSlice = 4;
+                ok(f.view.SetSSAO(result.SSAO));
+                descriptorEqual(result.SSAO, f.snapshot().SSAO);
+            }
+        });
+
         run("SSAO resolution, slice count and samples per slice can change independently", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientSSAODesc ssao = new RadientSSAODesc();
