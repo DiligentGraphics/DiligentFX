@@ -144,6 +144,27 @@ TEST(SSAODepth, TemporalStabilityFactor)
     Check(0.9f, 3.f, 0.4375f);
 }
 
+// A stationary receiver must recover from stale R8 history even at maximum history length.
+TEST(SSAODepth, TemporalHistoryClipping)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+
+    // Half the outlier survives clipping and contributes with the usual 15/16 weight.
+    const float2 Lit      = SSAO::UniformTemporalOcclusion(1.f, 0.5f, Proj);
+    const float2 Occluded = SSAO::UniformTemporalOcclusion(0.f, 0.5f, Proj);
+    EXPECT_FLOAT_EQ(Lit.x, 1.f - 0.25f * 15.f / 16.f);
+    EXPECT_FLOAT_EQ(Occluded.x, 0.25f * 15.f / 16.f);
+    EXPECT_FLOAT_EQ(Lit.y, 16.f);
+    EXPECT_FLOAT_EQ(Occluded.y, 16.f);
+
+    float Visibility = 247.f;
+    for (int Frame = 0; Frame < 4; ++Frame)
+    {
+        Visibility = std::round(SSAO::UniformTemporalOcclusion(1.f, Visibility / 255.f, Proj).x * 255.f);
+    }
+    EXPECT_EQ(Visibility, 255.f);
+}
+
 // Widening the viewport at fixed pixel density must preserve both the sampling footprint and depth mip selection.
 TEST(SSAODepth, SamplingRadiusAspectRatio)
 {

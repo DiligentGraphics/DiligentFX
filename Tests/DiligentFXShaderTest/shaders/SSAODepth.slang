@@ -42,10 +42,9 @@ struct TemporalContext
 #undef cbuffer
 #undef Texture2D
 
-// Reproject the first pixel of a 2x2 AO buffer. Keep the old AO inside the current
-// neighborhood range so variance rejection cannot hide an invalid reprojection.
-export __extern_cpp float2 TemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float PrevDepth, bool Reset,
-                                            float4x4 Proj, float StabilityFactor, float PrevHistory)
+// Reproject the first pixel of a 2x2 AO buffer.
+float2 RunTemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float PrevDepth, bool Reset,
+                            float4x4 Proj, float StabilityFactor, float PrevHistory, float2 CurrentAO, float PreviousAO)
 {
     TemporalContext Context = (TemporalContext)0;
     Context.g_CurrCamera.f4ViewportSize = float4(4, 4, 0.25, 0.25);
@@ -53,8 +52,8 @@ export __extern_cpp float2 TemporalOcclusion(float2 PrevLocation, float Reprojec
     Context.g_SSAOAttribs.ResetAccumulation = Reset;
     Context.g_SSAOAttribs.TemporalStabilityFactor = StabilityFactor;
 
-    float CurrAO[4] = {0.25, 0.75, 0.75, 0.25};
-    float PrevAO[4] = {0.5, 0.5, 0.5, 0.5};
+    float CurrAO[4] = {CurrentAO.x, CurrentAO.y, CurrentAO.y, CurrentAO.x};
+    float PrevAO[4] = {PreviousAO, PreviousAO, PreviousAO, PreviousAO};
     float History[4] = {PrevHistory, PrevHistory, PrevHistory, PrevHistory};
     float CurrDepths[16];
     float PrevDepths[16];
@@ -76,6 +75,20 @@ export __extern_cpp float2 TemporalOcclusion(float2 PrevLocation, float Reprojec
     VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
     TemporalContext.PSOutput Output = Context.ComputeTemporalAccumulationPS(VSOut);
     return float2(Output.Occlusion, Output.History);
+}
+
+// Keep the old AO inside the current neighborhood range so clipping cannot hide an invalid reprojection.
+export __extern_cpp float2 TemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float PrevDepth, bool Reset,
+                                            float4x4 Proj, float StabilityFactor, float PrevHistory)
+{
+    return RunTemporalOcclusion(PrevLocation, ReprojectedDepth, PrevDepth, Reset, Proj,
+                                StabilityFactor, PrevHistory, float2(0.25, 0.75), 0.5);
+}
+
+export __extern_cpp float2 UniformTemporalOcclusion(float CurrentAO, float PreviousAO, float4x4 Proj)
+{
+    return RunTemporalOcclusion(float2(0.5, 0.5), 0.5, 0.5, false, Proj,
+                                15.0 / 16.0, 15.0, float2(CurrentAO, CurrentAO), PreviousAO);
 }
 
 // Return both render targets from the half-resolution downsampling pass.
