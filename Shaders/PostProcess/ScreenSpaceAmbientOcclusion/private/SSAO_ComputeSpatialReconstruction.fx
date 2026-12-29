@@ -64,8 +64,14 @@ float ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut) : SV_T
     float History = LoadHistory(int2(Position.xy));
     float Depth = LoadDepth(int2(Position.xy));
     float AccumulationFactor = pow(abs((History - 1.0) / float(SSAO_OCCLUSION_HISTORY_MAX_FRAMES_WITH_DENOISING)), 0.2);
-    
-    if (IsBackground(Depth) || AccumulationFactor >= 1.0)
+    float Radius = g_SSAOAttribs.SpatialReconstructionRadius * (1.0 - saturate(AccumulationFactor));
+#if SSAO_OPTION_HALF_RESOLUTION
+    // The reconstruction radius is specified in display pixels.
+    Radius *= 0.5;
+#endif
+
+    // Below half a texel, all rotated Poisson taps land on the center pixel.
+    if (IsBackground(Depth) || abs(Radius) < 0.5)
         return lerp(1.0, LoadOcclusion(int2(Position.xy)), g_SSAOAttribs.AlphaInterpolation);
 
     float2 InvSize = GetInvOcclusionSize(g_Camera.f4ViewportSize);
@@ -73,11 +79,6 @@ float ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut) : SV_T
     float3 PositionVS = ScreenXYDepthToViewSpace(PositionSS, g_Camera.mProj);
     float3 NormalVS = mul(float4(LoadNormalWS(int2(Position.xy)), 0.0), g_Camera.mView).xyz;
     float4 Rotator = ComputeBlurKernelRotation(uint2(Position.xy), g_Camera.uiFrameIndex);
-    float Radius = lerp(0.0, g_SSAOAttribs.SpatialReconstructionRadius, 1.0 - saturate(AccumulationFactor));
-#if SSAO_OPTION_HALF_RESOLUTION
-    // The reconstruction radius is specified in display pixels.
-    Radius *= 0.5;
-#endif
     float PlaneNormalFactor = 10.0 / (1.0 + DepthToCameraZ(Depth, g_Camera.mProj));
    
     float OcclusionSum = 0.0;
