@@ -184,7 +184,10 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
         
         bool IsInsideRange = OcclusionMin < Reprojection.Occlusion && Reprojection.Occlusion < OcclusionMax;
         Output.History = IsInsideRange ? Reprojection.History : max(1.0, MotionFactor * Reprojection.History);
-        Output.Occlusion = lerp(Reprojection.Occlusion, Output.Occlusion, rcp(Output.History));
+
+        // Limit the history weight without changing the history length used by the denoiser.
+        float CurrentWeight = max(rcp(Output.History), 1.0 - g_SSAOAttribs.TemporalStabilityFactor);
+        Output.Occlusion = lerp(Reprojection.Occlusion, Output.Occlusion, CurrentWeight);
     }
     return Output;
 }

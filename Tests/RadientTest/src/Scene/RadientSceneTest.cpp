@@ -2020,7 +2020,7 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(DefaultSSAO.EffectFalloffRange, 0.615f);
     EXPECT_EQ(DefaultSSAO.RadiusMultiplier, 1.457f);
     EXPECT_EQ(DefaultSSAO.DepthMIPSamplingOffset, 3.3f);
-    EXPECT_EQ(DefaultSSAO.TemporalStabilityFactor, 0.9f);
+    EXPECT_EQ(DefaultSSAO.TemporalStabilityFactor, 15.f / 16.f);
     EXPECT_EQ(DefaultSSAO.SpatialReconstructionRadius, 4.f);
     EXPECT_EQ(DefaultSSAO.BitmaskThickness, 0.5f);
     EXPECT_EQ(DefaultSSAO.SliceCount, 3u);

@@ -915,7 +915,7 @@
     "Diligent::RadientSSAODesc::SamplesPerSlice": {"default": "3", "kind": "field", "type": "uint:32"},
     "Diligent::RadientSSAODesc::SliceCount": {"default": "3", "kind": "field", "type": "uint:32"},
     "Diligent::RadientSSAODesc::SpatialReconstructionRadius": {"default": "4.f", "kind": "field", "type": "float:32"},
-    "Diligent::RadientSSAODesc::TemporalStabilityFactor": {"default": "0.9f", "kind": "field", "type": "float:32"},
+    "Diligent::RadientSSAODesc::TemporalStabilityFactor": {"default": "15.f / 16.f", "kind": "field", "type": "float:32"},
     "Diligent::RadientSSRDesc": {"bases": [], "kind": "record"},
     "Diligent::RadientSSRDesc::BilateralCleanupSpatialSigmaFactor": {"default": "0.9f", "kind": "field", "type": "float:32"},
     "Diligent::RadientSSRDesc::DepthBufferThickness": {"default": "0.025f", "kind": "field", "type": "float:32"},

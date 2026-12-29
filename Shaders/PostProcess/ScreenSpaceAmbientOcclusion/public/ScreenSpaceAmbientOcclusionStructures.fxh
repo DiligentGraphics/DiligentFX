@@ -79,8 +79,8 @@ struct ScreenSpaceAmbientOcclusionAttribs
     // Controls the main trade-off between performance (memory bandwidth) and quality (temporal stability is the first affected, thin objects next)
     float DepthMIPSamplingOffset      DEFAULT_VALUE(3.3f);
 
-    // The value is responsible for interpolating between the current and previous frame
-    float TemporalStabilityFactor     DEFAULT_VALUE(0.9f);
+    // Maximum weight of reprojected occlusion in the temporal blend, in the [0, 1] range.
+    float TemporalStabilityFactor     DEFAULT_VALUE(15.f / 16.f);
 
     // Controls the kernel size in the spatial reconstruction step. Increasing the value increases the deviation from the ground truth but reduces the noise
     float SpatialReconstructionRadius DEFAULT_VALUE(4.0f);

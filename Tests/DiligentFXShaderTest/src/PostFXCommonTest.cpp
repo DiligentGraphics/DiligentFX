@@ -97,13 +97,13 @@ TEST(SSAODepth, TemporalReprojectionBounds)
     const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
     for (const float2& Location : {float2{-0.25f, 0.5f}, float2{2.f, 0.5f}, float2{0.5f, -0.25f}, float2{0.5f, 2.f}})
     {
-        const float2 Result = SSAO::TemporalOcclusion(Location, 0.5f, 0.5f, false, Proj);
+        const float2 Result = SSAO::TemporalOcclusion(Location, 0.5f, 0.5f, false, Proj, 0.9f, 3.f);
         EXPECT_FLOAT_EQ(Result.x, 0.25f);
         EXPECT_FLOAT_EQ(Result.y, 1.f);
     }
     for (const float2& Location : {float2{0.25f, 0.25f}, float2{1.75f, 1.75f}})
     {
-        const float2 Result = SSAO::TemporalOcclusion(Location, 0.5f, 0.5f, false, Proj);
+        const float2 Result = SSAO::TemporalOcclusion(Location, 0.5f, 0.5f, false, Proj, 0.9f, 3.f);
         EXPECT_FLOAT_EQ(Result.x, 0.4375f);
         EXPECT_FLOAT_EQ(Result.y, 4.f);
     }
@@ -117,14 +117,31 @@ TEST(SSAODepth, TemporalReprojectionDepth)
     {
         for (bool Reset : {false, true})
         {
-            const float2 Result = SSAO::TemporalOcclusion({0.5f, 0.5f}, Depth, std::clamp(Depth, 0.0001f, 0.9999f), Reset, Proj);
+            const float2 Result = SSAO::TemporalOcclusion({0.5f, 0.5f}, Depth, std::clamp(Depth, 0.0001f, 0.9999f), Reset, Proj, 0.9f, 3.f);
             EXPECT_FLOAT_EQ(Result.x, 0.25f);
             EXPECT_FLOAT_EQ(Result.y, 1.f);
         }
     }
-    const float2 Reset = SSAO::TemporalOcclusion({0.5f, 0.5f}, 0.5f, 0.5f, true, Proj);
+    const float2 Reset = SSAO::TemporalOcclusion({0.5f, 0.5f}, 0.5f, 0.5f, true, Proj, 0.9f, 3.f);
     EXPECT_FLOAT_EQ(Reset.x, 0.25f);
     EXPECT_FLOAT_EQ(Reset.y, 1.f);
+}
+
+// Cap the contribution of previous AO (0.5) to current AO (0.25) without shortening the history.
+TEST(SSAODepth, TemporalStabilityFactor)
+{
+    const Matrix<float, 4, 4> Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    const auto                Check = [&](float StabilityFactor, float PrevHistory, float ExpectedAO) {
+        const float2 Result = SSAO::TemporalOcclusion({0.5f, 0.5f}, 0.5f, 0.5f, false, Proj, StabilityFactor, PrevHistory);
+        EXPECT_FLOAT_EQ(Result.x, ExpectedAO);
+        EXPECT_FLOAT_EQ(Result.y, PrevHistory + 1.f);
+    };
+    Check(0.f, 15.f, 0.25f);
+    Check(0.5f, 15.f, 0.375f);
+    Check(0.9f, 15.f, 0.475f);
+    Check(15.f / 16.f, 15.f, 0.484375f);
+    Check(1.f, 15.f, 0.484375f);
+    Check(0.9f, 3.f, 0.4375f);
 }
 
 // Widening the viewport at fixed pixel density must preserve both the sampling footprint and depth mip selection.

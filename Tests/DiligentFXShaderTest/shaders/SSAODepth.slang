@@ -44,16 +44,18 @@ struct TemporalContext
 
 // Reproject the first pixel of a 2x2 AO buffer. Keep the old AO inside the current
 // neighborhood range so variance rejection cannot hide an invalid reprojection.
-export __extern_cpp float2 TemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float PrevDepth, bool Reset, float4x4 Proj)
+export __extern_cpp float2 TemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float PrevDepth, bool Reset,
+                                            float4x4 Proj, float StabilityFactor, float PrevHistory)
 {
     TemporalContext Context = (TemporalContext)0;
     Context.g_CurrCamera.f4ViewportSize = float4(4, 4, 0.25, 0.25);
     Context.g_PrevCamera.mProj = Proj;
     Context.g_SSAOAttribs.ResetAccumulation = Reset;
+    Context.g_SSAOAttribs.TemporalStabilityFactor = StabilityFactor;
 
     float CurrAO[4] = {0.25, 0.75, 0.75, 0.25};
     float PrevAO[4] = {0.5, 0.5, 0.5, 0.5};
-    float History[4] = {3, 3, 3, 3};
+    float History[4] = {PrevHistory, PrevHistory, PrevHistory, PrevHistory};
     float CurrDepths[16];
     float PrevDepths[16];
     float2 Motion[16];

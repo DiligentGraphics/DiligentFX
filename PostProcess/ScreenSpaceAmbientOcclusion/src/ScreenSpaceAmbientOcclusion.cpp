@@ -332,7 +332,7 @@ bool ScreenSpaceAmbientOcclusion::UpdateUI(HLSL::ScreenSpaceAmbientOcclusionAttr
 
     if (ImGui::SliderFloat("Temporal Stability Factor", &SSAOAttribs.TemporalStabilityFactor, 0.0, 1.0))
         AttribsChanged = true;
-    ImGui::HelpMarker("Controls the interpolation between the current and previous frames");
+    ImGui::HelpMarker("Limits the weight of previous frames in the temporal blend. Zero uses only the current frame.");
 
     if (ImGui::SliderFloat("Spatial Reconstruction", &SSAOAttribs.SpatialReconstructionRadius, 0.0, 8.0))
         AttribsChanged = true;

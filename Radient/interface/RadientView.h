@@ -338,8 +338,8 @@ struct RadientSSAODesc
     /// Depth-mip sampling offset controlling the bandwidth and quality tradeoff.
     Float32 DepthMIPSamplingOffset DEFAULT_INITIALIZER(3.3f);
 
-    /// Historical-frame contribution, in the [0, 1] range.
-    Float32 TemporalStabilityFactor DEFAULT_INITIALIZER(0.9f);
+    /// Maximum weight of reprojected occlusion in the temporal blend, in the [0, 1] range.
+    Float32 TemporalStabilityFactor DEFAULT_INITIALIZER(15.f / 16.f);
 
     /// Spatial reconstruction kernel radius.
     Float32 SpatialReconstructionRadius DEFAULT_INITIALIZER(4.f);
