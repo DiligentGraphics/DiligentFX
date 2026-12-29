@@ -52,6 +52,41 @@ namespace SSAO16
 #include <SSAODepthUNorm16.inc>
 }
 
+namespace GTAO
+{
+#include <GTAO.inc>
+}
+
+namespace HBAO
+{
+#include <HBAO.inc>
+}
+
+namespace VBAO
+{
+#include <VBAO.inc>
+}
+
+namespace GTAOFullRes
+{
+#include <GTAOFullResReversedDepth.inc>
+}
+
+namespace HBAOFullRes
+{
+#include <HBAOFullResReversedDepth.inc>
+}
+
+namespace VBAOFullRes
+{
+#include <VBAOFullResReversedDepth.inc>
+}
+
+namespace VBAO16
+{
+#include <VBAOUNorm16.inc>
+}
+
 namespace SSR
 {
 #include <SSRIntersection.inc>
@@ -125,6 +160,54 @@ TEST(SSAODepth, TemporalReprojectionDepth)
     const float2 Reset = SSAO::TemporalOcclusion({0.5f, 0.5f}, 0.5f, 0.5f, true, Proj, 0.9f, 3.f);
     EXPECT_FLOAT_EQ(Reset.x, 0.25f);
     EXPECT_FLOAT_EQ(Reset.y, 1.f);
+}
+
+// Fractional motion gives the four taps weights (15, 5, 9, 3) / 32. Only matching
+// depths should contribute to the normalized AO and the incremented history length.
+TEST(SSAODepth, TemporalHistoryTaps)
+{
+    const Matrix<float, 4, 4> Proj    = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    const float4              History = {1, 3, 7, 15};
+    // Keep every tap inside the variance bounds so clipping cannot mask a sampling error.
+    const float4 AO    = {0.375f, 0.4375f, 0.5f, 0.5625f};
+    const auto   Check = [&](float4 Depth, float ExpectedAO, float ExpectedHistory) {
+        const float2 Result = SSAO::ReprojectHistory({0.75f, 0.875f}, Depth, History, AO, {0.25f, 0.75f}, Proj);
+        EXPECT_NEAR(Result.y, ExpectedHistory, 1e-5f);
+        EXPECT_NEAR(Result.x, ExpectedAO + (0.25f - ExpectedAO) / ExpectedHistory, 1e-6f);
+    };
+
+    Check({0.5f, 0.5f, 0.5f, 0.5f}, 0.4375f, (15 * 2 + 5 * 4 + 9 * 8 + 3 * 16) / 32.f);
+    Check({0.5f, 0.8f, 0.8f, 0.5f}, (15 * AO.x + 3 * AO.w) / 18, (15 * 2 + 3 * 16) / 18.f);
+    Check({0.8f, 0.5f, 0.5f, 0.8f}, (5 * AO.y + 9 * AO.z) / 14, (5 * 4 + 9 * 8) / 14.f);
+    Check({0.8f, 0.8f, 0.8f, 0.8f}, 0.25f, 1.f);
+}
+
+// Accumulate a dark receiver to the history limit, then remove the occluder and
+// reproject across a depth edge. Feed the stored R8 visibility into each next frame.
+TEST(SSAODepth, TemporalOccluderRemoval)
+{
+    const Matrix<float, 4, 4> Proj       = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 1, 10, false));
+    float                     Visibility = 0.f;
+    float                     History    = 0.f;
+    const auto                Advance    = [&](float Current, float Motion) {
+        const float2 Result = SSAO::ReprojectHistory({0.5f + Motion, 0.5f}, {0.5f, 0.8f, 0.5f, 0.8f},
+                                                     {History, 16, History, 16}, {Visibility, 0, Visibility, 0},
+                                                     {Current, Current}, Proj);
+        Visibility          = std::round(Result.x * 255.f) / 255.f;
+        History             = Result.y;
+    };
+
+    for (int Frame = 0; Frame < 16; ++Frame)
+        Advance(0.f, 0.f);
+    EXPECT_EQ(History, 16.f);
+    EXPECT_EQ(Visibility, 0.f);
+
+    Advance(1.f, 1.f / 512.f);
+    EXPECT_GT(Visibility, 0.f);
+    EXPECT_LT(Visibility, 1.f);
+    for (int Frame = 1; Frame < 8; ++Frame)
+        Advance(1.f, 1.f / 512.f);
+    EXPECT_EQ(Visibility, 1.f);
 }
 
 // Cap the contribution of previous AO (0.5) to current AO (0.25) without shortening the history.
@@ -205,7 +288,7 @@ TEST(SSAODepth, SamplingRadiusAspectRatio)
                 Diligent::float4x4::Ortho(4 * Aspect, 4, 1, 10, false);
 
             float3 Extent{};
-            SSAO::SamplingExtent({Width, Height}, ToShaderMatrix(Proj), &Extent);
+            GTAO::SamplingExtent({Width, Height}, ToShaderMatrix(Proj), &Extent);
             return float3{Extent.x * Width, Extent.y * Height, Extent.z};
         };
         const float3 Square = GetExtent(258.f);
@@ -221,16 +304,82 @@ TEST(SSAODepth, SamplingRadiusAspectRatio)
 TEST(SSAODepth, HorizonAngleRounding)
 {
     const float Cosine = std::nextafter(1.f, 2.f);
-    EXPECT_FLOAT_EQ(SSAO::HorizonAngle(+Cosine), 0.f);
-    EXPECT_FLOAT_EQ(SSAO::HorizonAngle(-Cosine), Diligent::PI_F);
+    EXPECT_FLOAT_EQ(GTAO::HorizonAngle(+Cosine), 0.f);
+    EXPECT_FLOAT_EQ(GTAO::HorizonAngle(-Cosine), Diligent::PI_F);
 }
 
-// A slope must not occlude itself, but a closer surface in the same texel must still cast occlusion.
-TEST(SSAODepth, BitmaskSelfOcclusion)
+struct VisibilityShader
 {
-    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 0.125f, 4.125f, false));
-    EXPECT_FLOAT_EQ(SSAO::BitmaskVisibility(0.5f, 0.5f, Proj), 1.f);
-    EXPECT_LT(SSAO::BitmaskVisibility(0.5f, 0.495f, Proj), 1.f);
+    decltype(&GTAO::SlopeVisibility) Slope;
+    decltype(&GTAO::ConeVisibility)  Cone;
+    decltype(&GTAO::StepVisibility)  Step;
+};
+
+struct VisibilityReference
+{
+    float Cone;
+    float Step;
+    float PerspectiveStep;
+    float DistantStep;
+    float SharpCutoff;
+};
+
+// Step references use independent view-space reconstruction and numerical integration
+// with exact acos. Allow for the shader's FastACos approximation and surface offset.
+void CheckVisibility(const VisibilityShader& HalfRes, const VisibilityShader& FullRes, const VisibilityReference& Expected)
+{
+    for (bool Reversed : {false, true})
+    {
+        SCOPED_TRACE(Reversed ? "Full resolution, reversed depth" : "Half resolution, conventional depth");
+        const VisibilityShader&   Shader = Reversed ? FullRes : HalfRes;
+        const float               NearZ  = Reversed ? 4.125f : 0.125f;
+        const float               FarZ   = Reversed ? 0.125f : 4.125f;
+        const Matrix<float, 4, 4> Ortho  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, NearZ, FarZ, false));
+        const Matrix<float, 4, 4> Persp  = ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 1.f, NearZ, FarZ, false));
+
+        // A flat plane and an inclined receiver sampling its own texel remain unoccluded.
+        EXPECT_FLOAT_EQ(Shader.Cone(Ortho, 0.f), 1.f);
+        EXPECT_NEAR(Shader.Slope(0.5f, 0.5f, Ortho), 1.f, 0.005f);
+        if (!Reversed)
+        {
+            // Half-resolution depth may also contain a thin foreground occluder in this texel.
+            EXPECT_LT(Shader.Slope(0.5f, 0.495f, Ortho), 0.1f);
+        }
+
+        // A 60-degree horizon in every direction, then a one-sided step at Z = 1.5.
+        EXPECT_NEAR(Shader.Cone(Ortho, 1.f / std::sqrt(3.f)), Expected.Cone, 0.01f);
+        EXPECT_NEAR(Shader.Step(Ortho, 256.5f, 1.5f, 0.615f), Expected.Step, 0.005f);
+        EXPECT_NEAR(Shader.Step(Persp, 64.5f, 1.5f, 0.615f), Expected.PerspectiveStep, 0.005f);
+
+        // The host maps zero falloff to 0.001. A step 1.75 units away is outside the 1.457 radius.
+        EXPECT_NEAR(Shader.Step(Ortho, 256.5f, 0.8f, 0.615f), Expected.DistantStep, 0.005f);
+        EXPECT_NEAR(Shader.Step(Ortho, 256.5f, 0.8f, 0.001f), Expected.SharpCutoff, 0.005f);
+        EXPECT_FLOAT_EQ(Shader.Step(Ortho, 256.5f, 0.25f, 0.001f), 1.f);
+    }
+}
+
+// Cosine weighting gives sin(60 degrees) squared for the cone.
+TEST(SSAOVisibility, GTAO)
+{
+    CheckVisibility({GTAO::SlopeVisibility, GTAO::ConeVisibility, GTAO::StepVisibility},
+                    {GTAOFullRes::SlopeVisibility, GTAOFullRes::ConeVisibility, GTAOFullRes::StepVisibility},
+                    {0.75f, 0.56992f, 0.83786f, 0.96474f, 0.51347f});
+}
+
+// Uniform integration gives 1 - cos(60 degrees) for the cone.
+TEST(SSAOVisibility, HBAO)
+{
+    CheckVisibility({HBAO::SlopeVisibility, HBAO::ConeVisibility, HBAO::StepVisibility},
+                    {HBAOFullRes::SlopeVisibility, HBAOFullRes::ConeVisibility, HBAOFullRes::StepVisibility},
+                    {0.5f, 0.53786f, 0.74392f, 0.86770f, 0.50683f});
+}
+
+// The cone masks six sectors on each side. VBAO uses a binary distance cutoff.
+TEST(SSAOVisibility, VBAO)
+{
+    CheckVisibility({VBAO::SlopeVisibility, VBAO::ConeVisibility, VBAO::StepVisibility},
+                    {VBAOFullRes::SlopeVisibility, VBAOFullRes::ConeVisibility, VBAOFullRes::StepVisibility},
+                    {20.f / 32, 55.f / 96, 68.f / 96, 78.f / 96, 78.f / 96});
 }
 
 // Keep the receiver at full precision for upsampling. Only the occluder target stores UNORM16.
@@ -242,11 +391,11 @@ TEST(SSAODepth, QuantizedOccluder)
     const float2 Sample = SSAO16::DownsampleDepth({0, 0}, {2, 2}, Depth, 0, Proj);
     EXPECT_FLOAT_EQ(Sample.x, 0.25f);
     EXPECT_FLOAT_EQ(Sample.y, 16384.f / 65535.f);
-    EXPECT_FLOAT_EQ(SSAO16::BitmaskVisibility(Sample.x, Sample.y, Proj), 1.f);
+    EXPECT_FLOAT_EQ(VBAO16::SlopeVisibility(Sample.x, Sample.y, Proj), 1.f);
 
     // A one-ULP difference on readback represents the same code. The next closer code does not.
-    EXPECT_FLOAT_EQ(SSAO16::BitmaskVisibility(Sample.x, std::nextafter(Sample.y, 1.f), Proj), 1.f);
-    EXPECT_LT(SSAO16::BitmaskVisibility(Sample.x, 16383.f / 65535.f, Proj), 1.f);
+    EXPECT_FLOAT_EQ(VBAO16::SlopeVisibility(Sample.x, std::nextafter(Sample.y, 1.f), Proj), 1.f);
+    EXPECT_LT(VBAO16::SlopeVisibility(Sample.x, 16383.f / 65535.f, Proj), 1.f);
 }
 
 // A one-pixel rail must be sampled equally on either side of a block. Adjacent

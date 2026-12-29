@@ -43,8 +43,8 @@ struct TemporalContext
 #undef Texture2D
 
 // Reproject the first pixel of a 2x2 AO buffer.
-float2 RunTemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float PrevDepth, bool Reset,
-                            float4x4 Proj, float StabilityFactor, float PrevHistory, float2 CurrentAO, float PreviousAO)
+float2 RunTemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float4 PrevDepth, bool Reset,
+                            float4x4 Proj, float StabilityFactor, float4 PrevHistory, float2 CurrentAO, float4 PreviousAO)
 {
     TemporalContext Context = (TemporalContext)0;
     Context.g_CurrCamera.f4ViewportSize = float4(4, 4, 0.25, 0.25);
@@ -53,16 +53,21 @@ float2 RunTemporalOcclusion(float2 PrevLocation, float ReprojectedDepth, float P
     Context.g_SSAOAttribs.TemporalStabilityFactor = StabilityFactor;
 
     float CurrAO[4] = {CurrentAO.x, CurrentAO.y, CurrentAO.y, CurrentAO.x};
-    float PrevAO[4] = {PreviousAO, PreviousAO, PreviousAO, PreviousAO};
-    float History[4] = {PrevHistory, PrevHistory, PrevHistory, PrevHistory};
+    float PrevAO[4] = {PreviousAO.x, PreviousAO.y, PreviousAO.z, PreviousAO.w};
+    float History[4] = {PrevHistory.x, PrevHistory.y, PrevHistory.z, PrevHistory.w};
     float CurrDepths[16];
     float PrevDepths[16];
     float2 Motion[16];
-    for (int i = 0; i < 16; ++i)
+    // Each half-resolution history tap covers a 2x2 block of full-resolution depth.
+    for (int y = 0; y < 4; ++y)
     {
-        CurrDepths[i] = ReprojectedDepth;
-        PrevDepths[i] = PrevDepth;
-        Motion[i] = (0.5 - PrevLocation) / (2.0 * F3NDC_XYZ_TO_UVD_SCALE.xy);
+        for (int x = 0; x < 4; ++x)
+        {
+            int i = 4 * y + x;
+            CurrDepths[i] = ReprojectedDepth;
+            PrevDepths[i] = PrevDepth[2 * (y / 2) + x / 2];
+            Motion[i] = (0.5 - PrevLocation) / (2.0 * F3NDC_XYZ_TO_UVD_SCALE.xy);
+        }
     }
     Context.g_TextureCurrOcclusion = {&CurrAO[0], 2};
     Context.g_TexturePrevOcclusion = {&PrevAO[0], 2};
@@ -89,6 +94,12 @@ export __extern_cpp float2 UniformTemporalOcclusion(float CurrentAO, float Previ
 {
     return RunTemporalOcclusion(float2(0.5, 0.5), 0.5, 0.5, false, Proj,
                                 15.0 / 16.0, 15.0, float2(CurrentAO, CurrentAO), PreviousAO);
+}
+
+export __extern_cpp float2 ReprojectHistory(float2 PrevLocation, float4 Depth, float4 History, float4 Occlusion,
+                                           float2 CurrentAO, float4x4 Proj)
+{
+    return RunTemporalOcclusion(PrevLocation, 0.5, Depth, false, Proj, 15.0 / 16.0, History, CurrentAO, Occlusion);
 }
 
 // Expose one history mip. Unexpected AO loads return a value outside the valid range.
@@ -180,87 +191,4 @@ export __extern_cpp float UpsampleOcclusion(int2 Pixel, float* Depth, float* Occ
     UpsamplingContext.FullScreenTriangleVSOutput VSOut = (UpsamplingContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(float2(Pixel) + 0.5, 0, 1);
     return Context.ComputeBilateralUpsamplingPS(VSOut);
-}
-
-struct ConstantTexture<T>
-{
-    T       Value;
-    float3* MaxSample;
-
-    T Load(int3 Coord) { return Value; }
-    T SampleLevel(int Sampler, float2 UV, float Level)
-    {
-        if (MaxSample != nullptr)
-        {
-            *MaxSample = max(*MaxSample, float3(abs(UV - 0.5), Level));
-        }
-        return Value;
-    }
-};
-
-struct OcclusionContext
-{
-    CameraAttribs                     g_Camera;
-    ScreenSpaceAmbientOcclusionAttribs g_SSAOAttribs;
-
-#define cbuffer struct
-#define Texture2D ConstantTexture
-#define SamplerState int
-#define SSAO_ALGORITHM SSAO_ALGORITHM_VBAO
-#define discard return 2.0 // Make an unexpected background discard fail the test.
-#include "SSAO_ComputeAmbientOcclusion.fx"
-#undef discard
-#undef SSAO_ALGORITHM
-#undef SamplerState
-#undef Texture2D
-#undef cbuffer
-};
-
-export __extern_cpp float HorizonAngle(float Cosine)
-{
-    OcclusionContext Context = (OcclusionContext)0;
-    return Context.FastACos(Cosine);
-}
-
-OcclusionContext MakeOcclusionContext(float2 Size, float4x4 Proj)
-{
-    OcclusionContext Context = (OcclusionContext)0;
-    Context.g_Camera.f4ViewportSize = float4(Size, 1.0 / Size);
-    Context.g_Camera.mProj = Proj;
-    Context.g_Camera.mView = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-    Context.g_SSAOAttribs.RadiusMultiplier = 1.457;
-    Context.g_SSAOAttribs.EffectFalloffRange = 0.615;
-    Context.g_SSAOAttribs.DepthMIPSamplingOffset = 3.3;
-    Context.g_SSAOAttribs.BitmaskThickness = 0.5;
-    Context.g_TextureBlueNoise.Value = float2(0.25, 0.5);
-    return Context;
-}
-
-// Record the largest UV offsets and the coarsest depth mip requested at the view center.
-export __extern_cpp void SamplingExtent(float2 Size, float4x4 Proj, float3* MaxSample)
-{
-    OcclusionContext Context = MakeOcclusionContext(Size, Proj);
-    Context.g_SSAOAttribs.EffectRadius = 1.0;
-    Context.g_TextureNormal.Value = float3(0, 0, -1);
-    Context.g_TextureHalfDepth.Value = CameraZToDepth(2.0, Proj);
-    Context.g_TexturePrefilteredDepth.Value = Context.g_TextureHalfDepth.Value;
-    Context.g_TexturePrefilteredDepth.MaxSample = MaxSample;
-
-    OcclusionContext.FullScreenTriangleVSOutput VSOut = (OcclusionContext.FullScreenTriangleVSOutput)0;
-    VSOut.f4PixelPos = float4(0.5 * float2(GetOcclusionSize(Size)), 0, 1);
-    Context.ComputeAmbientOcclusionPS(VSOut);
-}
-
-// The sample radius keeps both taps in one texel of a 45-degree plane.
-export __extern_cpp float BitmaskVisibility(float Receiver, float Occluder, float4x4 Proj)
-{
-    OcclusionContext Context = MakeOcclusionContext(float2(64, 64), Proj);
-    Context.g_SSAOAttribs.EffectRadius = 0.04;
-    Context.g_TextureNormal.Value = normalize(float3(1, 0, -1));
-    Context.g_TextureHalfDepth.Value = Receiver;
-    Context.g_TexturePrefilteredDepth.Value = Occluder;
-
-    OcclusionContext.FullScreenTriangleVSOutput VSOut = (OcclusionContext.FullScreenTriangleVSOutput)0;
-    VSOut.f4PixelPos = float4(16.5, 16.5, 0, 1);
-    return Context.ComputeAmbientOcclusionPS(VSOut);
 }
