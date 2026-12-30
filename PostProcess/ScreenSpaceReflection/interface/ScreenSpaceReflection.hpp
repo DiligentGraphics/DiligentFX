@@ -31,6 +31,7 @@
 
 #include <unordered_map>
 #include <memory>
+#include <optional>
 
 #include "../../../../DiligentCore/Common/interface/Timer.hpp"
 #include "../../../../DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h"
@@ -133,6 +134,9 @@ public:
     /// Drops bindings and shared intermediates when disabled. Prepare resources before using the effect again.
     void ReleaseBindings();
 
+    /// Start fresh on the next rendered frame, for example after a camera cut or scene change.
+    void ResetHistory() noexcept { m_HistoryFrameIndex.reset(); }
+
     /// Prepares resources for the effect.
     void PrepareResources(IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags);
 
@@ -193,7 +197,7 @@ private:
     bool PrepareShadersAndPSO(const PostFXContext& PostFX);
 
     void ReleaseShaderBindings();
-    void UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetTimer);
+    void UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetAccumulation);
 
     void ComputeHierarchicalDepthBuffer(const RenderAttributes& RenderAttribs);
 
@@ -257,6 +261,8 @@ private:
     UniqueIdentifier m_MipChainCacheVersion = 0;
     Uint32           m_BackBufferWidth      = 0;
     Uint32           m_BackBufferHeight     = 0;
+
+    std::optional<Uint32> m_HistoryFrameIndex;
 
     FEATURE_FLAGS m_FeatureFlags    = FEATURE_FLAG_NONE;
     bool          m_UseReverseDepth = false;

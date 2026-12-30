@@ -1,5 +1,6 @@
 #include "HLSLDefinitions.fxh"
 #include "ScreenSpaceReflectionStructures.fxh"
+#include "SSR_InternalAttribs.fxh"
 #include "BasicStructures.fxh"
 #include "PBR_Common.fxh"
 #include "SSR_Common.fxh"
@@ -63,6 +64,7 @@ struct TemporalContext
     CameraAttribs                g_CurrCamera;
     CameraAttribs                g_PrevCamera;
     ScreenSpaceReflectionAttribs g_SSRAttribs;
+    SSRInternalAttribs           g_SSRInternalAttribs;
 #define SamplerState int
 #include "SSR_ComputeTemporalAccumulation.fx"
 #undef SamplerState
@@ -101,21 +103,33 @@ export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, floa
 }
 
 // At the left edge, six of the nine neighborhood taps see Current and three see Neighbor.
-export __extern_cpp float4 AccumulateReflection(float4 History, float4 Current, float4 Neighbor, float Stability)
+export __extern_cpp float4 AccumulateReflectionWithVariance(float4 History, float4 Current, float4 Neighbor,
+                                                          float Stability, bool Reset, out float Variance)
 {
     TemporalContext Temporal = (TemporalContext)0;
     Temporal.g_CurrCamera = PlaneCamera();
     Temporal.g_PrevCamera = Temporal.g_CurrCamera;
     Temporal.g_SSRAttribs.TemporalRadianceStabilityFactor = Stability;
+    Temporal.g_SSRAttribs.TemporalVarianceStabilityFactor = Stability;
+    Temporal.g_SSRInternalAttribs.ResetAccumulation = Reset;
     Temporal.g_TextureCurrDepth.Left = 0.25;
     Temporal.g_TexturePrevDepth = {0.25, 0.25};
     Temporal.g_TextureHitDepth.Left = 0.25;
     Temporal.g_TextureCurrRadiance = {Current, Neighbor};
     Temporal.g_TexturePrevRadiance = {History, History, History, History};
+    Temporal.g_TexturePrevVariance = {0.25, 0.25, 0.25, 0.25};
 
     TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
-    return Temporal.ComputeTemporalAccumulationPS(VSOut).Radiance;
+    TemporalContext.PSOutput Output = Temporal.ComputeTemporalAccumulationPS(VSOut);
+    Variance = Output.Variance;
+    return Output.Radiance;
+}
+
+export __extern_cpp float4 AccumulateReflection(float4 History, float4 Current, float4 Neighbor, float Stability)
+{
+    float Variance;
+    return AccumulateReflectionWithVariance(History, Current, Neighbor, Stability, false, Variance);
 }
 
 // Reproject a black hit next to a white column so clipping admits all four history colors.

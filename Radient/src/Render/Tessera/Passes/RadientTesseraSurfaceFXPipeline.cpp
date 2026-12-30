@@ -108,6 +108,9 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IDeviceContext*         
         m_pSSR->PrepareResources(pContext, pPostFXContext, ScreenSpaceReflection::FEATURE_FLAG_OCTAHEDRAL_NORMALS);
         if (m_pSSR->GetSSRRadianceSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
+
+        if (m_TargetVersion != Targets.GetVersion() || m_SSR != View.SSR)
+            m_pSSR->ResetHistory();
     }
     else if (m_SSR.Enabled)
     {
@@ -139,6 +142,9 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Execute(IDeviceContext*         
     RADIENT_STATUS PostFXStatus = RADIENT_STATUS_OK;
     if (m_SSR.Enabled)
     {
+        if (ResetTemporalHistory)
+            m_pSSR->ResetHistory();
+
         HLSL::ScreenSpaceReflectionAttribs SSRAttribs = RadientPostFX::MakeSSRAttribs(m_SSR);
 
         ScreenSpaceReflection::RenderAttributes SSRRenderAttribs;

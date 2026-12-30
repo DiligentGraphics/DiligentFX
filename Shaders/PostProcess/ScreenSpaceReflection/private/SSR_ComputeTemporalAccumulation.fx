@@ -1,4 +1,5 @@
 #include "ScreenSpaceReflectionStructures.fxh"
+#include "SSR_InternalAttribs.fxh"
 #include "SSR_Common.fxh"
 #include "BasicStructures.fxh"
 #include "FullScreenTriangleVSOutput.fxh"
@@ -12,6 +13,7 @@ cbuffer cbCameraAttribs
 cbuffer cbScreenSpaceReflectionAttribs
 {
     ScreenSpaceReflectionAttribs g_SSRAttribs;
+    SSRInternalAttribs           g_SSRInternalAttribs;
 }
 
 Texture2D<float2> g_TextureMotion;
@@ -218,6 +220,8 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
     PSOutput Output;
     Output.Radiance = float4(Current.rgb * Current.a, Current.a);
     Output.Variance = 1.0;
+    if (g_SSRInternalAttribs.ResetAccumulation)
+        return Output;
 
     // PostFXContext already reprojected the receiver into the previous camera's depth range.
     float Depth = LoadReprojectedDepth(PixelCoord);

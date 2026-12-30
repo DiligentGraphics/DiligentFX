@@ -157,6 +157,23 @@ TEST(SSRReconstruction, TemporalConvergence)
     Check(White, {}, White);
 }
 
+TEST(SSRReconstruction, ResetHistory)
+{
+    // Matching depths and a bright neighbor allow the old reflection to survive clipping.
+    const float4 Previous = GrayReflection(1, 1);
+    const float4 Current  = GrayReflection(0.5f, 0.25f);
+    float        Variance = 0;
+    const float4 Reused   = SSRReprojection::AccumulateReflectionWithVariance(Previous, Current, Previous, 1, false, &Variance);
+    EXPECT_FLOAT_EQ(Reused.x, 1.f);
+    EXPECT_FLOAT_EQ(Reused.w, 1.f);
+    EXPECT_FLOAT_EQ(Variance, 0.25f);
+
+    const float4 Reset = SSRReprojection::AccumulateReflectionWithVariance(Previous, Current, Previous, 1, true, &Variance);
+    ExpectNear({Reset.x, Reset.y, Reset.z}, {0.125f, 0.125f, 0.125f});
+    EXPECT_FLOAT_EQ(Reset.w, 0.25f);
+    EXPECT_FLOAT_EQ(Variance, 1.f);
+}
+
 TEST(SSRReconstruction, ZeroConfidence)
 {
     const float4 Hit   = {2, 1, 0.5f, 1};

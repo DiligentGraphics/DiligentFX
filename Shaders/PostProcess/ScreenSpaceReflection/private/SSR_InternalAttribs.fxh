@@ -4,10 +4,10 @@
 struct SSRInternalAttribs
 {
     // Last depth mip generated for this frame.
-    uint MaxHierarchyMip DEFAULT_VALUE(SSR_DEPTH_HIERARCHY_MAX_MIP);
-    uint Padding0        DEFAULT_VALUE(0);
-    uint Padding1        DEFAULT_VALUE(0);
-    uint Padding2        DEFAULT_VALUE(0);
+    uint MaxHierarchyMip   DEFAULT_VALUE(SSR_DEPTH_HIERARCHY_MAX_MIP);
+    BOOL ResetAccumulation DEFAULT_VALUE(FALSE);
+    uint Padding0          DEFAULT_VALUE(0);
+    uint Padding1          DEFAULT_VALUE(0);
 };
 
 #ifdef CHECK_STRUCT_ALIGNMENT

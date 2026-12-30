@@ -86,6 +86,7 @@ void ScreenSpaceReflection::ReleaseShaderBindings()
 
 void ScreenSpaceReflection::ReleaseBindings()
 {
+    ResetHistory();
     ReleaseShaderBindings();
     m_pDepthPyramid.reset();
     m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].Release();
@@ -99,16 +100,20 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
     const PostFXContext::FrameDesc&    FrameDesc          = pPostFXContext->GetFrameDesc();
     const PostFXContext::FEATURE_FLAGS PostFXFeatureFlags = pPostFXContext->GetFeatureFlags();
 
+    const bool FrameSizeChanged  = m_BackBufferWidth != FrameDesc.Width || m_BackBufferHeight != FrameDesc.Height;
     const bool ResolutionChanged = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION);
-    m_FeatureFlags               = FeatureFlags;
-    m_UseReverseDepth            = (PostFXFeatureFlags & PostFXContext::FEATURE_FLAG_REVERSED_DEPTH) != 0;
+    const bool UseReverseDepth   = (PostFXFeatureFlags & PostFXContext::FEATURE_FLAG_REVERSED_DEPTH) != 0;
+    if (FrameSizeChanged || m_FeatureFlags != FeatureFlags || m_UseReverseDepth != UseReverseDepth)
+        ResetHistory();
 
-    PostFXTextureCache&  TextureCache     = pPostFXContext->GetTextureCache();
-    PostFXMipChainCache& MipChainCache    = pPostFXContext->GetMipChainCache();
-    const bool           FrameSizeChanged = m_BackBufferWidth != FrameDesc.Width || m_BackBufferHeight != FrameDesc.Height;
-    const bool           RecreateTargets  = ResolutionChanged || FrameSizeChanged;
-    const bool           UpdateTextures   = RecreateTargets || m_TextureCacheVersion != TextureCache.GetVersion();
-    const bool           UpdateDepth      = FrameSizeChanged || m_MipChainCacheVersion != MipChainCache.GetVersion();
+    m_FeatureFlags    = FeatureFlags;
+    m_UseReverseDepth = UseReverseDepth;
+
+    PostFXTextureCache&  TextureCache    = pPostFXContext->GetTextureCache();
+    PostFXMipChainCache& MipChainCache   = pPostFXContext->GetMipChainCache();
+    const bool           RecreateTargets = ResolutionChanged || FrameSizeChanged;
+    const bool           UpdateTextures  = RecreateTargets || m_TextureCacheVersion != TextureCache.GetVersion();
+    const bool           UpdateDepth     = FrameSizeChanged || m_MipChainCacheVersion != MipChainCache.GetVersion();
     if (!UpdateTextures && !UpdateDepth)
         return;
 
@@ -207,7 +212,6 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         m_Resources.Insert(RESOURCE_IDENTIFIER_RADIANCE, Device.CreateTexture(Desc));
     }
 
-    float ClearColor[4] = {};
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::ResolvedRadiance";
@@ -217,9 +221,6 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_RESOLVED_RADIANCE, Device.CreateTexture(Desc));
-
-        // Temporal accumulation reads neighboring pixels outside the spatial reconstruction mask.
-        pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE], ClearColor);
     }
 
     {
@@ -255,7 +256,6 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
         m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
-        pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[TextureIdx], ClearColor);
     }
 
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_VARIANCE_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_VARIANCE_HISTORY1; TextureIdx++)
@@ -269,7 +269,6 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
         m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
-        pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[TextureIdx], ClearColor);
     }
 
     // Spatial reconstruction consumes the intersection radiance before bilateral cleanup
@@ -290,6 +289,7 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         m_Resources.Insert(RESOURCE_IDENTIFIER_OUTPUT, m_Resources[RESOURCE_IDENTIFIER_RADIANCE].AsTexture());
     }
 
+    float ClearColor[4] = {};
     pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_OUTPUT], ClearColor);
 }
 
@@ -316,9 +316,21 @@ POST_FX_EXECUTION_STATUS ScreenSpaceReflection::Execute(const RenderAttributes& 
     ScopedDebugGroup DebugGroupGlobal{RenderAttribs.pDeviceContext, "ScreenSpaceReflection"};
 
     const bool AllPSOsReady = PrepareShadersAndPSO(*RenderAttribs.pPostFXContext) && RenderAttribs.pPostFXContext->IsPSOsReady();
-    UpdateConstantBuffer(RenderAttribs, !AllPSOsReady);
     if (AllPSOsReady)
     {
+        const Uint32 FrameIndex        = RenderAttribs.pPostFXContext->GetFrameDesc().Index;
+        const bool   ResetAccumulation = !m_HistoryFrameIndex || FrameIndex != *m_HistoryFrameIndex + 1;
+        UpdateConstantBuffer(RenderAttribs, ResetAccumulation);
+        if (ResetAccumulation)
+        {
+            // Masked draws leave pixels untouched. Discard pre-reset values in the
+            // reconstruction neighborhood and both sets of history textures.
+            float ClearColor[4] = {};
+            RenderAttribs.pPostFXContext->ClearRenderTarget(RenderAttribs.pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE], ClearColor);
+            for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_RADIANCE_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_VARIANCE_HISTORY1; ++TextureIdx)
+                RenderAttribs.pPostFXContext->ClearRenderTarget(RenderAttribs.pDeviceContext, m_Resources[TextureIdx], ClearColor);
+        }
+
         ComputeHierarchicalDepthBuffer(RenderAttribs);
         ComputeStencilMaskAndExtractRoughness(RenderAttribs);
         ComputeDownsampledStencilMask(RenderAttribs);
@@ -326,9 +338,12 @@ POST_FX_EXECUTION_STATUS ScreenSpaceReflection::Execute(const RenderAttributes& 
         ComputeSpatialReconstruction(RenderAttribs);
         ComputeTemporalAccumulation(RenderAttribs);
         ComputeBilateralCleanup(RenderAttribs);
+        m_HistoryFrameIndex = FrameIndex;
     }
     else
     {
+        ResetHistory();
+        m_FrameTimer.Restart();
         ComputePlaceholderTexture(RenderAttribs);
     }
 
@@ -747,19 +762,17 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
     return AllPSOsReady;
 }
 
-void ScreenSpaceReflection::UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetTimer)
+void ScreenSpaceReflection::UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetAccumulation)
 {
-    if (ResetTimer)
-        m_FrameTimer.Restart();
-
     // Small views may have fewer mips, while a shared pyramid may have more than SSR needs.
     const Uint32 LastMip         = static_cast<Uint32>(m_pDepthPyramid->RTVs.size() - 1);
     const Uint32 MaxHierarchyMip = std::min(Uint32{SSR_DEPTH_HIERARCHY_MAX_MIP}, LastMip);
 
     ShaderConstants Constants{*RenderAttribs.pSSRAttribs};
-    Constants.InternalAttribs.MaxHierarchyMip = MaxHierarchyMip;
-    Constants.Attribs.MostDetailedMip         = std::min(Constants.Attribs.MostDetailedMip, MaxHierarchyMip);
-    Constants.Attribs.AlphaInterpolation      = RenderAttribs.pPostFXContext->GetTransitionAlpha(m_FrameTimer.GetElapsedTimef());
+    Constants.InternalAttribs.MaxHierarchyMip   = MaxHierarchyMip;
+    Constants.InternalAttribs.ResetAccumulation = ResetAccumulation;
+    Constants.Attribs.MostDetailedMip           = std::min(Constants.Attribs.MostDetailedMip, MaxHierarchyMip);
+    Constants.Attribs.AlphaInterpolation        = RenderAttribs.pPostFXContext->GetTransitionAlpha(m_FrameTimer.GetElapsedTimef());
 
     if (memcmp(&Constants, m_pShaderConstants.get(), sizeof(Constants)) != 0)
     {
