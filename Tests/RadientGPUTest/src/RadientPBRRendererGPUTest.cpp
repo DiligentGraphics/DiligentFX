@@ -166,6 +166,51 @@ TEST(RadientPBRRendererGPUTest, CachedShaderSourcesSurviveRenderer)
         }
     }
 }
+
+// Keep the pipeline layout identical so only the generated pixel shader footer
+// distinguishes these two SceneDepth variants in the name-based cache.
+TEST(RadientPBRRendererGPUTest, NameBasedCacheDistinguishesGeneratedPixelShaders)
+{
+    GPUTestingEnvironment::ScopedReset AutoReset;
+
+    GPUTestingEnvironment* const pEnv = GPUTestingEnvironment::GetInstance();
+    RenderStateCacheCreateInfo   CacheCI{pEnv->GetDevice(), pEnv->GetArchiverFactory()};
+    CacheCI.FileHashMode = RENDER_STATE_CACHE_FILE_HASH_MODE_BY_NAME;
+    RefCntAutoPtr<IRenderStateCache> pCache;
+    CreateRenderStateCache(CacheCI, &pCache);
+    ASSERT_NE(pCache, nullptr);
+
+    const LayoutElement      Position{0, 0, 3, VT_FLOAT32, False};
+    PBR_Renderer::CreateInfo RendererCI;
+    RendererCI.InputLayout           = {&Position, 1};
+    RendererCI.EnableIBL             = false;
+    RendererCI.CreateDefaultTextures = false;
+    RendererCI.GetPSMainSource       = [](PBR_Renderer::PSO_FLAGS Flags) {
+        PBR_Renderer::CreateInfo::PSMainSourceInfo Source;
+        Source.OutputStruct = "struct PSOutput { float4 Color : SV_Target0; };\n";
+        Source.Footer       = (Flags & PBR_Renderer::PSO_FLAG_FIRST_USER_DEFINED) != 0 ?
+            "PSOutput PSOut; PSOut.Color = 1.0 - OutColor; return PSOut;\n" :
+            "PSOutput PSOut; PSOut.Color = OutColor; return PSOut;\n";
+        return Source;
+    };
+    RadientPBRRenderer Renderer{pEnv->GetDevice(), pCache, pEnv->GetDeviceContext(), RendererCI};
+
+    GraphicsPipelineDesc GraphicsDesc;
+    GraphicsDesc.NumRenderTargets             = 1;
+    GraphicsDesc.RTVFormats[0]                = TEX_FORMAT_RGBA8_UNORM;
+    GraphicsDesc.DepthStencilDesc.DepthEnable = False;
+
+    using Accessor = PBR_Renderer::PsoCacheAccessor;
+
+    const Accessor             Pipelines = Renderer.GetPsoCacheAccessor(GraphicsDesc);
+    const PBR_Renderer::PSOKey DepthKey{PBR_Renderer::RenderPassType::Main, PBR_Renderer::PSO_FLAG_NONE, CULL_MODE_BACK, PBR_Renderer::DebugViewType::SceneDepth};
+    const PBR_Renderer::PSOKey InvertedKey{PBR_Renderer::PSO_FLAG_FIRST_USER_DEFINED, DepthKey};
+    IPipelineState* const      pDepth    = Pipelines.Get(DepthKey, Accessor::GET_FLAG_CREATE_IF_NULL);
+    IPipelineState* const      pInverted = Pipelines.Get(InvertedKey, Accessor::GET_FLAG_CREATE_IF_NULL);
+    ASSERT_NE(pDepth, nullptr);
+    ASSERT_NE(pInverted, nullptr);
+    EXPECT_NE(pDepth, pInverted);
+}
 #endif
 
 TEST(RadientPBRRendererGPUTest, SeparatesFrameAndMaterialResources)

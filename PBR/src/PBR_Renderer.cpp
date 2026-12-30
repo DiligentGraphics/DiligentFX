@@ -41,6 +41,7 @@
 #include "PlatformMisc.hpp"
 #include "Utilities/interface/DiligentFXShaderSourceStreamFactory.hpp"
 #include "ShaderSourceFactoryUtils.hpp"
+#include "XXH128Hasher.hpp"
 
 namespace Diligent
 {
@@ -2153,6 +2154,20 @@ RefCntAutoPtr<IShaderSourceInputStreamFactory> PBR_Renderer::CreateShaderSourceF
     return CreateCompoundShaderSourceFactory({&DiligentFXShaderSourceStreamFactory::GetInstance(), pIncludes});
 }
 
+// Name-based caching skips included files. Identify the generated sources used by
+// this stage, replacing any hash left in the shared macro list by the vertex shader.
+template <typename... SourceTypes>
+static void SetGeneratedSourceHash(const RenderDeviceWithCache_N& Device, ShaderMacroHelper& Macros, const SourceTypes&... Sources)
+{
+    if (Device.GetCache() == nullptr)
+        return;
+
+    XXH128State Hasher;
+    Hasher.Update(Sources...);
+    const std::string Hash = "h" + Hasher.Digest().ToString();
+    Macros.Update("PBR_GENERATED_SOURCE_HASH", Hash.c_str());
+}
+
 void PBR_Renderer::CreatePSO(PsoHashMapType&             PsoHashMap,
                              const GraphicsPipelineDesc& GraphicsDesc,
                              const PSOKey&               Key,
@@ -2257,6 +2272,7 @@ void PBR_Renderer::CreatePSO(PsoHashMapType&             PsoHashMap,
     }];
     if (!pVS)
     {
+        SetGeneratedSourceHash(m_Device, Macros, VSInputStruct, VSOutputStruct);
         ShaderCreateInfo ShaderCI{
             "RenderPBR.vsh",
             pShaderSourceFactory,
@@ -2313,11 +2329,13 @@ void PBR_Renderer::CreatePSO(PsoHashMapType&             PsoHashMap,
             // WebGPU does not support the earlydepthstencil attribute, so we have to
             // perform depth testing manually in the shader.
             Macros.Add("USE_MANUAL_DEPTH_TEST", m_Device.GetDeviceInfo().IsWebGPUDevice());
+            SetGeneratedSourceHash(m_Device, Macros, VSOutputStruct);
         }
         else
         {
             SrcFile = !IsUnshaded ? "RenderPBR.psh" : "RenderUnshaded.psh";
             Name    = !IsUnshaded ? "PBR PS" : "Unshaded PS";
+            SetGeneratedSourceHash(m_Device, Macros, VSOutputStruct, PSMainSource.OutputStruct, PSMainSource.Footer);
         }
         ShaderCreateInfo ShaderCI{
             SrcFile,
@@ -2662,6 +2680,8 @@ void PBR_Renderer::CreateApplyOITAttenuationPSO(const TEXTURE_FORMAT* RTVFormats
 
     RefCntAutoPtr<IShader> pAttenuationPS;
     {
+        SetGeneratedSourceHash(m_Device, Macros, PSOutputStruct, PSMainFooter);
+        ShaderCI.Macros     = Macros;
         ShaderCI.Desc       = {"Apply OIT Attenuation PS", SHADER_TYPE_PIXEL, true};
         ShaderCI.EntryPoint = "main";
         ShaderCI.FilePath   = "ApplyOITAttenuation.psh";
