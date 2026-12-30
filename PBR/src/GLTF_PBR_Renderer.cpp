@@ -289,7 +289,7 @@ void GLTF_PBR_Renderer::CreateResourceCacheSRB(IRenderDevice*           pDevice,
     DEV_CHECK_ERR(CacheUseInfo.pResourceMgr != nullptr, "Resource manager must not be null");
 
     VERIFY_EXPR(m_ResourceSignatures.size() == 1);
-    m_ResourceSignatures[0]->CreateShaderResourceBinding(ppCacheSRB, true);
+    CreateResourceBinding(ppCacheSRB);
     IShaderResourceBinding* const pSRB = *ppCacheSRB;
     if (pSRB == nullptr)
     {

@@ -312,11 +312,6 @@ void USD_Renderer::CreateCustomSignature(PipelineResourceSignatureDescX&& Signat
     RefCntAutoPtr<IPipelineResourceSignature> ResourceSignature = m_Device.CreatePipelineResourceSignature(SignatureDesc);
     VERIFY_EXPR(ResourceSignature);
 
-    if (m_Settings.EnableIBL)
-        FrameAttribsSignature->GetStaticVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedGGX")->Set(m_pPreintegratedGGX_SRV);
-
-    if (m_Settings.EnableSheen)
-        FrameAttribsSignature->GetStaticVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedSheen")->Set(m_pPreintegratedSheen_SRV);
     m_ResourceSignatures = {std::move(FrameAttribsSignature), std::move(ResourceSignature)};
 }
 

@@ -177,6 +177,7 @@ IPipelineState* EnvMapRenderer::GetPSO(const PSOKey& Key)
 
     PipelineResourceLayoutDescX ResourceLauout;
     ResourceLauout
+        .SetDefaultVariableType(SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
         .SetDefaultVariableMergeStages(SHADER_TYPE_VS_PS)
         .AddVariable(SHADER_TYPE_PIXEL, "EnvMap", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
         .AddImmutableSampler(SHADER_TYPE_PIXEL, "EnvMap", EnvMapSampler);
@@ -206,8 +207,6 @@ IPipelineState* EnvMapRenderer::GetPSO(const PSOKey& Key)
         UNEXPECTED("Failed to create environment map PSO");
         return nullptr;
     }
-    PSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, "cbCameraAttribs")->Set(m_pCameraAttribsCB);
-    PSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, "cbEnvMapRenderAttribs")->Set(m_RenderAttribsCB);
 
     auto InsertResult = m_PSOs.emplace(Key, std::move(PSO));
     return InsertResult.first->second;
@@ -221,13 +220,15 @@ EnvMapRenderer::SRBData* EnvMapRenderer::GetSRBData(PSOKey::ENV_MAP_TYPE EnvMapT
     if (Data.pSRB != nullptr)
         return &Data;
 
-    pPSO->CreateShaderResourceBinding(&Data.pSRB, true);
+    pPSO->CreateShaderResourceBinding(&Data.pSRB);
     if (Data.pSRB == nullptr)
     {
         UNEXPECTED("Failed to create environment map SRB");
         return nullptr;
     }
 
+    Data.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "cbCameraAttribs")->Set(m_pCameraAttribsCB);
+    Data.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "cbEnvMapRenderAttribs")->Set(m_RenderAttribsCB);
     Data.pEnvMapVar = Data.pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "EnvMap");
     if (Data.pEnvMapVar == nullptr)
     {

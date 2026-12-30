@@ -66,7 +66,7 @@ struct PostFXRenderTechnique
                        bool                               IsDSVReadOnly,
                        PSO_CREATE_FLAGS                   PSOFlags = PSO_CREATE_FLAG_NONE);
 
-    void InitializeSRB(bool InitStaticResources);
+    void InitializeSRB(bool InitStaticResources = false);
 
     bool IsInitializedPSO() const
     {

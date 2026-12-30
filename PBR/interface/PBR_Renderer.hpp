@@ -640,6 +640,8 @@ public:
     void PrecomputeCubemaps(IDeviceContext*                  pCtx,
                             const PrecomputeCubemapsAttribs& Attribs);
 
+    /// Creates an SRB and binds the renderer's preintegrated BRDF textures
+    /// on the frame signature (index 0).
     void CreateResourceBinding(IShaderResourceBinding** ppSRB, Uint32 Idx = 0) const;
 
 #define PSO_FLAG_BIT(Bit) (Uint64{1} << Uint64{Bit})

@@ -137,6 +137,12 @@ TEST(RadientPBRRendererGPUTest, SeparatesFrameAndMaterialResources)
     ASSERT_NE(pFrameSRB, nullptr);
     ASSERT_NE(pMaterialSRB, nullptr);
 
+    // Sheen must also be bound on a frame SRB when IBL is disabled.
+    IShaderResourceVariable* const pSheen = pFrameSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedSheen");
+    ASSERT_NE(pSheen, nullptr);
+    EXPECT_EQ(pSheen->GetType(), SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+    EXPECT_EQ(pSheen->Get(), pPreintegratedSheen);
+
     const PipelineResourceSignatureDesc& FrameDesc = pFrameSRB->GetPipelineResourceSignature()->GetDesc();
     EXPECT_EQ(FrameDesc.BindingIndex, 0);
     EXPECT_TRUE(HasResource(FrameDesc, "cbFrameAttribs"));
@@ -488,6 +494,19 @@ TEST(RadientPBRRendererGPUTest, ViewsOwnIndependentIBLResources)
     ASSERT_NE(pFirstFrameSRB, nullptr);
     ASSERT_NE(pSecondFrameSRB, nullptr);
     EXPECT_NE(pFirstFrameSRB, pSecondFrameSRB);
+
+    // The renderer's lookup textures must be populated on each view's own frame SRB.
+    for (IShaderResourceBinding* pFrameSRB : {pFirstFrameSRB.RawPtr(), pSecondFrameSRB.RawPtr()})
+    {
+        IShaderResourceVariable* const pGGX   = pFrameSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedGGX");
+        IShaderResourceVariable* const pSheen = pFrameSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedSheen");
+        ASSERT_NE(pGGX, nullptr);
+        ASSERT_NE(pSheen, nullptr);
+        EXPECT_EQ(pGGX->GetType(), SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+        EXPECT_EQ(pSheen->GetType(), SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+        EXPECT_EQ(pGGX->Get(), Renderer.GetPreintegratedGGX_SRV());
+        EXPECT_EQ(pSheen->Get(), Renderer.GetPreintegratedSheen_SRV());
+    }
 
     IShaderResourceVariable* const pFirstIrradianceVar =
         pFirstFrameSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_IrradianceMap");

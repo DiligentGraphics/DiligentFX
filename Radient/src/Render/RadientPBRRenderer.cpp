@@ -307,12 +307,6 @@ void RadientPBRRenderer::CreateCustomSignature(PipelineResourceSignatureDescX&& 
     if (pMaterialSignature == nullptr)
         LOG_ERROR_AND_THROW("Failed to create Radient material resource signature");
 
-    if (m_Settings.EnableIBL)
-        pFrameSignature->GetStaticVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedGGX")->Set(m_pPreintegratedGGX_SRV);
-
-    if (m_Settings.EnableSheen)
-        pFrameSignature->GetStaticVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedSheen")->Set(m_pPreintegratedSheen_SRV);
-
     m_ResourceSignatures = {std::move(pFrameSignature), std::move(pMaterialSignature)};
 }
 

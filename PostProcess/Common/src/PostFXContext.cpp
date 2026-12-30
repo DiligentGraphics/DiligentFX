@@ -254,7 +254,7 @@ void PostFXContext::PrepareResources(IRenderDevice* pDevice, const FrameDesc& De
         Entry.second.SRB.Release();
     }
 
-    // The noise tables are static shader inputs shared across resolutions.
+    // The noise tables are reused across resolutions.
     if ((RequiredResources & RESOURCE_BLUE_NOISE) && !m_Resources[RESOURCE_IDENTIFIER_SOBOL_BUFFER])
     {
         PrepareBlueNoiseResources(pDevice);
@@ -446,7 +446,9 @@ void PostFXContext::CopyTextureDepth(const TextureOperationAttribs& Attribs, ITe
     }
 
     if (!RenderTech.IsInitializedSRB())
-        RenderTech.InitializeSRB(false);
+    {
+        RenderTech.InitializeSRB();
+    }
 
     ShaderResourceVariableX TextureSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"};
     TextureSV.Set(pSRV);
@@ -481,7 +483,9 @@ void PostFXContext::CopyTextureColor(const TextureOperationAttribs& Attribs, ITe
     }
 
     if (!RenderTech.IsInitializedSRB())
-        RenderTech.InitializeSRB(false);
+    {
+        RenderTech.InitializeSRB();
+    }
 
     ShaderResourceVariableX TextureSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"};
     TextureSV.Set(pSRV);
@@ -510,8 +514,8 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
         {
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
-                .AddVariable(SHADER_TYPE_PIXEL, "g_SobolBuffer", SHADER_RESOURCE_VARIABLE_TYPE_STATIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_ScramblingTileBuffer", SHADER_RESOURCE_VARIABLE_TYPE_STATIC);
+                .AddVariable(SHADER_TYPE_PIXEL, "g_SobolBuffer", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
+                .AddVariable(SHADER_TYPE_PIXEL, "g_ScramblingTileBuffer", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
                 RenderAttribs.pDevice, RenderAttribs.pStateCache,
@@ -543,7 +547,7 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
         {
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
-                .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC)
+                .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
@@ -648,9 +652,9 @@ void PostFXContext::ComputeBlueNoiseTexture(const RenderAttributes& RenderAttrib
     RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_BLUE_NOISE_TEXTURE, m_FeatureFlags, TEX_FORMAT_UNKNOWN);
     if (!RenderTech.IsInitializedSRB())
     {
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "g_SobolBuffer"}.Set(m_Resources[RESOURCE_IDENTIFIER_SOBOL_BUFFER].GetTextureSRV());
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "g_ScramblingTileBuffer"}.Set(m_Resources[RESOURCE_IDENTIFIER_SCRAMBLING_TILE_BUFFER].GetTextureSRV());
-        RenderTech.InitializeSRB(true);
+        RenderTech.InitializeSRB();
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_SobolBuffer"}.Set(m_Resources[RESOURCE_IDENTIFIER_SOBOL_BUFFER].GetTextureSRV());
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_ScramblingTileBuffer"}.Set(m_Resources[RESOURCE_IDENTIFIER_SCRAMBLING_TILE_BUFFER].GetTextureSRV());
     }
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeBlueNoiseTexture"};
@@ -693,8 +697,8 @@ void PostFXContext::ComputeReprojectedDepth(IDeviceContext* pContext, ITextureVi
     RenderTechnique&     RenderTech    = GetRenderTechnique(RENDER_TECH_COMPUTE_REPROJECTED_DEPTH, m_FeatureFlags, MipZeroFormat);
     if (!RenderTech.IsInitializedSRB())
     {
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
-        RenderTech.InitializeSRB(true);
+        RenderTech.InitializeSRB();
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
     }
 
     ScopedDebugGroup DebugGroup{pContext, "ComputeReprojectedDepth"};
@@ -721,7 +725,9 @@ void PostFXContext::ComputeClosestMotion(IDeviceContext* pContext, ITextureView*
 {
     RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_CLOSEST_MOTION, m_FeatureFlags, TEX_FORMAT_UNKNOWN);
     if (!RenderTech.IsInitializedSRB())
-        RenderTech.InitializeSRB(false);
+    {
+        RenderTech.InitializeSRB();
+    }
 
     ScopedDebugGroup DebugGroup{pContext, "ComputeClosestMotion"};
 
@@ -748,7 +754,9 @@ void PostFXContext::StoreDepthHistory(IDeviceContext* pContext, ITextureView* pD
 
     RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_PREVIOUS_DEPTH, m_FeatureFlags, TEX_FORMAT_UNKNOWN);
     if (!RenderTech.IsInitializedSRB())
-        RenderTech.InitializeSRB(false);
+    {
+        RenderTech.InitializeSRB();
+    }
 
     ScopedDebugGroup DebugGroup{pContext, "StoreDepthHistory"};
 

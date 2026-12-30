@@ -126,11 +126,13 @@ void PBR_Renderer::PrecomputeSheenSampling(IDeviceContext* pCtx)
             LOG_ERROR_AND_THROW("Failed to create ", Name, " shader");
 
         GraphicsPipelineStateCreateInfo PSOCI;
-        PSOCI.PSODesc.Name                    = Name;
-        PSOCI.PSODesc.PipelineType            = PIPELINE_TYPE_GRAPHICS;
-        PSOCI.pVS                             = pVS;
-        PSOCI.pPS                             = pPS;
-        auto& Graphics                        = PSOCI.GraphicsPipeline;
+        PSOCI.PSODesc.Name                               = Name;
+        PSOCI.PSODesc.PipelineType                       = PIPELINE_TYPE_GRAPHICS;
+        PSOCI.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE;
+        PSOCI.pVS                                        = pVS;
+        PSOCI.pPS                                        = pPS;
+
+        GraphicsPipelineDesc& Graphics        = PSOCI.GraphicsPipeline;
         Graphics.NumRenderTargets             = 1;
         Graphics.RTVFormats[0]                = TexDesc.Format;
         Graphics.PrimitiveTopology            = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -140,13 +142,23 @@ void PBR_Renderer::PrecomputeSheenSampling(IDeviceContext* pCtx)
         RefCntAutoPtr<IPipelineState> pPSO = m_Device.CreateGraphicsPipelineState(PSOCI);
         if (pPSO == nullptr)
             LOG_ERROR_AND_THROW("Failed to create ", Name, " pipeline state");
-        // The inverse-CDF pass does not use the viewing-angle quadrature.
-        if (IShaderResourceVariable* pVar = pPSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, "cbSheenQuadrature"))
-            pVar->Set(pQuadrature);
-        if (pInput != nullptr)
-            pPSO->GetStaticVariableByName(SHADER_TYPE_PIXEL, InputName)->Set(pInput);
+
         RefCntAutoPtr<IShaderResourceBinding> pSRB;
-        pPSO->CreateShaderResourceBinding(&pSRB, true);
+        pPSO->CreateShaderResourceBinding(&pSRB);
+        if (pSRB == nullptr)
+        {
+            LOG_ERROR_AND_THROW("Failed to create ", Name, " shader resource binding");
+        }
+
+        // The inverse-CDF pass does not use the viewing-angle quadrature.
+        if (IShaderResourceVariable* pVar = pSRB->GetVariableByName(SHADER_TYPE_PIXEL, "cbSheenQuadrature"))
+        {
+            pVar->Set(pQuadrature);
+        }
+        if (pInput != nullptr)
+        {
+            pSRB->GetVariableByName(SHADER_TYPE_PIXEL, InputName)->Set(pInput);
+        }
 
         ITextureView* pRTV = pTexture->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
         pCtx->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);

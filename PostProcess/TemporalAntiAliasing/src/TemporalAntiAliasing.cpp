@@ -237,8 +237,8 @@ void TemporalAntiAliasing::PrepareShadersAndPSO(const RenderAttributes& RenderAt
     {
         PipelineResourceLayoutDescX ResourceLayout;
         ResourceLayout
-            .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC)
-            .AddVariable(SHADER_TYPE_PIXEL, "cbTemporalAntiAliasingAttribs", SHADER_RESOURCE_VARIABLE_TYPE_STATIC)
+            .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
+            .AddVariable(SHADER_TYPE_PIXEL, "cbTemporalAntiAliasingAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
             .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevColor", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
             .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCurrColor", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
             .AddVariable(SHADER_TYPE_PIXEL, "g_TextureMotion", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
@@ -277,9 +277,9 @@ void TemporalAntiAliasing::ComputeTemporalAccumulation(const RenderAttributes& R
     RefCntAutoPtr<IShaderResourceBinding>& SRB = AccBuff.SRB;
     if (!SRB)
     {
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB());
-        ShaderResourceVariableX{RenderTech.PSO, SHADER_TYPE_PIXEL, "cbTemporalAntiAliasingAttribs"}.Set(AccBuff.Resources[AccumulationBufferInfo::RESOURCE_ID_CONSTANT_BUFFER].AsBuffer());
-        RenderTech.PSO->CreateShaderResourceBinding(&SRB, true);
+        RenderTech.PSO->CreateShaderResourceBinding(&SRB);
+        ShaderResourceVariableX{SRB, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB());
+        ShaderResourceVariableX{SRB, SHADER_TYPE_PIXEL, "cbTemporalAntiAliasingAttribs"}.Set(AccBuff.Resources[AccumulationBufferInfo::RESOURCE_ID_CONSTANT_BUFFER].AsBuffer());
     }
 
     const Uint32  FrameIndex    = RenderAttribs.pPostFXContext->GetFrameDesc().Index;

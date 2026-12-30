@@ -968,7 +968,7 @@ void PBR_Renderer::PrecomputeCubemaps(IDeviceContext*                  pCtx,
         PSODesc.ResourceLayout = ResourceLayout;
 
         PrecomputeIrradianceCubeTech.PSO = m_Device.CreateGraphicsPipelineState(PSOCreateInfo);
-        PrecomputeIrradianceCubeTech.PSO->CreateShaderResourceBinding(&PrecomputeIrradianceCubeTech.SRB, true);
+        PrecomputeIrradianceCubeTech.PSO->CreateShaderResourceBinding(&PrecomputeIrradianceCubeTech.SRB);
     }
 
     const auto GetPrefilterEnvMapTech = [&](IBL_PSOKey::PSO_TYPE PSOType, TEXTURE_FORMAT RTVFormat) -> IBL_RenderTechnique& {
@@ -1027,13 +1027,17 @@ void PBR_Renderer::PrecomputeCubemaps(IDeviceContext*                  pCtx,
                 .AddVariable(SHADER_TYPE_PIXEL, "g_EnvironmentMap", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_EnvironmentMap", Sam_LinearClamp);
             if (IsCharlie)
-                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SheenSampling", SHADER_RESOURCE_VARIABLE_TYPE_STATIC);
+            {
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SheenSampling", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+            }
             PSODesc.ResourceLayout = ResourceLayout;
 
             Tech.PSO = m_Device.CreateGraphicsPipelineState(PSOCreateInfo);
+            Tech.PSO->CreateShaderResourceBinding(&Tech.SRB);
             if (IsCharlie)
-                ShaderResourceVariableX{Tech.PSO, SHADER_TYPE_PIXEL, "g_SheenSampling"}.Set(m_pSheenSampling_SRV);
-            Tech.PSO->CreateShaderResourceBinding(&Tech.SRB, true);
+            {
+                ShaderResourceVariableX{Tech.SRB, SHADER_TYPE_PIXEL, "g_SheenSampling"}.Set(m_pSheenSampling_SRV);
+            }
         }
         return Tech;
     };
@@ -1490,13 +1494,13 @@ void PBR_Renderer::CreateSignature()
                                   PIPELINE_RESOURCE_FLAG_NONE, WebGPUResourceAttribs{WEB_GPU_BINDING_TYPE_DEFAULT, RESOURCE_DIM_TEX_2D_ARRAY});
     }
 
-    auto AddTextureAndSampler = [&](const char*                   TextureName,
-                                    const SamplerDesc&            SamDesc,
-                                    const char*                   SeparateSamplerName,
-                                    SHADER_RESOURCE_VARIABLE_TYPE VarType     = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE,
-                                    const WebGPUResourceAttribs&  WGPUAttribs = {}) //
+    auto AddTextureAndSampler = [&](const char*                  TextureName,
+                                    const SamplerDesc&           SamDesc,
+                                    const char*                  SeparateSamplerName,
+                                    const WebGPUResourceAttribs& WGPUAttribs = {}) //
     {
-        SignatureDesc.AddResource(SHADER_TYPE_PIXEL, TextureName, SHADER_RESOURCE_TYPE_TEXTURE_SRV, VarType, PIPELINE_RESOURCE_FLAG_NONE, WGPUAttribs);
+        SignatureDesc.AddResource(SHADER_TYPE_PIXEL, TextureName, SHADER_RESOURCE_TYPE_TEXTURE_SRV,
+                                  SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, PIPELINE_RESOURCE_FLAG_NONE, WGPUAttribs);
 
         const char* SamplerName = m_Device.GetDeviceInfo().IsGLDevice() ? TextureName : SeparateSamplerName;
         if (Samplers.emplace(SamplerName).second)
@@ -1508,15 +1512,19 @@ void PBR_Renderer::CreateSignature()
     if (m_Settings.EnableIBL)
     {
         constexpr WebGPUResourceAttribs WGPUCubeMap{WEB_GPU_BINDING_TYPE_DEFAULT, RESOURCE_DIM_TEX_CUBE};
-        AddTextureAndSampler("g_PreintegratedGGX", Sam_LinearClamp, "g_LinearClampSampler", SHADER_RESOURCE_VARIABLE_TYPE_STATIC);
-        AddTextureAndSampler("g_IrradianceMap", Sam_LinearClamp, "g_LinearClampSampler", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, WGPUCubeMap);
-        AddTextureAndSampler("g_PrefilteredEnvMap", Sam_LinearClamp, "g_LinearClampSampler", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, WGPUCubeMap);
+        AddTextureAndSampler("g_PreintegratedGGX", Sam_LinearClamp, "g_LinearClampSampler");
+        AddTextureAndSampler("g_IrradianceMap", Sam_LinearClamp, "g_LinearClampSampler", WGPUCubeMap);
+        AddTextureAndSampler("g_PrefilteredEnvMap", Sam_LinearClamp, "g_LinearClampSampler", WGPUCubeMap);
         if (m_Settings.EnableSheen)
-            AddTextureAndSampler("g_PrefilteredSheenEnvMap", Sam_LinearClamp, "g_LinearClampSampler", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, WGPUCubeMap);
+        {
+            AddTextureAndSampler("g_PrefilteredSheenEnvMap", Sam_LinearClamp, "g_LinearClampSampler", WGPUCubeMap);
+        }
     }
 
     if (m_Settings.EnableSheen)
-        AddTextureAndSampler("g_PreintegratedSheen", Sam_LinearClamp, "g_LinearClampSampler", SHADER_RESOURCE_VARIABLE_TYPE_STATIC);
+    {
+        AddTextureAndSampler("g_PreintegratedSheen", Sam_LinearClamp, "g_LinearClampSampler");
+    }
 
     if (m_Settings.EnableTransmission)
     {
@@ -1526,7 +1534,7 @@ void PBR_Renderer::CreateSignature()
     if (m_Settings.EnableShadows)
     {
         constexpr WebGPUResourceAttribs WGPUShadowMap{WEB_GPU_BINDING_TYPE_DEPTH_TEXTURE, RESOURCE_DIM_TEX_2D_ARRAY};
-        AddTextureAndSampler("g_ShadowMap", Sam_ComparisonLinearClamp, "g_ShadowMap_sampler", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, WGPUShadowMap);
+        AddTextureAndSampler("g_ShadowMap", Sam_ComparisonLinearClamp, "g_ShadowMap_sampler", WGPUShadowMap);
     }
 
     if (m_Settings.OITLayerCount > 0)
@@ -1572,12 +1580,6 @@ void PBR_Renderer::CreateCustomSignature(PipelineResourceSignatureDescX&& Signat
     RefCntAutoPtr<IPipelineResourceSignature> ResourceSignature = m_Device.CreatePipelineResourceSignature(SignatureDesc);
     VERIFY_EXPR(ResourceSignature);
 
-    if (m_Settings.EnableIBL)
-    {
-        ResourceSignature->GetStaticVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedGGX")->Set(m_pPreintegratedGGX_SRV);
-    }
-    if (m_Settings.EnableSheen)
-        ResourceSignature->GetStaticVariableByName(SHADER_TYPE_PIXEL, "g_PreintegratedSheen")->Set(m_pPreintegratedSheen_SRV);
     m_ResourceSignatures = {std::move(ResourceSignature)};
 }
 
@@ -2432,7 +2434,19 @@ void PBR_Renderer::CreatePSO(PsoHashMapType&             PsoHashMap,
 
 void PBR_Renderer::CreateResourceBinding(IShaderResourceBinding** ppSRB, Uint32 Idx) const
 {
+    // Custom signatures may provide static resources of their own.
     m_ResourceSignatures[Idx]->CreateShaderResourceBinding(ppSRB, true);
+    if (Idx != 0 || ppSRB == nullptr || *ppSRB == nullptr)
+        return;
+
+    if (m_Settings.EnableIBL)
+    {
+        ShaderResourceVariableX{*ppSRB, SHADER_TYPE_PIXEL, "g_PreintegratedGGX"}.Set(m_pPreintegratedGGX_SRV);
+    }
+    if (m_Settings.EnableSheen)
+    {
+        ShaderResourceVariableX{*ppSRB, SHADER_TYPE_PIXEL, "g_PreintegratedSheen"}.Set(m_pPreintegratedSheen_SRV);
+    }
 }
 
 PBR_Renderer::PsoCacheAccessor PBR_Renderer::GetPsoCacheAccessor(const GraphicsPipelineDesc& GraphicsDesc)
@@ -2670,7 +2684,7 @@ void PBR_Renderer::CreateClearOITLayersSRB(IBuffer* pFrameAttribs, IBuffer* OITL
         return;
     }
 
-    m_ClearOITLayersPSO->CreateShaderResourceBinding(ppSRB, true);
+    m_ClearOITLayersPSO->CreateShaderResourceBinding(ppSRB);
     if (*ppSRB == nullptr)
         return;
 
@@ -2686,7 +2700,7 @@ void PBR_Renderer::CreateRWOITLayersSRB(IBuffer* OITLayers, ITextureView* pDepth
         return;
     }
 
-    m_RWOITLayersSignature->CreateShaderResourceBinding(ppSRB, true);
+    m_RWOITLayersSignature->CreateShaderResourceBinding(ppSRB);
     if (*ppSRB == nullptr)
         return;
 
@@ -2715,7 +2729,7 @@ void PBR_Renderer::CreateApplyOITAttenuationSRB(IBuffer*                 pFrameA
         return;
     }
 
-    m_OITAttenuationSignature->CreateShaderResourceBinding(ppSRB, true);
+    m_OITAttenuationSignature->CreateShaderResourceBinding(ppSRB);
     if (*ppSRB == nullptr)
         return;
 
