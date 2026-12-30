@@ -195,6 +195,22 @@ TEST(SSRIntersection, TraversalLimit)
     EXPECT_TRUE(SSR::TraceDepthPlane(Origin, Direction, 3));
 }
 
+// Rays along the bottom and right edges must find the occluder without reading past any mip.
+TEST(SSRIntersection, DepthPyramidEdges)
+{
+    using TraceShader = decltype(&SSR::TraceEdgeOccluder);
+    for (TraceShader Trace : {SSR::TraceEdgeOccluder, SSRReversedDepth::TraceEdgeOccluder})
+    {
+        uint32_t InvalidReads = 0;
+        EXPECT_TRUE(Trace({1920, 1080}, {220, 1079}, {1, 0}, 0, 6, &InvalidReads));
+        EXPECT_TRUE(Trace({1081, 1920}, {1080, 220}, {0, 1}, 2, 6, &InvalidReads));
+        EXPECT_TRUE(Trace({512, 3}, {220, 2}, {1, 0}, 0, 6, &InvalidReads));
+        // The diagonal ray exits this small viewport before reaching the occluder.
+        EXPECT_FALSE(Trace({48, 48}, {120, 124}, {1, 1}, 0, 5, &InvalidReads));
+        EXPECT_EQ(InvalidReads, 0u);
+    }
+}
+
 // Each ray moves along one axis and leaves the screen after 4.5 pixels.
 TEST(SSRIntersection, SingleAxisMotion)
 {

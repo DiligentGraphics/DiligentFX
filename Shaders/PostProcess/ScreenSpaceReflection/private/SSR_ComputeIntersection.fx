@@ -1,4 +1,5 @@
 #include "ScreenSpaceReflectionStructures.fxh"
+#include "SSR_InternalAttribs.fxh"
 #include "BasicStructures.fxh"
 #include "PBR_Common.fxh"
 #include "SSR_Common.fxh"
@@ -12,6 +13,7 @@ cbuffer cbCameraAttribs
 cbuffer cbScreenSpaceReflectionAttribs
 {
     ScreenSpaceReflectionAttribs g_SSRAttribs;
+    SSRInternalAttribs           g_SSRInternalAttribs;
 }
 
 struct PSOutput
@@ -51,6 +53,14 @@ float3 LoadNormalWS(int2 PixelCoord)
 float LoadDepthHierarchy(int2 PixelCoord, int MipLevel)
 {
     return g_TextureDepthHierarchy.Load(int3(PixelCoord, MipLevel));
+}
+
+float LoadDepthHierarchy(float2 MipPosition, float2 MipResolution, int MipLevel)
+{
+    // Keep the fractional grid for traversal. The depth pyramid folds an odd trailing
+    // row or column into the last texel. For dimensions below one, int truncates to zero.
+    int2 PixelCoord = int2(min(MipPosition, MipResolution - 1.0));
+    return LoadDepthHierarchy(PixelCoord, MipLevel);
 }
 
 float2 LoadMotion(int2 PixelCoord)
@@ -136,7 +146,7 @@ bool AdvanceRay(float3 Origin,
 }
 
 // Requires origin and direction of the ray to be in screen space [0, 1] x [0, 1]
-float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, int MostDetailedMip, uint MaxTraversalIntersections, out bool ValidHit)
+float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, int MostDetailedMip, int MaxMip, uint MaxTraversalIntersections, out bool ValidHit)
 {
     float3 InvDirection = float3(
                     Direction.x != 0.0 ? rcp(Direction.x) : FLT_MAX,
@@ -180,11 +190,11 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
     {
         LastSampleT = CurrentT;
         float2 CurrentMipPosition = CurrentMipResolution * Position.xy;
-        float SurfaceDepth = LoadDepthHierarchy(int2(CurrentMipPosition), CurrentMip);
+        float SurfaceDepth = LoadDepthHierarchy(CurrentMipPosition, CurrentMipResolution, CurrentMip);
         bool SkippedTile = AdvanceRay(Origin, Direction, InvDirection, CurrentMipPosition, InvCurrentMipResolution, FloorOffset, UVOffset, SurfaceDepth, Position, CurrentT);
         
         // Don't increase mip further than this because we did not generate it
-        bool NextMipIsOutOfRange = SkippedTile && (CurrentMip >= SSR_DEPTH_HIERARCHY_MAX_MIP);
+        bool NextMipIsOutOfRange = SkippedTile && (CurrentMip >= MaxMip);
         if (!NextMipIsOutOfRange)
         {
             CurrentMip += SkippedTile ? 1 : -1;
@@ -216,7 +226,7 @@ float ValidateHit(float3 Hit, float2 ScreenCoordUV, float3 RayDirectionWS, float
 #endif
 {
     // Reject hits outside the view frustum
-    if (Hit.x < 0.0f || Hit.y < 0.0f || Hit.x > 1.0f || Hit.y > 1.0f)
+    if (Hit.x < 0.0f || Hit.y < 0.0f || Hit.x >= 1.0f || Hit.y >= 1.0f)
         return 0.0;
     
     // Reject the hit if we didn't advance the ray significantly to avoid immediate self reflection
@@ -310,7 +320,7 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
     int MostDetailedMip = IsMirror ? 0 : int(g_SSRAttribs.MostDetailedMip);
     float2 MipResolution = GetMipResolution(g_Camera.f4ViewportSize.xy, MostDetailedMip);
 
-    float3 RayOriginSS = float3(ScreenCoordUV, LoadDepthHierarchy(int2(ScreenCoordUV * MipResolution), MostDetailedMip));
+    float3 RayOriginSS = float3(ScreenCoordUV, LoadDepthHierarchy(ScreenCoordUV * MipResolution, MipResolution, MostDetailedMip));
     float3 RayOriginVS = ScreenXYDepthToViewSpace(RayOriginSS, g_Camera.mProj);
 
     float3 ViewVS = GetViewDirectionVS(RayOriginVS, g_Camera.mProj);
@@ -330,7 +340,8 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
 
     float3 RayDirectionWS = mul(float4(RayDirectionVS.xyz, 0.0), g_Camera.mViewInv).xyz;
     bool ValidHit = false;
-    float3 SurfaceHitSS = HierarchicalRaymarch(RayOriginSS, RayDirectionSS, g_Camera.f4ViewportSize.xy, MostDetailedMip, g_SSRAttribs.MaxTraversalIntersections, ValidHit);
+    float3 SurfaceHitSS = HierarchicalRaymarch(RayOriginSS, RayDirectionSS, g_Camera.f4ViewportSize.xy,
+                                              MostDetailedMip, int(g_SSRInternalAttribs.MaxHierarchyMip), g_SSRAttribs.MaxTraversalIntersections, ValidHit);
     float3 SurfaceHitVS = ScreenXYDepthToViewSpace(SurfaceHitSS, g_Camera.mProj);
 
 #if SSR_OPTION_PREVIOUS_FRAME

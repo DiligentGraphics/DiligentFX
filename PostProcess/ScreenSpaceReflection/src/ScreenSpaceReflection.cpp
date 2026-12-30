@@ -35,6 +35,8 @@
 #include "imgui.h"
 #include "ImGuiUtils.hpp"
 
+#include <algorithm>
+
 namespace Diligent
 {
 
@@ -42,6 +44,7 @@ namespace HLSL
 {
 #include "Shaders/Common/public/ShaderDefinitions.fxh"
 #include "Shaders/PostProcess/ScreenSpaceReflection/public/ScreenSpaceReflectionStructures.fxh"
+#include "Shaders/PostProcess/ScreenSpaceReflection/private/SSR_InternalAttribs.fxh"
 } // namespace HLSL
 
 static DILIGENT_CONSTEXPR DepthStencilStateDesc DSS_WriteAlways{
@@ -52,15 +55,21 @@ static DILIGENT_CONSTEXPR DepthStencilStateDesc DSS_WriteAlways{
 
 static constexpr float RoughnessClearColor[4] = {1.0f, 0.0f, 0.0f, 0.0f};
 
+struct ScreenSpaceReflection::ShaderConstants
+{
+    HLSL::ScreenSpaceReflectionAttribs Attribs;
+    HLSL::SSRInternalAttribs           InternalAttribs{};
+};
+
 ScreenSpaceReflection::ScreenSpaceReflection(IRenderDevice* pDevice, const CreateInfo& CI) :
-    m_SSRAttribs{std::make_unique<HLSL::ScreenSpaceReflectionAttribs>()},
+    m_pShaderConstants{std::make_unique<ShaderConstants>()},
     m_Settings{CI}
 {
     DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
 
     RefCntAutoPtr<IBuffer> pBuffer;
-    CreateUniformBuffer(pDevice, sizeof(HLSL::ScreenSpaceReflectionAttribs), "ScreenSpaceReflection::ConstantBuffer", &pBuffer,
-                        USAGE_DEFAULT, BIND_UNIFORM_BUFFER, CPU_ACCESS_NONE, m_SSRAttribs.get());
+    CreateUniformBuffer(pDevice, sizeof(ShaderConstants), "ScreenSpaceReflection::ConstantBuffer", &pBuffer,
+                        USAGE_DEFAULT, BIND_UNIFORM_BUFFER, CPU_ACCESS_NONE, m_pShaderConstants.get());
     m_Resources.Insert(RESOURCE_IDENTIFIER_CONSTANT_BUFFER, pBuffer);
 }
 
@@ -133,7 +142,8 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         m_MipChainCacheVersion = MipChainCache.GetVersion();
     }
 
-    if (!m_pDepthPyramid || !m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF] || !m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS])
+    if (!m_pDepthPyramid || m_pDepthPyramid->RTVs.empty() ||
+        !m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF] || !m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS])
     {
         ReleaseBindings();
         m_BackBufferWidth = m_BackBufferHeight = 0;
@@ -743,18 +753,20 @@ void ScreenSpaceReflection::UpdateConstantBuffer(const RenderAttributes& RenderA
     if (ResetTimer)
         m_FrameTimer.Restart();
 
-    const float Alpha = RenderAttribs.pPostFXContext->GetTransitionAlpha(m_FrameTimer.GetElapsedTimef());
+    // Small views may have fewer mips, while a shared pyramid may have more than SSR needs.
+    const Uint32 LastMip         = static_cast<Uint32>(m_pDepthPyramid->RTVs.size() - 1);
+    const Uint32 MaxHierarchyMip = std::min(Uint32{SSR_DEPTH_HIERARCHY_MAX_MIP}, LastMip);
 
-    bool UpdateRequired =
-        m_SSRAttribs->AlphaInterpolation != Alpha ||
-        memcmp(RenderAttribs.pSSRAttribs, m_SSRAttribs.get(), sizeof(HLSL::ScreenSpaceReflectionAttribs)) != 0;
+    ShaderConstants Constants{*RenderAttribs.pSSRAttribs};
+    Constants.InternalAttribs.MaxHierarchyMip = MaxHierarchyMip;
+    Constants.Attribs.MostDetailedMip         = std::min(Constants.Attribs.MostDetailedMip, MaxHierarchyMip);
+    Constants.Attribs.AlphaInterpolation      = RenderAttribs.pPostFXContext->GetTransitionAlpha(m_FrameTimer.GetElapsedTimef());
 
-    if (UpdateRequired)
+    if (memcmp(&Constants, m_pShaderConstants.get(), sizeof(Constants)) != 0)
     {
-        memcpy(m_SSRAttribs.get(), RenderAttribs.pSSRAttribs, sizeof(HLSL::ScreenSpaceReflectionAttribs));
-        m_SSRAttribs->AlphaInterpolation = Alpha;
-        RenderAttribs.pDeviceContext->UpdateBuffer(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER], 0, sizeof(HLSL::ScreenSpaceReflectionAttribs),
-                                                   m_SSRAttribs.get(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        *m_pShaderConstants = Constants;
+        RenderAttribs.pDeviceContext->UpdateBuffer(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER], 0, sizeof(Constants),
+                                                   m_pShaderConstants.get(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     }
 }
 
@@ -773,7 +785,7 @@ void ScreenSpaceReflection::ComputeHierarchicalDepthBuffer(const RenderAttribute
         RenderAttribs.pDeviceContext,
         RenderAttribs.pDepthBufferSRV,
         RenderTech,
-        SSR_DEPTH_HIERARCHY_MAX_MIP + 1,
+        m_pShaderConstants->InternalAttribs.MaxHierarchyMip + 1,
         {*m_pDepthPyramid, RenderTech.pDepthMip},
     });
 }

@@ -244,7 +244,8 @@ private:
 
     std::unordered_map<RenderTechniqueKey, RenderTechnique, RenderTechniqueKey::Hasher> m_RenderTech;
 
-    std::unique_ptr<HLSL::ScreenSpaceReflectionAttribs> m_SSRAttribs;
+    struct ShaderConstants;
+    std::unique_ptr<ShaderConstants> m_pShaderConstants;
 
     ResourceRegistry m_Resources{RESOURCE_IDENTIFIER_COUNT};
 

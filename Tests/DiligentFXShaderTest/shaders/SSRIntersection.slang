@@ -1,5 +1,6 @@
 #include "HLSLDefinitions.fxh"
 #include "ScreenSpaceReflectionStructures.fxh"
+#include "SSR_InternalAttribs.fxh"
 #include "BasicStructures.fxh"
 #include "PBR_Common.fxh"
 #include "SSR_Common.fxh"
@@ -10,11 +11,30 @@ struct TestTexture<T>
     T     Value;
     uint* LoadCount;
 
+    int2  Size;
+    int2  Occluder;
+    T     Background;
+    uint* InvalidReads;
+
     T Load(int3 Coord)
     {
         if (LoadCount != nullptr)
         {
             ++(*LoadCount);
+        }
+        if (InvalidReads != nullptr)
+        {
+            int2 MipSize   = Size >> Coord.z;
+            int2 LastTexel = max(MipSize - 1, int2(0, 0));
+            if (all(MipSize == 0) || any(Coord.xy < 0) || any(Coord.xy > LastTexel))
+            {
+                ++(*InvalidReads);
+                return Background;
+            }
+
+            // Each mip folds the last unpaired row or column into its last texel.
+            if (any(Occluder >= Size) || any(Coord.xy != min(Occluder >> Coord.z, LastTexel)))
+                return Background;
         }
         return Value;
     }
@@ -24,6 +44,7 @@ struct IntersectionContext
 {
     CameraAttribs                g_Camera;
     ScreenSpaceReflectionAttribs g_SSRAttribs;
+    SSRInternalAttribs           g_SSRInternalAttribs;
 
 #define cbuffer struct
 #define Texture2D TestTexture
@@ -37,8 +58,24 @@ export __extern_cpp bool TraceDepthPlane(float3 Origin, float3 Direction, uint M
     IntersectionContext Context = (IntersectionContext)0;
     Context.g_TextureDepthHierarchy.Value = 0.5;
     bool ValidHit;
-    Context.HierarchicalRaymarch(Origin, Direction, float2(16, 16), 0, MaxSteps, ValidHit);
+    Context.HierarchicalRaymarch(Origin, Direction, float2(16, 16), 0, 4, MaxSteps, ValidHit);
     return ValidHit;
+}
+
+// Start far enough from the occluder to traverse the coarsest mip.
+export __extern_cpp bool TraceEdgeOccluder(int2 Size, int2 Occluder, float2 Direction, int FinestMip, int MaxMip, uint* InvalidReads)
+{
+    IntersectionContext Context = (IntersectionContext)0;
+    Context.g_TextureDepthHierarchy.Value        = 0.5;
+    Context.g_TextureDepthHierarchy.Background   = DepthFarPlane;
+    Context.g_TextureDepthHierarchy.Size         = Size;
+    Context.g_TextureDepthHierarchy.Occluder     = Occluder;
+    Context.g_TextureDepthHierarchy.InvalidReads = InvalidReads;
+
+    float2 Origin = (float2(Occluder) + 0.5 - 120.0 * Direction) / float2(Size);
+    bool ValidHit;
+    float3 Hit = Context.HierarchicalRaymarch(float3(Origin, 0.5), float3(Direction, 0), float2(Size), FinestMip, MaxMip, 128, ValidHit);
+    return ValidHit && all(int2(Hit.xy * float2(Size)) == Occluder);
 }
 
 export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 Pixel, float Depth,
@@ -50,6 +87,7 @@ export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 
     Context.g_Camera.mView          = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
     Context.g_Camera.mViewInv       = Context.g_Camera.mView;
 
+    Context.g_SSRInternalAttribs.MaxHierarchyMip  = SSR_DEPTH_HIERARCHY_MAX_MIP;
     Context.g_SSRAttribs.MaxTraversalIntersections = 128;
     Context.g_SSRAttribs.DepthBufferThickness     = 0.025;
     Context.g_TextureDepthHierarchy.Value         = Depth;
