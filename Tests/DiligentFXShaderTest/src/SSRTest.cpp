@@ -60,13 +60,14 @@ TEST(SSRReconstruction, PartialReflection)
     float        Distance = 0;
     const float4 Resolved = SSRReprojection::ReconstructReflection(Hit, {}, {0.125f, 0.75f}, &Distance);
     EXPECT_NEAR(Distance, 0.125f, 1e-6f);
-    const float4 Result = SSRReprojection::CleanupReflection(Resolved, {}, 0, 1);
+    const float4 History = SSRReprojection::AccumulateReflection({}, Resolved, {}, 0);
+    const float4 Result  = SSRReprojection::CleanupReflection(History, {}, 0, 1);
     EXPECT_GT(Result.w, 0);
     EXPECT_LT(Result.w, Hit.w);
     ExpectNear({Result.x, Result.y, Result.z}, Color);
 
     // A miss in the next frame and the startup fade should only change alpha.
-    const float4 Accumulated = SSRReprojection::AccumulateReflection(Resolved, 0.75f);
+    const float4 Accumulated = SSRReprojection::AccumulateReflection(History, {}, Resolved, 0.75f);
     const float4 Faded       = SSRReprojection::CleanupReflection(Accumulated, {}, 0, 0.5f);
     EXPECT_NEAR(Faded.w, Result.w * 0.75f * 0.5f, 1e-6f);
     ExpectNear({Faded.x, Faded.y, Faded.z}, Color);
@@ -78,13 +79,82 @@ TEST(SSRReconstruction, PartialReflection)
     ExpectNear({Filtered.x, Filtered.y, Filtered.z}, Color);
 }
 
+float4 GrayReflection(float Radiance, float Confidence)
+{
+    return {Radiance, Radiance, Radiance, Confidence};
+}
+
+TEST(SSRReconstruction, TemporalClipping)
+{
+    // Keep the same reflected radiance across two frames with changing confidence.
+    const auto Check = [](float PrevConfidence, float4 Current, float4 Neighbor, float ExpectedConfidence) {
+        float4 History = {PrevConfidence, PrevConfidence, PrevConfidence, PrevConfidence};
+        for (int Frame = 0; Frame < 2; ++Frame)
+        {
+            History             = SSRReprojection::AccumulateReflection(History, Current, Neighbor, 1);
+            const float4 Result = SSRReprojection::CleanupReflection(History, {}, 0, 1);
+            EXPECT_NEAR(Result.w, ExpectedConfidence, 1e-6f);
+            ExpectNear({Result.x, Result.y, Result.z}, {1, 1, 1});
+        }
+    };
+
+    Check(0.25f, GrayReflection(1, 1), GrayReflection(0, 1), 1);
+    Check(1, GrayReflection(1, 0.125f), GrayReflection(4, 0.125f), 0.125f);
+
+    // Both taps have identical premultiplied RGB, but their radiance differs.
+    Check(1.f / 1024, GrayReflection(4, 0.25f), GrayReflection(1, 1), 1.f / 1024);
+}
+
+TEST(SSRReconstruction, ConfidenceWeightedClipping)
+{
+    // Six black taps and three bright taps at 1/8 confidence give a 16:1 weight ratio.
+    // The mean is 1 and the standard deviation is 4, so the upper bound is 1 + 2.5 * 4.
+    const float4 History = SSRReprojection::AccumulateReflection(
+        GrayReflection(16, 1), GrayReflection(0, 1), GrayReflection(17, 0.125f), 1);
+    ExpectNear({History.x, History.y, History.z}, {11, 11, 11}, 1e-5f);
+    EXPECT_EQ(History.w, 1);
+}
+
+TEST(SSRReconstruction, EmptyHistory)
+{
+    // At full temporal stability, a neighbor's color can persist indefinitely.
+    const auto Check = [](float4 Current, float4 Neighbor) {
+        float4 History{};
+        for (int Frame = 0; Frame < 64; ++Frame)
+        {
+            History = SSRReprojection::AccumulateReflection(History, Current, Neighbor, 1);
+            ASSERT_FLOAT_EQ(History.w, Current.w);
+            ASSERT_FLOAT_EQ(History.x, Current.x * Current.w);
+        }
+    };
+
+    Check(GrayReflection(0, 1), GrayReflection(3, 1));
+    Check(GrayReflection(3, 0.5f), GrayReflection(0, 0.5f));
+}
+
+TEST(SSRReconstruction, ZeroConfidence)
+{
+    const float4 Hit   = {2, 1, 0.5f, 1};
+    const float4 First = SSRReprojection::AccumulateReflection({}, Hit, Hit, 1);
+    ExpectNear({First.x, First.y, First.z}, {2, 1, 0.5f});
+    EXPECT_EQ(First.w, 1);
+
+    const float4 Miss = SSRReprojection::AccumulateReflection(First, {}, {}, 1);
+    ExpectNear({Miss.x, Miss.y, Miss.z}, {0, 0, 0});
+    EXPECT_EQ(Miss.w, 0);
+
+    // A zero-confidence sample must stay black in history, even beside bright hits.
+    const float4 Empty = SSRReprojection::AccumulateReflection(Miss, GrayReflection(4, 0.25f), GrayReflection(1, 1), 1);
+    ExpectNear({Empty.x, Empty.y, Empty.z}, {0, 0, 0});
+    EXPECT_EQ(Empty.w, 0);
+}
+
 TEST(SSRReconstruction, HitDistance)
 {
     // A dark hit still contributes. The white hit's share of the radiance gives
     // its fraction of the total hit weight, independent of the sample pattern.
     float        Distance = 0;
-    const float4 Resolved = SSRReprojection::ReconstructReflection({0, 0, 0, 0.25f}, {1, 1, 1, 1}, {0.125f, 0.5f}, &Distance);
-    const float4 Result   = SSRReprojection::CleanupReflection(Resolved, {}, 0, 1);
+    const float4 Result   = SSRReprojection::ReconstructReflection({0, 0, 0, 0.25f}, {1, 1, 1, 1}, {0.125f, 0.5f}, &Distance);
     EXPECT_GT(Result.x, 0);
     EXPECT_LT(Result.x, 1);
     EXPECT_NEAR(Distance, 0.125f + Result.x * 0.375f, 1e-6f);
@@ -94,7 +164,8 @@ TEST(SSRReconstruction, NoHits)
 {
     float        Distance = 0;
     const float4 Resolved = SSRReprojection::ReconstructReflection({}, {}, {0.125f, 0.75f}, &Distance);
-    const float4 Result   = SSRReprojection::CleanupReflection(Resolved, {}, 0, 1);
+    const float4 History  = SSRReprojection::AccumulateReflection({}, Resolved, {}, 0);
+    const float4 Result   = SSRReprojection::CleanupReflection(History, {}, 0, 1);
     EXPECT_EQ(Distance, 0);
     EXPECT_EQ(Result.w, 0);
     ExpectNear({Result.x, Result.y, Result.z}, {0, 0, 0});

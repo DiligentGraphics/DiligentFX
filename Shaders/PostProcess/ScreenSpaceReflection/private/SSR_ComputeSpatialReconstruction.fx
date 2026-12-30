@@ -180,10 +180,14 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
         HitDistanceSum += WeightLength.x * SampleColor.a * WeightLength.y;
     }
 
-    float HitDistance = PixelAreaStat.ColorSum.a > 0.0 ? HitDistanceSum / PixelAreaStat.ColorSum.a : 0.0;
+    // Resolve straight radiance once per pixel, sharing the hit weight with reprojection.
+    // This avoids dividing by confidence for every tap of the temporal filter.
+    float  InvHitWeight = PixelAreaStat.ColorSum.a > 0.0 ? rcp(PixelAreaStat.ColorSum.a) : 0.0;
+    float  HitDistance  = HitDistanceSum * InvHitWeight;
+    float3 Radiance     = min(PixelAreaStat.ColorSum.rgb * InvHitWeight, SSR_MAX_RADIANCE);
 
     PSOutput Output;
-    Output.ResolvedRadiance = PixelAreaStat.ColorSum / max(PixelAreaStat.WeightSum, 1e-6f);
+    Output.ResolvedRadiance = float4(Radiance, PixelAreaStat.ColorSum.a / max(PixelAreaStat.WeightSum, 1e-6f));
     Output.ResolvedVariance = PixelAreaStat.Variance / max(PixelAreaStat.WeightSum, 1e-6f);
     Output.ResolvedDepth = ComputeResolvedDepth(PositionWS, SurfaceDepth, HitDistance);
     return Output;

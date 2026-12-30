@@ -3,6 +3,9 @@
 
 #include "PostFX_Common.fxh"
 
+// Rounding tiny confidence values can push the recovered radiance beyond FP16 range.
+#define SSR_MAX_RADIANCE 65504.0
+
 #if SSR_OPTION_INVERTED_DEPTH
     #define ClosestDepth max
     #define DepthFarPlane 0.0

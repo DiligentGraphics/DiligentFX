@@ -39,8 +39,8 @@ struct ProjectionDesc
 struct PixelStatistic
 {
     float4 Mean;
-    float4 Variance;
     float4 StdDev;
+    float  PremultipliedLuminance;
 };
 
 struct PSOutput
@@ -117,11 +117,8 @@ float ComputeDisocclusion(float CurrCameraZ, float PrevCameraZ)
     return exp(-abs(CurrCameraZ - PrevCameraZ) / max(max(CurrCameraZ, PrevCameraZ), 1e-6));
 }
 
-// Welford's online algorithm:
-//  https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance
 PixelStatistic ComputePixelStatistic(int2 PixelCoord)
 {
-    PixelStatistic Desc;
     float4 M1 = float4(0.0, 0.0, 0.0, 0.0);
     float4 M2 = float4(0.0, 0.0, 0.0, 0.0);
 
@@ -131,17 +128,34 @@ PixelStatistic ComputePixelStatistic(int2 PixelCoord)
         for (int y = -StatisticRadius; y <= StatisticRadius; y++)
         {
             int2 Location = ClampScreenCoord(PixelCoord + int2(x, y), int2(g_CurrCamera.f4ViewportSize.xy));
-            float4 SampleColor = g_TextureCurrRadiance.Load(int3(Location, 0));
+            float4 SampleColor = LoadCurrRadiance(Location);
 
-            M1 += SampleColor;
-            M2 += SampleColor * SampleColor;
+            // Weight radiance by confidence. All nine taps, including misses,
+            // contribute equally to the confidence statistics.
+            float4 WeightedColor = float4(SampleColor.rgb * SampleColor.a, SampleColor.a);
+            M1 += WeightedColor;
+            M2 += WeightedColor * SampleColor;
         }
     }
 
-    Desc.Mean = M1 / 9.0;
-    Desc.Variance = (M2 / 9.0) - (Desc.Mean * Desc.Mean);
-    Desc.StdDev = sqrt(max(Desc.Variance, 0.0f));
+    float  InvConfidence = M1.a > 0.0 ? rcp(M1.a) : 0.0;
+    float4 InvWeight     = float4(InvConfidence, InvConfidence, InvConfidence, 1.0 / 9.0);
+
+    PixelStatistic Desc;
+    Desc.Mean                   = M1 * InvWeight;
+    Desc.StdDev                 = sqrt(max(M2 * InvWeight - Desc.Mean * Desc.Mean, 0.0));
+    Desc.PremultipliedLuminance = Luminance(M1.rgb / 9.0);
     return Desc;
+}
+
+float4 ClipHistory(float4 History, float3 CurrRadiance, PixelStatistic Stat)
+{
+    // Clip straight radiance so a change in confidence cannot change brightness.
+    // Seed empty history from the current pixel to avoid retaining a neighbor's color.
+    float3 Radiance = History.a > 0.0 ? History.rgb / History.a : CurrRadiance;
+    float4 Extent   = SSR_TEMPORAL_VARIANCE_GAMMA * Stat.StdDev;
+    float4 Clipped  = clamp(float4(Radiance, History.a), Stat.Mean - Extent, Stat.Mean + Extent);
+    return float4(Clipped.rgb * Clipped.a, Clipped.a);
 }
 
 ProjectionDesc ComputeReprojection(float2 PrevPos, float CurrDepth)
@@ -238,25 +252,27 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
     float4 PrevColorIncidentPoint = SamplePrevRadianceLinear(PrevIncidentPoint); 
     float4 PrevColorReflectionHit = SamplePrevRadianceLinear(PrevReflectionHit);
 
-    float PrevDistanceIncidentPoint = abs(Luminance(PrevColorIncidentPoint.rgb) - Luminance(PixelStat.Mean.rgb));
-    float PrevDistanceReflectionHit = abs(Luminance(PrevColorReflectionHit.rgb) - Luminance(PixelStat.Mean.rgb));
+    float PrevDistanceIncidentPoint = abs(Luminance(PrevColorIncidentPoint.rgb) - PixelStat.PremultipliedLuminance);
+    float PrevDistanceReflectionHit = abs(Luminance(PrevColorReflectionHit.rgb) - PixelStat.PremultipliedLuminance);
 
     float2 PrevCoord = PrevDistanceIncidentPoint < PrevDistanceReflectionHit ? PrevIncidentPoint : PrevReflectionHit;
     ProjectionDesc Reprojection = ComputeReprojection(PrevCoord, Depth);
 
+    // History and bilateral cleanup filter premultiplied radiance.
+    float4 Current      = LoadCurrRadiance(int2(Position.xy));
+    float4 CurrRadiance = float4(Current.rgb * Current.a, Current.a);
+
     PSOutput Output;
     if (Reprojection.IsSuccess)
     {
-        float4 ColorMin = PixelStat.Mean - SSR_TEMPORAL_VARIANCE_GAMMA * PixelStat.StdDev;
-        float4 ColorMax = PixelStat.Mean + SSR_TEMPORAL_VARIANCE_GAMMA * PixelStat.StdDev;
-        float4 PrevRadiance = clamp(Reprojection.Color, ColorMin, ColorMax);
+        float4 PrevRadiance = ClipHistory(Reprojection.Color, Current.rgb, PixelStat);
         float  PrevVariance = SamplePrevVarianceLinear(Reprojection.PrevCoord);
-        Output.Radiance = lerp(LoadCurrRadiance(int2(Position.xy)), PrevRadiance, g_SSRAttribs.TemporalRadianceStabilityFactor);
+        Output.Radiance = lerp(CurrRadiance, PrevRadiance, g_SSRAttribs.TemporalRadianceStabilityFactor);
         Output.Variance = lerp(LoadCurrVariance(int2(Position.xy)), PrevVariance, g_SSRAttribs.TemporalVarianceStabilityFactor);
     }
     else
     {
-        Output.Radiance = LoadCurrRadiance(int2(Position.xy));
+        Output.Radiance = CurrRadiance;
         Output.Variance = 1.0f;
     }
     return Output;

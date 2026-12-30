@@ -79,8 +79,8 @@ export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, floa
     return Output.ResolvedRadiance;
 }
 
-// The current pixel misses. Its neighbor keeps the previous hit inside the clipping range.
-export __extern_cpp float4 AccumulateReflection(float4 History, float Stability)
+// At the left edge, six of the nine neighborhood taps see Current and three see Neighbor.
+export __extern_cpp float4 AccumulateReflection(float4 History, float4 Current, float4 Neighbor, float Stability)
 {
     TemporalContext Temporal = (TemporalContext)0;
     Temporal.g_CurrCamera = PlaneCamera();
@@ -89,7 +89,7 @@ export __extern_cpp float4 AccumulateReflection(float4 History, float Stability)
     Temporal.g_TextureCurrDepth.Left = 0.25;
     Temporal.g_TexturePrevDepth = {0.25, 0.25};
     Temporal.g_TextureHitDepth.Left = 0.25;
-    Temporal.g_TextureCurrRadiance.Right = History;
+    Temporal.g_TextureCurrRadiance = {Current, Neighbor};
     Temporal.g_TexturePrevRadiance = {History, History};
 
     TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
