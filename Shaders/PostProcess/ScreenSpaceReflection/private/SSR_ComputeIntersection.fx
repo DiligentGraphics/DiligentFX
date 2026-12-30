@@ -265,40 +265,39 @@ float ValidateHit(float3 Hit, float2 ScreenCoordUV, float3 RayDirectionWS, float
     return Vignette * Confidence;
 }
 
-float3 SmithGGXSampleVisibleNormalEllipsoid(float3 View, float2 Alpha, float2 Xi)
-{
-    return SmithGGXSampleVisibleNormalSC(View, Alpha.x, Alpha.y, Xi.x, Xi.y);
-}
-
-float3 SmithGGXSampleVisibleNormalHemisphere(float3 View, float Alpha, float2 Xi)
-{
-    return SmithGGXSampleVisibleNormalSC(View, Alpha, Alpha, Xi.x, Xi.y);
-}
-
-float4 SampleReflectionVector(float3 View, float3 Normal, float Roughness, int2 PixelCoord)
+float4 SampleReflectionVector(float3 View, float3 N, float NdotV, float Roughness, int2 PixelCoord)
 {
     float AlphaRoughness = Roughness * Roughness;
-    float3 N = Normal;
-    float3 T = normalize(cross(N, abs(N.y) > 0.5 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0)));
-    float3 B = cross(T, N);
-    float3x3 TangentToWorld = MatrixFromRows(T, B, N);
+    float3 Direction;
+    float NdotH;
+    if (Roughness == 0.0)
+    {
+        // A perfect mirror has only one reflection direction. Keep the GGX PDF for reconstruction.
+        Direction = reflect(-View, N);
+        NdotH = 1.0;
+    }
+    else
+    {
+        float3 T = normalize(cross(N, abs(N.y) > 0.5 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0)));
+        float3 B = cross(T, N);
+        float3x3 TangentToWorld = MatrixFromRows(T, B, N);
 
-    float2 Xi = LoadRandomVector2D(PixelCoord);
-    Xi.y = lerp(Xi.y, 0.0, g_SSRAttribs.GGXImportanceSampleBias);
+        float2 Xi = LoadRandomVector2D(PixelCoord);
+        // UNORM8 can round to one, where the visible-normal sampler may normalize a zero vector.
+        Xi.y = min(lerp(Xi.y, 0.0, g_SSRAttribs.GGXImportanceSampleBias), 1.0 - FLT_EPS);
 
-    float3 ViewDirTS = mul(TangentToWorld, View);
-    float3 MicroNormalTS = SmithGGXSampleVisibleNormalHemisphere(ViewDirTS, AlphaRoughness, Xi);
-    float3 SampleDirTS = reflect(-ViewDirTS, MicroNormalTS);
+        float3 ViewDirTS = mul(TangentToWorld, View);
+        float3 MicroNormalTS = SmithGGXSampleVisibleNormalSC(ViewDirTS, AlphaRoughness, AlphaRoughness, Xi.x, Xi.y);
+        Direction = mul(reflect(-ViewDirTS, MicroNormalTS), TangentToWorld);
+        NdotH = MicroNormalTS.z;
+    }
 
     // Normal sampled with PDF: Dv(Ne) / (4 * dot(Ve, Ne))
     // Dv(Ne) = G1(Ve) * max(0, dot(Ve, Ne)) * D(Ne) / Ve.z
-    float NdotV = ViewDirTS.z;
-    float NdotH = MicroNormalTS.z;
-
     float D = NormalDistribution_GGX(NdotH, AlphaRoughness);
     float G1 = SmithGGXMasking(NdotV, AlphaRoughness);
     float PDF = G1 * D / (4.0 * NdotV + FLT_EPS);
-    return float4(mul(SampleDirTS, TangentToWorld), PDF);
+    return float4(Direction, PDF);
 }
 
 SSR_ATTRIBUTE_EARLY_DEPTH_STENCIL
@@ -323,20 +322,24 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
     float3 RayOriginSS = float3(ScreenCoordUV, LoadDepthHierarchy(ScreenCoordUV * MipResolution, MipResolution, MostDetailedMip));
     float3 RayOriginVS = ScreenXYDepthToViewSpace(RayOriginSS, g_Camera.mProj);
 
+    PSOutput Output;
+    Output.Specular     = float4(0.0, 0.0, 0.0, 0.0);
+    Output.DirectionPDF = float4(0.0, 0.0, 0.0, 0.0);
+
+    // A mapped normal can face away from the camera even on a visible surface.
     float3 ViewVS = GetViewDirectionVS(RayOriginVS, g_Camera.mProj);
-    float4 RayDirectionVS = SampleReflectionVector(ViewVS, NormalVS, Roughness, int2(VSOut.f4PixelPos.xy));
+    float NdotV = dot(NormalVS, ViewVS);
+    if (NdotV <= 0.0)
+        return Output;
+
+    float4 RayDirectionVS = SampleReflectionVector(ViewVS, NormalVS, NdotV, Roughness, int2(VSOut.f4PixelPos.xy));
     float3 RayDirectionSS = ProjectDirection(RayDirectionVS.xyz, RayOriginSS, g_Camera.mProj);
 
     // A ray that moves at most one pixel across the entire depth range cannot
     // pass ValidateHit's two-pixel test. Advancing it can overflow the ray length.
     float2 PixelStep = abs(RayDirectionSS.xy) * g_Camera.f4ViewportSize.xy;
-    PSOutput Output;
     if (max(PixelStep.x, PixelStep.y) <= abs(RayDirectionSS.z))
-    {
-        Output.Specular     = float4(0.0, 0.0, 0.0, 0.0);
-        Output.DirectionPDF = float4(0.0, 0.0, 0.0, 0.0);
         return Output;
-    }
 
     float3 RayDirectionWS = mul(float4(RayDirectionVS.xyz, 0.0), g_Camera.mViewInv).xyz;
     bool ValidHit = false;

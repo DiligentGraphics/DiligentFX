@@ -100,8 +100,9 @@ export __extern_cpp float4 TraceReflectionHit(float3 Radiance)
     return Context.ComputeIntersectionPS(VSOut).Specular;
 }
 
-export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 Pixel, float Depth,
-                                    out float4 Specular, out float4 DirectionPDF, uint* DepthReads)
+export __extern_cpp void TraceReflection(float4x4 Projection, float3 Normal, float2 Pixel, float Depth,
+                                        float Roughness, float2 Noise,
+                                        out float4 Specular, out float4 DirectionPDF, uint* DepthReads)
 {
     IntersectionContext Context = (IntersectionContext)0;
     Context.g_Camera.f4ViewportSize = float4(1920, 1080, 1.0 / 1920, 1.0 / 1080);
@@ -115,10 +116,18 @@ export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 
     Context.g_TextureDepthHierarchy.Value         = Depth;
     Context.g_TextureDepthHierarchy.LoadCount     = DepthReads;
     Context.g_TextureNormal.Value                 = Normal;
+    Context.g_TextureRoughness.Value              = Roughness;
+    Context.g_TextureBlueNoise.Value              = Noise;
 
     IntersectionContext.FullScreenTriangleVSOutput VSOut = (IntersectionContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(Pixel, 0, 1);
     IntersectionContext.PSOutput Result = Context.ComputeIntersectionPS(VSOut);
     Specular     = Result.Specular;
     DirectionPDF = Result.DirectionPDF;
+}
+
+export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 Pixel, float Depth,
+                                    out float4 Specular, out float4 DirectionPDF, uint* DepthReads)
+{
+    TraceReflection(Projection, Normal, Pixel, Depth, 0.0, float2(0, 0), Specular, DirectionPDF, DepthReads);
 }

@@ -75,13 +75,13 @@ CameraAttribs PlaneCamera()
     return Camera;
 }
 
-export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, float2 Distances, out float HitDistance)
+export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, float2 Distances, float3 Normal, out float HitDistance)
 {
     SpatialContext Spatial = (SpatialContext)0;
     Spatial.g_Camera = PlaneCamera();
     Spatial.g_SSRAttribs.SpatialReconstructionRadius = 4.0;
     Spatial.g_TextureDepth.Left = 0.25;
-    Spatial.g_TextureNormal.Left = float3(0, 0, -1);
+    Spatial.g_TextureNormal.Left = Normal;
     Spatial.g_TextureRoughness.Left = 0.2;
     Spatial.g_TextureRayDirectionPDF = {float4(0, 0, -Distances.x, 1), float4(0, 0, -Distances.y, 1)};
     Spatial.g_TextureIntersectSpecular = {Left, Right};

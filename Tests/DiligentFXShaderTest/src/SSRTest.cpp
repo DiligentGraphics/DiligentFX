@@ -64,7 +64,7 @@ TEST(SSRReconstruction, PartialReflection)
 
     // A long miss lowers confidence without dimming the hit or shifting its virtual depth.
     float        Distance = 0;
-    const float4 Resolved = SSRReprojection::ReconstructReflection(Hit, {}, {0.125f, 0.75f}, &Distance);
+    const float4 Resolved = SSRReprojection::ReconstructReflection(Hit, {}, {0.125f, 0.75f}, {0, 0, -1}, &Distance);
     EXPECT_NEAR(Distance, 0.125f, 1e-6f);
     const float4 History = SSRReprojection::AccumulateReflection({}, Resolved, {}, 0);
     const float4 Result  = SSRReprojection::CleanupReflection(History, {}, 0, 1);
@@ -196,7 +196,7 @@ TEST(SSRReconstruction, HitDistance)
     // A dark hit still contributes. The white hit's share of the radiance gives
     // its fraction of the total hit weight, independent of the sample pattern.
     float        Distance = 0;
-    const float4 Result   = SSRReprojection::ReconstructReflection({0, 0, 0, 0.25f}, {1, 1, 1, 1}, {0.125f, 0.5f}, &Distance);
+    const float4 Result   = SSRReprojection::ReconstructReflection({0, 0, 0, 0.25f}, {1, 1, 1, 1}, {0.125f, 0.5f}, {0, 0, -1}, &Distance);
     EXPECT_GT(Result.x, 0);
     EXPECT_LT(Result.x, 1);
     EXPECT_NEAR(Distance, 0.125f + Result.x * 0.375f, 1e-6f);
@@ -205,12 +205,25 @@ TEST(SSRReconstruction, HitDistance)
 TEST(SSRReconstruction, NoHits)
 {
     float        Distance = 0;
-    const float4 Resolved = SSRReprojection::ReconstructReflection({}, {}, {0.125f, 0.75f}, &Distance);
+    const float4 Resolved = SSRReprojection::ReconstructReflection({}, {}, {0.125f, 0.75f}, {0, 0, -1}, &Distance);
     const float4 History  = SSRReprojection::AccumulateReflection({}, Resolved, {}, 0);
     const float4 Result   = SSRReprojection::CleanupReflection(History, {}, 0, 1);
     EXPECT_EQ(Distance, 0);
     EXPECT_EQ(Result.w, 0);
     ExpectNear({Result.x, Result.y, Result.z}, {0, 0, 0});
+}
+
+TEST(SSRReconstruction, NonFacingNormals)
+{
+    // A rejected receiver can still have a bright hit inside its reconstruction kernel.
+    for (float NormalZ : {0.f, 0.1f})
+    {
+        float        Distance = 0;
+        const float4 Resolved = SSRReprojection::ReconstructReflection({}, {1, 1, 1, 1}, {0, 0.5f}, {1, 0, NormalZ}, &Distance);
+        EXPECT_EQ(Distance, 0);
+        EXPECT_EQ(Resolved.w, 0);
+        ExpectNear({Resolved.x, Resolved.y, Resolved.z}, {0, 0, 0});
+    }
 }
 
 TEST(SSRReprojection, Disocclusion)
@@ -377,6 +390,51 @@ void CheckMirrorMiss(MirrorShader Trace, const Diligent::float4x4& Proj, float T
         EXPECT_EQ(Specular[i], 0);
         EXPECT_EQ(DirectionPDF[i], 0);
     }
+}
+
+TEST(SSRIntersection, NonFacingNormals)
+{
+    const auto Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, 0, 100, false));
+    for (float NormalZ : {0.f, 0.1f})
+    {
+        for (float Roughness : {0.f, 0.1f})
+        {
+            float4   Specular{};
+            float4   DirectionPDF{};
+            uint32_t DepthReads = 0;
+            SSR::TraceReflection(Proj, {1, 0, NormalZ}, {55.5f, 216.5f}, 0.5f, Roughness, {0.2f, 0.3f}, &Specular, &DirectionPDF, &DepthReads);
+            EXPECT_EQ(DepthReads, 1u);
+            for (size_t i = 0; i < 4; ++i)
+            {
+                EXPECT_EQ(Specular[i], 0);
+                EXPECT_EQ(DirectionPDF[i], 0);
+            }
+        }
+    }
+}
+
+TEST(SSRIntersection, BlueNoiseEndpoint)
+{
+    // RG8_UNORM can round the last sample to exactly one. Use zero sampling bias.
+    const auto Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, 0, 100, false));
+    const auto Trace = [&](float3 Normal, float Roughness, float NoiseY) {
+        float4   Specular{};
+        float4   DirectionPDF{};
+        uint32_t DepthReads = 0;
+        SSR::TraceReflection(Proj, Normal, {55.5f, 216.5f}, 0.5f, Roughness, {0.2f, NoiseY}, &Specular, &DirectionPDF, &DepthReads);
+        for (size_t i = 0; i < 4; ++i)
+            EXPECT_TRUE(std::isfinite(DirectionPDF[i]));
+        return DirectionPDF;
+    };
+
+    const float3 Normal   = {0.6f, 0, -0.8f};
+    const float4 Mirror   = Trace(Normal, 0, 0);
+    const float4 Endpoint = Trace(Normal, 0, 1);
+    EXPECT_GT(Mirror.w, 0);
+    for (size_t i = 0; i < 4; ++i)
+        EXPECT_FLOAT_EQ(Mirror[i], Endpoint[i]);
+
+    Trace({0, 0, -1}, 0.1f, 1);
 }
 
 // Reject stationary and subpixel reflections before traversal for both depth conventions.

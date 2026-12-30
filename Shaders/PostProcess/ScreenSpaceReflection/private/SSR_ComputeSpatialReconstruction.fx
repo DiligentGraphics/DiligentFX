@@ -61,9 +61,11 @@ float2 ComputeWeightRayLength(int2 PixelCoord, float3 V, float3 N, float Roughne
 {
     float4 RayDirectionPDF = g_TextureRayDirectionPDF.Load(int3(PixelCoord, 0));
     float RayLength = length(RayDirectionPDF.xyz);
-    if (RayLength < 1e-6)
+    float NdotRay = dot(N, RayDirectionPDF.xyz);
+    if (RayLength < 1e-6 || NdotRay <= 0.0)
     {
-        return float2(1e-6, 1e-6);
+        // A ray below the surface has minimum weight and may have L + V == 0.
+        return float2(1e-6, max(RayLength, 1e-6));
     }
     else
     {
@@ -76,7 +78,7 @@ float2 ComputeWeightRayLength(int2 PixelCoord, float3 V, float3 N, float Roughne
         float3 H = normalize(L + V);
 
         float NdotH = saturate(dot(N, H));
-        float NdotL = saturate(dot(N, L));
+        float NdotL = saturate(NdotRay / RayLength);
 
         float Vis = SmithGGXVisibilityCorrelated(NdotL, NdotV, AlphaRoughness);
         float D = NormalDistribution_GGX(NdotH, AlphaRoughness);
@@ -149,6 +151,16 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     float3 ViewWS = GetViewDirectionWS(PositionWS, g_Camera.f4Position.xyz, g_Camera.mViewInv, g_Camera.mProj);
     float NdotV = saturate(dot(NormalWS, ViewWS));
 
+    // Match the intersection pass so rejected receivers cannot inherit neighboring rays.
+    PSOutput Output;
+    if (NdotV <= 0.0)
+    {
+        Output.ResolvedRadiance = float4(0.0, 0.0, 0.0, 0.0);
+        Output.ResolvedVariance = 0.0;
+        Output.ResolvedDepth    = SurfaceDepth;
+        return Output;
+    }
+
     float Roughness = LoadRoughness(PixelCoord);
     float RoughnessFactor = saturate(float(SSR_SPATIAL_RECONSTRUCTION_ROUGHNESS_FACTOR) * Roughness);
     float Radius = lerp(0.0, g_SSRAttribs.SpatialReconstructionRadius, RoughnessFactor);
@@ -186,7 +198,6 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     float  HitDistance  = HitDistanceSum * InvHitWeight;
     float3 Radiance     = min(PixelAreaStat.ColorSum.rgb * InvHitWeight, SSR_FLOAT16_MAX);
 
-    PSOutput Output;
     Output.ResolvedRadiance = float4(Radiance, PixelAreaStat.ColorSum.a / max(PixelAreaStat.WeightSum, 1e-6f));
     // Keep variance finite in R16F so rejected history taps cannot contribute 0 * infinity.
     Output.ResolvedVariance = clamp(PixelAreaStat.Variance / max(PixelAreaStat.WeightSum, 1e-6f), 0.0, SSR_FLOAT16_MAX);
