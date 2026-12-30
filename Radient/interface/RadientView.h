@@ -442,7 +442,8 @@ struct RadientSSRDesc
     Float32 SpatialReconstructionRadius DEFAULT_INITIALIZER(4.f);
 
     /// Historical radiance contribution, in the [0, 1] range.
-    Float32 TemporalRadianceStabilityFactor DEFAULT_INITIALIZER(1.f);
+    /// A value of 1 can retain outdated reflections indefinitely.
+    Float32 TemporalRadianceStabilityFactor DEFAULT_INITIALIZER(15.f / 16.f);
 
     /// Historical variance contribution, in the [0, 1] range.
     Float32 TemporalVarianceStabilityFactor DEFAULT_INITIALIZER(0.9f);

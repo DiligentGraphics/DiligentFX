@@ -66,8 +66,8 @@ struct ScreenSpaceReflectionAttribs
     // The value controls the kernel size in the spatial reconstruction step. Increasing the value increases the deviation from the ground truth but reduces the noise
     float SpatialReconstructionRadius        DEFAULT_VALUE(4.0f);
     
-    // A factor to control the accmulation of history values of radiance buffer. Higher values reduce noise, but are more likely to exhibit ghosting artefacts
-    float TemporalRadianceStabilityFactor    DEFAULT_VALUE(1.0f);
+    // Keep the history weight below 1 so reflections can converge even when clipping leaves history unchanged.
+    float TemporalRadianceStabilityFactor    DEFAULT_VALUE(15.f / 16.f);
     
     // A factor to control the accmulation of history values of variance buffer. Higher values reduce noise, but are more likely to exhibit ghosting artefacts
     float TemporalVarianceStabilityFactor    DEFAULT_VALUE(0.9f);

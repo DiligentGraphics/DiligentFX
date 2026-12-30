@@ -931,7 +931,7 @@
     "Diligent::RadientSSRDesc::MostDetailedMip": {"default": "0", "kind": "field", "type": "u32"},
     "Diligent::RadientSSRDesc::RoughnessThreshold": {"default": "0.2f", "kind": "field", "type": "float:32"},
     "Diligent::RadientSSRDesc::SpatialReconstructionRadius": {"default": "4.f", "kind": "field", "type": "float:32"},
-    "Diligent::RadientSSRDesc::TemporalRadianceStabilityFactor": {"default": "1.f", "kind": "field", "type": "float:32"},
+    "Diligent::RadientSSRDesc::TemporalRadianceStabilityFactor": {"default": "15.f / 16.f", "kind": "field", "type": "float:32"},
     "Diligent::RadientSSRDesc::TemporalVarianceStabilityFactor": {"default": "0.9f", "kind": "field", "type": "float:32"},
     "Diligent::RadientSceneAssetDesc": {"bases": [], "kind": "record"},
     "Diligent::RadientSceneAssetDesc::AnimationClipCount": {"default": "0", "kind": "field", "type": "u32"},

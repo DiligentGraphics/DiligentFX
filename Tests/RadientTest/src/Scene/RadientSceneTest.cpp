@@ -2073,7 +2073,7 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(DefaultSSR.MaxTraversalIntersections, 128u);
     EXPECT_EQ(DefaultSSR.GGXImportanceSampleBias, 0.3f);
     EXPECT_EQ(DefaultSSR.SpatialReconstructionRadius, 4.f);
-    EXPECT_EQ(DefaultSSR.TemporalRadianceStabilityFactor, 1.f);
+    EXPECT_EQ(DefaultSSR.TemporalRadianceStabilityFactor, 15.f / 16.f);
     EXPECT_EQ(DefaultSSR.TemporalVarianceStabilityFactor, 0.9f);
     EXPECT_EQ(DefaultSSR.BilateralCleanupSpatialSigmaFactor, 0.9f);
 

@@ -29,6 +29,12 @@
 #include "BasicMath.hpp"
 #include "ShaderTest.hpp"
 
+namespace Diligent::HLSL
+{
+#include "../../../Shaders/Common/public/ShaderDefinitions.fxh"
+#include "../../../Shaders/PostProcess/ScreenSpaceReflection/public/ScreenSpaceReflectionStructures.fxh"
+} // namespace Diligent::HLSL
+
 namespace
 {
 
@@ -130,6 +136,25 @@ TEST(SSRReconstruction, EmptyHistory)
 
     Check(GrayReflection(0, 1), GrayReflection(3, 1));
     Check(GrayReflection(3, 0.5f), GrayReflection(0, 0.5f));
+}
+
+TEST(SSRReconstruction, TemporalConvergence)
+{
+    // At a reflection edge, clipping alone can accept the old value indefinitely.
+    const float Stability = Diligent::HLSL::ScreenSpaceReflectionAttribs{}.TemporalRadianceStabilityFactor;
+    const auto  Check     = [Stability](float4 History, float4 Current, float4 Neighbor) {
+        for (int Frame = 0; Frame < 64; ++Frame)
+            History = SSRReprojection::AccumulateReflection(History, Current, Neighbor, Stability);
+
+        EXPECT_NEAR(History.x, Current.x * Current.w, 0.02f);
+        EXPECT_NEAR(History.w, Current.w, 0.02f);
+    };
+
+    const float4 White = GrayReflection(1, 1);
+    const float4 Black = GrayReflection(0, 1);
+    Check(White, Black, White);
+    Check({}, White, {});
+    Check(White, {}, White);
 }
 
 TEST(SSRReconstruction, ZeroConfidence)
