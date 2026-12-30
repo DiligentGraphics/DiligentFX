@@ -133,7 +133,12 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("DstRect?: RadientRect;", types)
         self.assertIn("Swizzle?: RadientTextureComponentMapping;", types)
         self.assertIn("readonly RADIENT_TEXTURE_COMPONENT_SWIZZLE_A: 6;", types)
-        self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientEngineCreateInfo): Result<IRadientEngine | null>", types)
+        # Keep WebGPU device settings in the browser descriptor alongside the nested Radient options.
+        self.assertIn("export interface RadientBrowserEngineCreateInfo {", types)
+        self.assertIn("Engine?: RadientEngineCreateInfo;", types)
+        self.assertIn("NumShaderCompilationThreads?: number;", types)
+        self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientBrowserEngineCreateInfo): "
+                      "Result<IRadientEngine | null>", types)
         self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, "
                       "EnableCapture?: boolean): Result<IRadientRenderTarget | null>", types)
         self.assertIn("ResizeRadientCanvas(pTarget: IRadientRenderTarget, Width: number, Height: number): number", types)

@@ -25,6 +25,7 @@
  */
 
 #include "BrowserNative.h"
+#include "Errors.hpp"
 #include "RefCntAutoPtr.hpp"
 
 #if WEBGPU_SUPPORTED
@@ -32,6 +33,10 @@
 #    include <webgpu/webgpu.h>
 #    include <emscripten/em_js.h>
 #    include <emscripten/html5.h>
+
+EM_JS(unsigned, GetAvailableRadientWorkers, (), {
+    return PThread.unusedWorkers.length;
+});
 
 // Check the registration before Emscripten can fall back to document.querySelector.
 // The generated factory is also callable directly, including from a raw Wasm module.
@@ -45,13 +50,43 @@ EM_JS(bool, IsRadientCanvasAvailable, (const char* selector), {
 namespace Diligent
 {
 
-RADIENT_STATUS CreateRadientBrowserEngine(const RadientEngineCreateInfo& CreateInfo, IRadientEngine** ppEngine)
+RADIENT_STATUS CreateRadientBrowserEngine(const RadientBrowserEngineCreateInfo& CreateInfo,
+                                          IRadientEngine**                      ppEngine)
 {
     if (ppEngine == nullptr)
+    {
+        LOG_ERROR_MESSAGE("Cannot create the Radient browser engine because ppEngine is null.");
         return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
     *ppEngine = nullptr;
 
 #if WEBGPU_SUPPORTED
+    // A dynamically started worker needs the browser event loop to initialize.
+    // Even direct factory calls must be safe to join before returning to that loop.
+    if (CreateInfo.Engine.WorkerThreadCount == 0)
+    {
+        LOG_ERROR_MESSAGE("CreateInfo.Engine.WorkerThreadCount must be greater than zero. "
+                          "Resolve the asset worker count before preloading Wasm workers.");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+    if (CreateInfo.NumShaderCompilationThreads == 0)
+    {
+        LOG_ERROR_MESSAGE("CreateInfo.NumShaderCompilationThreads must be greater than zero. "
+                          "Resolve the shader compilation worker count before preloading Wasm workers.");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+
+    const Uint64 RequiredWorkers  = Uint64{CreateInfo.Engine.WorkerThreadCount} + CreateInfo.NumShaderCompilationThreads;
+    const Uint32 AvailableWorkers = GetAvailableRadientWorkers();
+    if (RequiredWorkers > AvailableWorkers)
+    {
+        LOG_ERROR_MESSAGE("The browser engine requires ", RequiredWorkers, " workers (",
+                          CreateInfo.Engine.WorkerThreadCount, " for assets and ",
+                          CreateInfo.NumShaderCompilationThreads, " for shader compilation), but only ",
+                          AvailableWorkers, " preloaded workers are available.");
+        return RADIENT_STATUS_INVALID_OPERATION;
+    }
+
     IEngineFactoryWebGPU* const   pFactory = GetEngineFactoryWebGPU();
     RefCntAutoPtr<IRenderDevice>  pDevice;
     RefCntAutoPtr<IDeviceContext> pContext;
@@ -60,15 +95,20 @@ RADIENT_STATUS CreateRadientBrowserEngine(const RadientEngineCreateInfo& CreateI
     WGPUDevice             Device   = emscripten_webgpu_get_device();
     WGPUInstance           Instance = wgpuCreateInstance(nullptr);
     EngineWebGPUCreateInfo EngineCI;
+    EngineCI.NumAsyncShaderCompilationThreads = CreateInfo.NumShaderCompilationThreads;
     pFactory->AttachToWebGPUDevice(Instance, nullptr, Device, EngineCI, &pDevice, &pContext);
     if (!pDevice || !pContext)
+    {
+        LOG_ERROR_MESSAGE("Failed to attach the Radient browser engine to the preinitialized WebGPU device.");
         return RADIENT_STATUS_FAILED;
+    }
 
-    RadientEngineCreateInfo CI   = CreateInfo;
+    RadientEngineCreateInfo CI   = CreateInfo.Engine;
     CI.Backend.pDevice           = pDevice;
     CI.Backend.pImmediateContext = pContext;
     return CreateRadientEngine(CI, ppEngine);
 #else
+    LOG_ERROR_MESSAGE("Creating a Radient browser engine requires a Wasm build with WebGPU support.");
     return RADIENT_STATUS_UNSUPPORTED;
 #endif
 }

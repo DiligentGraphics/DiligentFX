@@ -3,8 +3,10 @@ import type {Bindings, ModuleOptions, RadientEngineCreateInfo, IRadientEngine,
 
 export interface BrowserOptions {
     moduleOptions?: ModuleOptions;
-    /** Defaults to one worker, matching the default preloaded Wasm worker pool. */
+    /** WorkerThreadCount defaults to the logical processor count capped at 16. Zero selects this default. */
     engineCreateInfo?: RadientEngineCreateInfo;
+    /** Shader workers default to one fewer than the logical processor count, clamped to 1-8. Zero selects this default. */
+    shaderWorkerCount?: number;
     powerPreference?: GPUPowerPreference;
     forceFallbackAdapter?: boolean;
 }

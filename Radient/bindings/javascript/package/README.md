@@ -55,9 +55,14 @@ Remote models must allow CORS. Local paths refer to the Wasm virtual filesystem;
 Relative GLTF dependencies must also be supplied, preserving directory structure.
 Runtime file-picker mounting helpers are not included yet.
 
-The default engine uses one preloaded worker. Keep that default unless you build
-an SDK with a larger pool. Asset loading is asynchronous: poll status between
-frames while yielding to the browser. Release acquired interface wrappers with
+The browser preloads one asset worker per logical processor (up to 16) and
+one fewer shader compilation worker than logical processors (between 1 and 8).
+Override either count with `engineCreateInfo.WorkerThreadCount` or
+`shaderWorkerCount`. Use zero for automatic sizing or an integer from 1 through
+128 for an explicit count.
+
+Poll asset status between frames while yielding to the browser. Let network
+requests finish before disposal. Release acquired interface wrappers with
 `dispose()`. Garbage collection does not release native objects. Dispose views
 before their render target and release all application objects, including the
 renderer, before calling `browser.dispose()`.

@@ -27,8 +27,8 @@ add_executable(RadientWasm EXCLUDE_FROM_ALL "${GENERATED}/Radient.cpp" BrowserNa
 add_dependencies(RadientWasm Radient-GenerateJavaScript)
 
 set(RADIENT_JAVASCRIPT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-# Preload workers so engine shutdown can join without waiting on browser startup.
-set(RADIENT_BINDINGS_PTHREAD_POOL_SIZE "1" CACHE STRING "Number of preloaded Radient Wasm workers")
+# The browser adapter supplies the combined size of both pools before Wasm starts.
+set(RADIENT_BINDINGS_PTHREAD_POOL_SIZE "1" CACHE STRING "Default preloaded worker count for standalone Radient Wasm modules")
 
 # Both Wasm modules link Radient and its shader translation libraries. Limit
 # Ninja to one of these memory-intensive links at a time, while allowing
@@ -55,6 +55,10 @@ function(configure_radient_wasm_target Target OutputDirectory)
     set_property(TARGET ${Target} APPEND PROPERTY LINK_DEPENDS
         "${BINDING_TOOLS}/javascript/IncomingModuleAPI.txt"
         "${BINDING_TOOLS}/javascript/initialization.js")
+    # Standalone callers can bypass RadientBrowser's validation. Emscripten
+    # decrements this value to zero, so a fraction or negative count would
+    # keep allocating workers. Each of the two browser pools allows up to 128.
+    set(WorkerCount "(n=>Number.isInteger(n)&&n>0&&n<=256?n:(${RADIENT_BINDINGS_PTHREAD_POOL_SIZE}))(Module['radientWorkerCount'])")
     target_link_options(${Target} PRIVATE
         "SHELL:--pre-js \"${BINDING_TOOLS}/javascript/initialization.js\""
         "-sINCOMING_MODULE_JS_API=@${BINDING_TOOLS}/javascript/IncomingModuleAPI.txt"
@@ -63,7 +67,7 @@ function(configure_radient_wasm_target Target OutputDirectory)
         -sSTACK_SIZE=2097152
         "$<$<CONFIG:Debug>:-sSTACK_OVERFLOW_CHECK=2>"
         -sALLOW_MEMORY_GROWTH=1 -sASSERTIONS=1
-        "-sPTHREAD_POOL_SIZE=${RADIENT_BINDINGS_PTHREAD_POOL_SIZE}"
+        "-sPTHREAD_POOL_SIZE=${WorkerCount}"
         "-sEXPORTED_FUNCTIONS=['_malloc','_free']"
         "-sEXPORTED_RUNTIME_METHODS=${RuntimeMethods}")
     set_target_properties(${Target} PROPERTIES SUFFIX ".mjs" RUNTIME_OUTPUT_DIRECTORY "${OutputDirectory}")

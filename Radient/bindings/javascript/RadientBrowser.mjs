@@ -9,9 +9,21 @@ const optionalFeatures = [
     "unorm16-texture-formats", "snorm16-texture-formats",
 ];
 
+// Check overrides before Emscripten allocates a Worker for each requested thread.
+function workerCount(name, requested, automatic) {
+    if (requested === undefined || requested === 0) return automatic;
+    if (!Number.isInteger(requested)) {
+        throw new TypeError(`${name} must be an integer`);
+    }
+    if (requested < 0 || requested > 128) {
+        throw new RangeError(`${name} must be between 0 and 128`);
+    }
+    return requested;
+}
+
 /** Create a GPU-backed Radient engine in a new Wasm module. */
 export default async function createRadientBrowser({
-    moduleOptions = {}, engineCreateInfo = {},
+    moduleOptions = {}, engineCreateInfo = {}, shaderWorkerCount,
     powerPreference = "high-performance", forceFallbackAdapter = false,
     __prepareDevice,
 } = {}) {
@@ -21,6 +33,12 @@ export default async function createRadientBrowser({
     if (!navigator.gpu) {
         throw new Error("WebGPU is unavailable in this browser");
     }
+    // Resolve both pools before loading Wasm. Native shutdown joins them
+    // synchronously, even if canvas setup fails in the same event-loop turn.
+    const reported = navigator.hardwareConcurrency;
+    const cores = Number.isInteger(reported) && reported > 0 ? reported : 4;
+    const assetWorkers = workerCount("WorkerThreadCount", engineCreateInfo.WorkerThreadCount, Math.min(cores, 16));
+    const shaderWorkers = workerCount("shaderWorkerCount", shaderWorkerCount, Math.min(Math.max(cores - 1, 1), 8));
     const adapter = await navigator.gpu.requestAdapter({powerPreference, forceFallbackAdapter});
     if (!adapter) throw new Error("No WebGPU adapter is available");
     const maxDimension = adapter.limits.maxTextureDimension2D;
@@ -51,12 +69,16 @@ export default async function createRadientBrowser({
         if (__prepareDevice) await __prepareDevice(device);
         api = await createRadient({
             ...moduleOptions, preinitializedWebGPUDevice: device,
+            radientWorkerCount: assetWorkers + shaderWorkers,
             onRuntimeInitialized() {
                 wasm = this;
                 moduleOptions.onRuntimeInitialized?.call(this);
             },
         });
-        const result = api.CreateRadientBrowserEngine({WorkerThreadCount: 1, ...engineCreateInfo});
+        const result = api.CreateRadientBrowserEngine({
+            Engine: {...engineCreateInfo, WorkerThreadCount: assetWorkers},
+            NumShaderCompilationThreads: shaderWorkers,
+        });
         check(result.status, "Creating the WebGPU engine");
         engine = result.value;
         if (!engine) throw new Error("The WebGPU engine was not created; build RadientWasm with WebGPU enabled");

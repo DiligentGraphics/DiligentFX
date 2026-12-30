@@ -2,7 +2,7 @@
 // the rendering suites; this checks the reusable WebGPU/canvas adapter itself.
 // Observe the resources created by one initialization attempt. Always clean up
 // after a failed assertion too, so a regression cannot leak workers into later tests.
-function trackInitializationResources(t) {
+function trackInitializationResources(t, maxWorkers = Infinity) {
     const NativeWorker = globalThis.Worker;
     const nativeSetInterval = globalThis.setInterval;
     const nativeClearInterval = globalThis.clearInterval;
@@ -32,6 +32,9 @@ function trackInitializationResources(t) {
     };
     globalThis.Worker = class extends NativeWorker {
         constructor(...args) {
+            if (workers.size >= maxWorkers) {
+                throw new Error("Unexpected worker allocation");
+            }
             super(...args);
             workers.add(this);
             ++workerCount;
@@ -183,7 +186,7 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
     }
 }
 
-export function registerTests({test, assert}) {
+export function registerTests({test, assert, wasm: standalone}) {
     test("WebGPU startup retries a cancelled device request and a missing adapter but propagates other errors", async t => {
         const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
         const cancelled = new DOMException("Failed to execute 'requestDevice' on 'GPUAdapter': " +
@@ -222,8 +225,8 @@ export function registerTests({test, assert}) {
                 }
                 return device;
             };
-            // Stop at the retry. A failed attempt must never start the engine's
-            // native workers, which cannot be joined until the browser yields.
+            // Stop at the retry. A failed attempt must release the preloaded
+            // workers before requesting another device.
             const error = await createTestBrowser({moduleOptions: {
                 preRun() { if (phase === "Wasm loading") resolve(loss); },
                 onRuntimeInitialized() { throw new Error("Unexpected engine initialization"); },
@@ -279,6 +282,115 @@ export function registerTests({test, assert}) {
             assert.equal(resources.intervals.size, 0, "Dependency timers must not retain the failed module");
         });
     }
+
+    // Even raw module options must never give Emscripten a fractional countdown.
+    test("Standalone Wasm ignores an invalid browser preload count", async t => {
+        const {default: createRadient} = await import("/generated/Radient.mjs");
+        const expected = standalone.PThread.unusedWorkers.length;
+        const resources = trackInitializationResources(t, expected);
+        let module;
+        try {
+            await createRadient({radientWorkerCount: 1.5, onRuntimeInitialized() { module = this; }});
+            assert.equal(resources.workerCount, expected);
+        } finally {
+            module?.PThread.terminateAllThreads();
+        }
+    });
+
+    // Reject invalid pool sizes before allocating either a device or workers.
+    test("WebGPU rejects invalid worker counts before initialization", async t => {
+        const {default: createRadientBrowser} = await import("/generated/RadientBrowser.mjs");
+        const resources = trackInitializationResources(t);
+        for (const [count, expected] of [[-1, RangeError], [1.5, TypeError], [129, RangeError]]) {
+            for (const options of [{engineCreateInfo: {WorkerThreadCount: count}}, {shaderWorkerCount: count}]) {
+                const result = await createRadientBrowser(options).catch(error => error);
+                result.dispose?.();
+                assert.ok(result instanceof expected);
+            }
+        }
+        assert.equal(resources.workerCount, 0);
+        assert.equal(resources.devices.length, 0);
+    });
+
+    // A worker started dynamically during engine creation cannot be joined
+    // synchronously until the browser yields. The external runner detects hangs.
+    for (const [name, cores, options, expectedWorkers, invalidCanvas] of [
+        ["with one logical processor", 1, {}, 1 + 1],
+        ["after a rejected canvas", 4, {}, 4 + 3, true],
+        ["with capped shader workers", 12, {}, 12 + 8],
+        ["with both pools capped", 24, {}, 16 + 8],
+        ["with automatic sizing", undefined, {engineCreateInfo: {WorkerThreadCount: 0}, shaderWorkerCount: 0}, 4 + 3],
+        ["with an asset override", 4, {engineCreateInfo: {WorkerThreadCount: 2}}, 2 + 3],
+        ["with a shader override", 4, {shaderWorkerCount: 1}, 4 + 1],
+    ]) {
+        test(`WebGPU engine disposes immediately ${name}`, async t => {
+            const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
+            const resources = trackInitializationResources(t);
+            Object.defineProperty(navigator, "hardwareConcurrency", {value: cores, configurable: true});
+            t.after(() => { delete navigator.hardwareConcurrency; });
+            let wasm;
+            let preloaded;
+            const browser = await createTestBrowser({
+                ...options,
+                moduleOptions: {onRuntimeInitialized() {
+                    wasm = this;
+                    preloaded = resources.workers.size;
+                }},
+            });
+            // Do not yield between engine creation, the canvas failure and disposal.
+            let renderer;
+            try {
+                assert.equal(preloaded, expectedWorkers);
+                assert.equal(resources.workers.size, preloaded, "Engine created an extra worker");
+                assert.equal(wasm.PThread.unusedWorkers.length, 0, "A preloaded worker was left idle");
+                if (invalidCanvas) {
+                    renderer = browser.engine.CreateRenderer({}).value;
+                    assert.ok(renderer);
+                    const canvas = document.createElement("canvas");
+                    canvas.width = 0;
+                    assert.throws(() => browser.createCanvasRenderTarget(canvas), RangeError);
+                }
+            } finally {
+                renderer?.dispose();
+                browser.dispose();
+            }
+            assert.equal(resources.workers.size, 0);
+            assert.ok(resources.destroyedDevices.has(browser.device));
+        });
+    }
+
+    test("The raw browser factory reports invalid worker counts and insufficient preloaded workers", async t => {
+        const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
+        const messages = [];
+        const log = message => messages.push(message);
+        const browser = await createTestBrowser({
+            engineCreateInfo: {WorkerThreadCount: 1},
+            shaderWorkerCount: 1,
+            moduleOptions: {print: log, printErr: log},
+        });
+        t.after(() => browser.dispose());
+        const {RADIENT_STATUS_INVALID_ARGUMENT, RADIENT_STATUS_INVALID_OPERATION} = browser.api.RADIENT_STATUS;
+        function checkFailure(info, status, ...details) {
+            messages.length = 0;
+            const result = browser.api.CreateRadientBrowserEngine(info);
+            assert.equal(result.status, status);
+            assert.equal(result.value, null);
+            const output = messages.join("\n");
+            for (const detail of details) {
+                assert.ok(output.includes(detail), `Missing "${detail}" in browser log: ${output}`);
+            }
+        }
+
+        // Omitted counts arrive as zeros. Check that the log identifies the missing field.
+        checkFailure({Engine: {WorkerThreadCount: 1}}, RADIENT_STATUS_INVALID_ARGUMENT,
+            "CreateInfo.NumShaderCompilationThreads", "greater than zero");
+        checkFailure({NumShaderCompilationThreads: 1}, RADIENT_STATUS_INVALID_ARGUMENT,
+            "CreateInfo.Engine.WorkerThreadCount", "greater than zero");
+        // The first engine consumed all preloaded workers.
+        checkFailure({Engine: {WorkerThreadCount: 3}, NumShaderCompilationThreads: 2}, RADIENT_STATUS_INVALID_OPERATION,
+            "5 workers", "3 for assets", "2 for shader compilation", "0 preloaded workers");
+    });
+
     test("WebGPU engine presents without a canvas, presents multiple canvases, and reuses targets", async t => {
         const {default: createRadientBrowser} = await import("./render/create_test_browser.mjs");
         let wasm;

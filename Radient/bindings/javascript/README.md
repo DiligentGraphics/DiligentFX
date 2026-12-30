@@ -235,13 +235,15 @@ that must also be disposed. Writers modify the shared scene immediately;
 `CommitChanges()` refreshes derived transforms and visibility, rather than publishing
 a transaction. Omitted descriptor members and default arguments keep native defaults.
 
-The Wasm build preloads `RADIENT_BINDINGS_PTHREAD_POOL_SIZE` workers (one by default).
-Set `WorkerThreadCount` explicitly and size this pool for all simultaneously active
-engines. `WorkerThreadCount: 0` retains native automatic sizing and can exceed the
-preloaded pool. Workers created beyond the pool need the browser event loop to start;
-synchronously joining those workers can deadlock. Preloading allows immediate engine
-creation and disposal in synchronous JavaScript code. Browser hosting must supply the
-cross-origin isolation headers required by shared Wasm memory.
+Standalone `createRadient()` preloads `RADIENT_BINDINGS_PTHREAD_POOL_SIZE` workers
+(one by default). The WebGPU browser adapter sizes its own pools as described below.
+For standalone modules, set `WorkerThreadCount` explicitly and size the pool for
+all simultaneously active engines. `WorkerThreadCount: 0` retains native automatic
+sizing and can exceed the preloaded pool. Additional workers need the browser
+event loop to start. Joining those workers synchronously can deadlock. Preloading
+allows immediate engine creation and disposal in synchronous JavaScript code.
+Browser hosting must supply the cross-origin isolation headers required by shared
+Wasm memory.
 
 Real-library integration suites in `Radient/bindings/javascript/tests/*_tests.mjs` are
 discovered by CMake and run unchanged in Node and a browser. They check public API
@@ -464,10 +466,28 @@ The browser helper throws on failure. The underlying
 On CPU-only engines it returns `RADIENT_STATUS_OK` without doing any GPU work.
 
 `moduleOptions` accepts the same options as `Radient.mjs`, including virtual
-filesystem `files` for asset loading. `engineCreateInfo` supplies engine options;
-the default is one worker, matching `RADIENT_BINDINGS_PTHREAD_POOL_SIZE`. Use a
-matching preloaded pool when increasing the worker count. `powerPreference` and
-`forceFallbackAdapter` are forwarded to WebGPU adapter selection.
+filesystem `files` for asset loading. `powerPreference` and `forceFallbackAdapter`
+are forwarded to WebGPU adapter selection.
+
+`createRadientBrowser()` preloads separate pools for asset processing and shader
+compilation before creating the engine. This allows immediate disposal even if
+canvas setup fails. The browser uses `navigator.hardwareConcurrency` (or four
+if unavailable) to choose the defaults.
+
+| Option | Automatic worker count |
+| --- | --- |
+| `engineCreateInfo.WorkerThreadCount` | Logical processors, capped at 16 |
+| `shaderWorkerCount` | Logical processors minus one, clamped to 1 through 8 |
+
+Omit an option or pass zero for automatic sizing. Each explicit count must be
+an integer from 1 through 128. Allow network loads to finish before disposal
+because their callbacks need the browser event loop.
+
+The lower-level `api.CreateRadientBrowserEngine()` takes a single
+`RadientBrowserEngineCreateInfo`. Its `Engine` field contains the portable
+Radient settings, and `NumShaderCompilationThreads` configures the WebGPU
+device. Both `Engine.WorkerThreadCount` and `NumShaderCompilationThreads` must
+already be positive and fit within the available preloaded workers.
 
 The returned `RadientCanvasRenderTarget` is an `IRadientRenderTarget` with a
 `canvas` property and a `resize(width, height)` method. It takes its initial

@@ -33,9 +33,21 @@
 DILIGENT_BEGIN_NAMESPACE(Diligent)
 #include "../../../../DiligentCore/Primitives/interface/DefineRefMacro.h"
 
-/// Attaches to the module's preinitialized WebGPU device.
-RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientBrowserEngine)(const RadientEngineCreateInfo REF CreateInfo,
-                                                                    IRadientEngine**                  ppEngine);
+/// Browser engine settings resolved by RadientBrowser.mjs before Wasm startup.
+struct RadientBrowserEngineCreateInfo
+{
+    /// Radient settings, including the asset worker count.
+    RadientEngineCreateInfo Engine DEFAULT_INITIALIZER({});
+
+    /// Number of shader compilation workers for the WebGPU device.
+    Uint32 NumShaderCompilationThreads DEFAULT_INITIALIZER(0);
+};
+typedef struct RadientBrowserEngineCreateInfo RadientBrowserEngineCreateInfo;
+
+/// Attaches to the preinitialized WebGPU device. Both worker counts must be
+/// positive and fit in the module's available preloaded workers.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientBrowserEngine)(const RadientBrowserEngineCreateInfo REF CreateInfo,
+                                                                    IRadientEngine**                         ppEngine);
 
 /// Creates a render target for the canvas temporarily registered by RadientBrowser.mjs.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientCanvasRenderTarget)(IRadientEngine*        pEngine,
