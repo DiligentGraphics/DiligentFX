@@ -32,6 +32,7 @@
 #include "GPUTestingEnvironment.hpp"
 #include "RadientGPUTestHelpers.hpp"
 #include "RadientMaterialTestHelpers.hpp"
+#include "RadientRenderStateCacheTestHelpers.hpp"
 #include "RadientStandardMaterialParameters.h"
 #include "RadientTypesX.hpp"
 
@@ -73,9 +74,11 @@ void RadientQuadTestScene::Initialize(const QuadSetups& Setups, Bool EnableAsync
     ASSERT_NE(pDevice, nullptr);
     ASSERT_NE(pContext, nullptr);
 
-    RadientEngineCreateInfo EngineCI;
+    const RefCntAutoPtr<IRenderStateCache> pStateCache = CreateRadientTestStateCache();
+    RadientEngineCreateInfo                EngineCI;
     EngineCI.Backend.pDevice                     = pDevice;
     EngineCI.Backend.pImmediateContext           = pContext;
+    EngineCI.Backend.pStateCache                 = pStateCache;
     EngineCI.WorkerThreadCount                   = 1;
     EngineCI.Resources.IndexBufferSize           = IndexBufferSize;
     EngineCI.Resources.MaxIndexBufferSize        = MaxIndexBufferSize;

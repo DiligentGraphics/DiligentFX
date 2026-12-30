@@ -25,6 +25,7 @@
  */
 
 #include "RadientGPUTestHelpers.hpp"
+#include "RadientRenderStateCacheTestHelpers.hpp"
 #include "TestingEnvironment.hpp"
 #include "Assets/RadientAssetManagerImpl.hpp"
 #include "RadientTypesX.hpp"
@@ -71,9 +72,11 @@ void RendererTestBase::CreateRenderer(Uint32 AtlasSize)
     m_pDevice                         = pEnv->GetDevice();
     m_pContext                        = pEnv->GetDeviceContext();
 
-    RadientEngineCreateInfo CI;
+    const RefCntAutoPtr<IRenderStateCache> pStateCache = CreateRadientTestStateCache();
+    RadientEngineCreateInfo                CI;
     CI.Backend.pDevice            = m_pDevice;
     CI.Backend.pImmediateContext  = m_pContext;
+    CI.Backend.pStateCache        = pStateCache;
     CI.WorkerThreadCount          = 1;
     CI.Resources.TextureAtlasSize = AtlasSize;
     ASSERT_EQ(CreateRadientEngine(CI, &m_pEngine), RADIENT_STATUS_OK);

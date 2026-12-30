@@ -35,6 +35,7 @@
 #include "GPUTestingEnvironment.hpp"
 #include "GraphicsAccessories.hpp"
 #include "RadientEngine.h"
+#include "RadientRenderStateCacheTestHelpers.hpp"
 #include "RefCntAutoPtr.hpp"
 
 #include <memory>
@@ -60,11 +61,13 @@ public:
                                 const char*     EnvironmentMapPath) :
         m_pContext{pContext}
     {
-        RadientEngineCreateInfo EngineCI{};
+        const RefCntAutoPtr<IRenderStateCache> pStateCache = CreateRadientTestStateCache();
+        RadientEngineCreateInfo                EngineCI{};
         EngineCI.Backend.Desc.Name         = "Radient render test backend";
         EngineCI.Backend.Desc.Type         = RADIENT_BACKEND_TYPE_LOCAL;
         EngineCI.Backend.pDevice           = pDevice;
         EngineCI.Backend.pImmediateContext = pContext;
+        EngineCI.Backend.pStateCache       = pStateCache;
         EngineCI.Backend.pSwapChain        = pSwapChain;
         EngineCI.Assets.Desc.Name          = "Radient render test assets";
 
