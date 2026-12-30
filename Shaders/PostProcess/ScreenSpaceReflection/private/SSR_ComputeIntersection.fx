@@ -358,8 +358,10 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
     // can recover the inverse PDF with a single multiplication.
     float InvSqrtPDF = rsqrt(max(RayDirectionVS.w, 1e-5));
 
+    // Filter radiance premultiplied by confidence through spatial reconstruction,
+    // temporal accumulation and bilateral cleanup.
+    Output.Specular = float4(ReflectionRadiance * Confidence, Confidence);
     //TODO: Try to store inverse RayDirectionWS for more accuracy.
-    Output.Specular = float4(ReflectionRadiance, Confidence);
     Output.DirectionPDF = float4(RayDirectionWS * distance(SurfaceHitVS, RayOriginVS), InvSqrtPDF);
     return Output;
 }

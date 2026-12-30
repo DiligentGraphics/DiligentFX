@@ -49,6 +49,57 @@ namespace SSRReprojection
 #include <SSRReprojection.inc>
 }
 
+TEST(SSRReconstruction, PartialReflection)
+{
+    const float3 Color = {4, 2, 1};
+    const float4 Hit   = SSR::TraceReflectionHit(Color);
+    ASSERT_GT(Hit.w, 0);
+    ASSERT_LT(Hit.w, 1);
+
+    // A long miss lowers confidence without dimming the hit or shifting its virtual depth.
+    float        Distance = 0;
+    const float4 Resolved = SSRReprojection::ReconstructReflection(Hit, {}, {0.125f, 0.75f}, &Distance);
+    EXPECT_NEAR(Distance, 0.125f, 1e-6f);
+    const float4 Result = SSRReprojection::CleanupReflection(Resolved, {}, 0, 1);
+    EXPECT_GT(Result.w, 0);
+    EXPECT_LT(Result.w, Hit.w);
+    ExpectNear({Result.x, Result.y, Result.z}, Color);
+
+    // A miss in the next frame and the startup fade should only change alpha.
+    const float4 Accumulated = SSRReprojection::AccumulateReflection(Resolved, 0.75f);
+    const float4 Faded       = SSRReprojection::CleanupReflection(Accumulated, {}, 0, 0.5f);
+    EXPECT_NEAR(Faded.w, Result.w * 0.75f * 0.5f, 1e-6f);
+    ExpectNear({Faded.x, Faded.y, Faded.z}, Color);
+
+    // Bilateral filtering with a missing neighbor follows the same rule.
+    const float4 Filtered = SSRReprojection::CleanupReflection(Accumulated, {}, 1, 0.5f);
+    EXPECT_GT(Filtered.w, 0);
+    EXPECT_LT(Filtered.w, Faded.w);
+    ExpectNear({Filtered.x, Filtered.y, Filtered.z}, Color);
+}
+
+TEST(SSRReconstruction, HitDistance)
+{
+    // A dark hit still contributes. The white hit's share of the radiance gives
+    // its fraction of the total hit weight, independent of the sample pattern.
+    float        Distance = 0;
+    const float4 Resolved = SSRReprojection::ReconstructReflection({0, 0, 0, 0.25f}, {1, 1, 1, 1}, {0.125f, 0.5f}, &Distance);
+    const float4 Result   = SSRReprojection::CleanupReflection(Resolved, {}, 0, 1);
+    EXPECT_GT(Result.x, 0);
+    EXPECT_LT(Result.x, 1);
+    EXPECT_NEAR(Distance, 0.125f + Result.x * 0.375f, 1e-6f);
+}
+
+TEST(SSRReconstruction, NoHits)
+{
+    float        Distance = 0;
+    const float4 Resolved = SSRReprojection::ReconstructReflection({}, {}, {0.125f, 0.75f}, &Distance);
+    const float4 Result   = SSRReprojection::CleanupReflection(Resolved, {}, 0, 1);
+    EXPECT_EQ(Distance, 0);
+    EXPECT_EQ(Result.w, 0);
+    ExpectNear({Result.x, Result.y, Result.z}, {0, 0, 0});
+}
+
 // A 2-degree camera rotation makes an incorrect virtual depth visible as a horizontal pixel shift.
 TEST(SSRReprojection, OrthographicCameraRotation)
 {

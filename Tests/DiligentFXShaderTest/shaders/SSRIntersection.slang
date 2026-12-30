@@ -78,6 +78,28 @@ export __extern_cpp bool TraceEdgeOccluder(int2 Size, int2 Occluder, float2 Dire
     return ValidHit && all(int2(Hit.xy * float2(Size)) == Occluder);
 }
 
+// The ray passes slightly behind the occluder, giving the hit fractional confidence.
+export __extern_cpp float4 TraceReflectionHit(float3 Radiance)
+{
+    IntersectionContext Context = (IntersectionContext)0;
+    Context.g_Camera.f4ViewportSize = float4(16, 16, 1.0 / 16, 1.0 / 16);
+    Context.g_Camera.mView = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    Context.g_Camera.mViewInv = Context.g_Camera.mView;
+    Context.g_Camera.mProj = Context.g_Camera.mView;
+    Context.g_SSRInternalAttribs.MaxHierarchyMip = 4;
+    Context.g_SSRAttribs.MaxTraversalIntersections = 16;
+    Context.g_SSRAttribs.DepthBufferThickness = 1.0;
+
+    uint InvalidReads = 0;
+    int2 Occluder = int2(10, 8);
+    Context.g_TextureDepthHierarchy = {0.5, nullptr, int2(16, 16), Occluder, 1.0, &InvalidReads};
+    Context.g_TextureNormal = {float3(-1, 0, 0), nullptr, int2(16, 16), Occluder, float3(0.6, 0, -0.8), &InvalidReads};
+    Context.g_TextureRadiance.Value = Radiance;
+    IntersectionContext.FullScreenTriangleVSOutput VSOut = (IntersectionContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(2.5, 8.5, 0, 1);
+    return Context.ComputeIntersectionPS(VSOut).Specular;
+}
+
 export __extern_cpp void TraceMirror(float4x4 Projection, float3 Normal, float2 Pixel, float Depth,
                                     out float4 Specular, out float4 DirectionPDF, uint* DepthReads)
 {

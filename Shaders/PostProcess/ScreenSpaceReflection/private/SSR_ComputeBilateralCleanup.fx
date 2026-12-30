@@ -93,5 +93,9 @@ float4 ComputeBilateralCleanupPS(in FullScreenTriangleVSOutput VSOut) : SV_Targe
         RadianceResult = ColorSum / max(WeightSum, 1.0e-6f);
     }
 
-    return float4(RadianceResult.rgb, RadianceResult.a * g_SSRAttribs.AlphaInterpolation);
+    // Composition applies confidence once. Recover straight radiance before fading in SSR.
+    // Temporal clipping can limit RGB and confidence independently, so keep the result in FP16 range.
+    float MaxFloat16 = 65504.0;
+    float3 Radiance = RadianceResult.a > 0.0 ? min(RadianceResult.rgb / RadianceResult.a, MaxFloat16) : float3(0.0, 0.0, 0.0);
+    return float4(Radiance, RadianceResult.a * g_SSRAttribs.AlphaInterpolation);
 }

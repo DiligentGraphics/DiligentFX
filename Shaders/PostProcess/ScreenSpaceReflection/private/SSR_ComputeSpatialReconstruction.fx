@@ -160,7 +160,7 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     PixelAreaStat.Variance = 0.0;
     PixelAreaStat.Mean = 0.0;
 
-    float NearestSurfaceHitDistance = 0.0;
+    float HitDistanceSum = 0.0;
 
     // TODO: Try to implement sampling from https://youtu.be/MyTOGHqyquU?t=1043
     for (int SampleIdx = 0; SampleIdx < SSR_SPATIAL_RECONSTRUCTION_SAMPLES; SampleIdx++)
@@ -176,13 +176,15 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
         float4 SampleColor = g_TextureIntersectSpecular.Load(int3(SampleCoord, 0));
         ComputeWeightedVariance(PixelAreaStat, SampleColor, WeightLength.x);
 
-        if (WeightLength.x > 1.0e-6)
-            NearestSurfaceHitDistance = max(WeightLength.y, NearestSurfaceHitDistance);
+        // Misses lower confidence but have no hit distance to reproject.
+        HitDistanceSum += WeightLength.x * SampleColor.a * WeightLength.y;
     }
+
+    float HitDistance = PixelAreaStat.ColorSum.a > 0.0 ? HitDistanceSum / PixelAreaStat.ColorSum.a : 0.0;
 
     PSOutput Output;
     Output.ResolvedRadiance = PixelAreaStat.ColorSum / max(PixelAreaStat.WeightSum, 1e-6f);
     Output.ResolvedVariance = PixelAreaStat.Variance / max(PixelAreaStat.WeightSum, 1e-6f);
-    Output.ResolvedDepth = ComputeResolvedDepth(PositionWS, SurfaceDepth, NearestSurfaceHitDistance);
+    Output.ResolvedDepth = ComputeResolvedDepth(PositionWS, SurfaceDepth, HitDistance);
     return Output;
 }
