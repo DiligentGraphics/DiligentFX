@@ -184,11 +184,12 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     // This avoids dividing by confidence for every tap of the temporal filter.
     float  InvHitWeight = PixelAreaStat.ColorSum.a > 0.0 ? rcp(PixelAreaStat.ColorSum.a) : 0.0;
     float  HitDistance  = HitDistanceSum * InvHitWeight;
-    float3 Radiance     = min(PixelAreaStat.ColorSum.rgb * InvHitWeight, SSR_MAX_RADIANCE);
+    float3 Radiance     = min(PixelAreaStat.ColorSum.rgb * InvHitWeight, SSR_FLOAT16_MAX);
 
     PSOutput Output;
     Output.ResolvedRadiance = float4(Radiance, PixelAreaStat.ColorSum.a / max(PixelAreaStat.WeightSum, 1e-6f));
-    Output.ResolvedVariance = PixelAreaStat.Variance / max(PixelAreaStat.WeightSum, 1e-6f);
+    // Keep variance finite in R16F so rejected history taps cannot contribute 0 * infinity.
+    Output.ResolvedVariance = clamp(PixelAreaStat.Variance / max(PixelAreaStat.WeightSum, 1e-6f), 0.0, SSR_FLOAT16_MAX);
     Output.ResolvedDepth = ComputeResolvedDepth(PositionWS, SurfaceDepth, HitDistance);
     return Output;
 }

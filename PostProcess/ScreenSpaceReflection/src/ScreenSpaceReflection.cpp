@@ -55,6 +55,9 @@ static DILIGENT_CONSTEXPR DepthStencilStateDesc DSS_WriteAlways{
 
 static constexpr float RoughnessClearColor[4] = {1.0f, 0.0f, 0.0f, 0.0f};
 
+// Negative variance marks pixels outside the reflection mask, including on coplanar surfaces.
+static constexpr float VarianceHistoryClearColor[4] = {-1.0f, 0.0f, 0.0f, 0.0f};
+
 struct ScreenSpaceReflection::ShaderConstants
 {
     HLSL::ScreenSpaceReflectionAttribs Attribs;
@@ -245,6 +248,7 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         m_Resources.Insert(RESOURCE_IDENTIFIER_RESOLVED_DEPTH, Device.CreateTexture(Desc));
     }
 
+    float ClearColor[4] = {};
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_RADIANCE_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_RADIANCE_HISTORY1; TextureIdx++)
     {
         TextureDesc Desc;
@@ -256,6 +260,9 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
         m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
+
+        // Initialize once so zero-weight history taps cannot read uninitialized NaNs.
+        pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[TextureIdx], ClearColor);
     }
 
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_VARIANCE_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_VARIANCE_HISTORY1; TextureIdx++)
@@ -267,6 +274,7 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         Desc.Height    = m_BackBufferHeight;
         Desc.Format    = TEX_FORMAT_R16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        Desc.ClearValue.SetColor(Desc.Format, VarianceHistoryClearColor);
 
         m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
     }
@@ -289,7 +297,6 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         m_Resources.Insert(RESOURCE_IDENTIFIER_OUTPUT, m_Resources[RESOURCE_IDENTIFIER_RADIANCE].AsTexture());
     }
 
-    float ClearColor[4] = {};
     pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_OUTPUT], ClearColor);
 }
 
@@ -318,18 +325,8 @@ POST_FX_EXECUTION_STATUS ScreenSpaceReflection::Execute(const RenderAttributes& 
     const bool AllPSOsReady = PrepareShadersAndPSO(*RenderAttribs.pPostFXContext) && RenderAttribs.pPostFXContext->IsPSOsReady();
     if (AllPSOsReady)
     {
-        const Uint32 FrameIndex        = RenderAttribs.pPostFXContext->GetFrameDesc().Index;
-        const bool   ResetAccumulation = !m_HistoryFrameIndex || FrameIndex != *m_HistoryFrameIndex + 1;
-        UpdateConstantBuffer(RenderAttribs, ResetAccumulation);
-        if (ResetAccumulation)
-        {
-            // Masked draws leave pixels untouched. Discard pre-reset values in the
-            // reconstruction neighborhood and both sets of history textures.
-            float ClearColor[4] = {};
-            RenderAttribs.pPostFXContext->ClearRenderTarget(RenderAttribs.pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE], ClearColor);
-            for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_RADIANCE_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_VARIANCE_HISTORY1; ++TextureIdx)
-                RenderAttribs.pPostFXContext->ClearRenderTarget(RenderAttribs.pDeviceContext, m_Resources[TextureIdx], ClearColor);
-        }
+        const Uint32 FrameIndex = RenderAttribs.pPostFXContext->GetFrameDesc().Index;
+        UpdateConstantBuffer(RenderAttribs, !m_HistoryFrameIndex || FrameIndex != *m_HistoryFrameIndex + 1);
 
         ComputeHierarchicalDepthBuffer(RenderAttribs);
         ComputeStencilMaskAndExtractRoughness(RenderAttribs);
@@ -696,8 +693,7 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevVariance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHitDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TexturePrevRadiance", Sam_LinearClamp)
-                .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TexturePrevVariance", Sam_LinearClamp);
+                .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TexturePrevRadiance", Sam_LinearClamp);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
                 pDevice, pStateCache,
@@ -926,7 +922,10 @@ void ScreenSpaceReflection::ComputeSpatialReconstruction(const RenderAttributes&
         m_Resources[RESOURCE_IDENTIFIER_RESOLVED_DEPTH].GetTextureRTV(),
     };
 
+    // Only radiance is sampled outside the current mask by the temporal neighborhood filter.
+    constexpr float RadianceClearColor[4] = {};
     RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, m_DepthStencilMaskDSVReadOnly, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[0], RadianceClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
@@ -966,6 +965,8 @@ void ScreenSpaceReflection::ComputeTemporalAccumulation(const RenderAttributes& 
 
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, m_DepthStencilMaskDSVReadOnly, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    // Invalidate skipped pixels without clearing the larger radiance history every frame.
+    RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[1], VarianceHistoryClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);

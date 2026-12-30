@@ -248,6 +248,25 @@ TEST(SSRReprojection, BilinearDepthRejection)
     Check({0.75f, 0.25f, 0.75f, 0.75f}, 0.375f, 0.5f);
 }
 
+TEST(SSRReprojection, MaskedHistory)
+{
+    // A material can stop reflecting without any change in depth.
+    const float4 Depth = {0.25f, 0.25f, 0.25f, 0.25f};
+    const auto   Check = [&](float2 Incident, float2 Reflection, float4 Variance, float Radiance, float ExpectedVariance) {
+        const float2 Result = SSRReprojection::ReprojectHistoryWithVariance(Incident, Reflection, 0.25f, Depth, Variance);
+        EXPECT_NEAR(Result.x, Radiance, 1e-6f);
+        EXPECT_NEAR(Result.y, ExpectedVariance, 1e-6f);
+    };
+
+    const float2 Pos = {0.75f, 0.875f};
+    Check(Pos, Pos, {-1, -1, -1, -1}, 0, 1);
+    Check(Pos, Pos, {0.75f, 0.5f, -1, -1}, 0.1875f, 0.6875f);
+    // The two surviving corners have a 5:1 weight ratio. Zero variance is valid.
+    Check(Pos, Pos, {0.75f, -1, -1, 0}, 0.25f, 0.625f);
+    // The masked virtual hit would otherwise win the luminance comparison.
+    Check({0.5f, 0.5f}, {1.5f, 0.5f}, {0.75f, -1, 0.25f, 0}, 0.125f, 0.75f);
+}
+
 TEST(SSRReprojection, SelectValidHistory)
 {
     const float2 Left    = {0.5f, 0.5f};

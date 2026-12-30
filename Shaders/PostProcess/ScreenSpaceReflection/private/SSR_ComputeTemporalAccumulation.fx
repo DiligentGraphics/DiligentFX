@@ -28,7 +28,6 @@ Texture2D<float4> g_TexturePrevRadiance;
 Texture2D<float>  g_TexturePrevVariance;
 
 SamplerState g_TexturePrevRadiance_sampler;
-SamplerState g_TexturePrevVariance_sampler;
 
 struct ProjectionDesc
 {
@@ -115,9 +114,10 @@ float2 GetCompatibleDepthRange(float Depth)
     return float2(min(D0, D1), max(D0, D1));
 }
 
-float IsDepthCompatible(float2 DepthRange, float PrevDepth)
+float IsHistoryTapValid(float2 DepthRange, float PrevDepth, float PrevVariance)
 {
-    return !IsBackground(PrevDepth) && PrevDepth >= DepthRange.x && PrevDepth <= DepthRange.y ? 1.0 : 0.0;
+    // A masked pixel has negative variance. A traced ray that missed is still valid history.
+    return PrevVariance >= 0.0 && !IsBackground(PrevDepth) && PrevDepth >= DepthRange.x && PrevDepth <= DepthRange.y ? 1.0 : 0.0;
 }
 
 PixelStatistic ComputePixelStatistic(int2 PixelCoord)
@@ -176,22 +176,24 @@ ProjectionDesc ComputeReprojection(float2 PrevPos, float2 DepthRange)
     float4 Weights;
     GetBilinearSamplingInfoUC(PrevPos, int2(g_CurrCamera.f4ViewportSize.xy), Coords, Weights);
 
-    // Issue filtered history reads alongside depth reads for the common case of four valid taps.
-    float2 UV     = PrevPos * g_CurrCamera.f4ViewportSize.zw;
-    Desc.Color    = g_TexturePrevRadiance.SampleLevel(g_TexturePrevRadiance_sampler, UV, 0);
-    Desc.Variance = g_TexturePrevVariance.SampleLevel(g_TexturePrevVariance_sampler, UV, 0);
+    // Use hardware filtering for radiance when all four taps are valid.
+    float2 UV  = PrevPos * g_CurrCamera.f4ViewportSize.zw;
+    Desc.Color = g_TexturePrevRadiance.SampleLevel(g_TexturePrevRadiance_sampler, UV, 0);
 
-    float4 Valid = float4(IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.xy)),
-                          IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.zy)),
-                          IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.xw)),
-                          IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.zw)));
+    float4 Variance = float4(LoadPrevVariance(Coords.xy), LoadPrevVariance(Coords.zy),
+                             LoadPrevVariance(Coords.xw), LoadPrevVariance(Coords.zw));
+    float4 Valid    = float4(IsHistoryTapValid(DepthRange, LoadPrevDepth(Coords.xy), Variance.x),
+                             IsHistoryTapValid(DepthRange, LoadPrevDepth(Coords.zy), Variance.y),
+                             IsHistoryTapValid(DepthRange, LoadPrevDepth(Coords.xw), Variance.z),
+                             IsHistoryTapValid(DepthRange, LoadPrevDepth(Coords.zw), Variance.w));
     if (all(Equal(Valid, float4(1.0, 1.0, 1.0, 1.0))))
     {
+        Desc.Variance  = dot(Weights, Variance);
         Desc.IsSuccess = true;
         return Desc;
     }
 
-    // At depth discontinuities, filter both history values using only the surviving taps.
+    // At depth or mask boundaries, filter both history values using only the surviving taps.
     Weights *= Valid;
     float TotalWeight = dot(Weights, float4(1.0, 1.0, 1.0, 1.0));
     // Limit renormalization to 10x so subpixel drift cannot promote a negligible tap to full history.
@@ -202,8 +204,7 @@ ProjectionDesc ComputeReprojection(float2 PrevPos, float2 DepthRange)
                      LoadPrevRadiance(Coords.zy) * Weights.y +
                      LoadPrevRadiance(Coords.xw) * Weights.z +
                      LoadPrevRadiance(Coords.zw) * Weights.w;
-        Desc.Variance = dot(Weights, float4(LoadPrevVariance(Coords.xy), LoadPrevVariance(Coords.zy),
-                                            LoadPrevVariance(Coords.xw), LoadPrevVariance(Coords.zw)));
+        Desc.Variance  = dot(Weights, Variance);
         Desc.IsSuccess = true;
     }
     return Desc;

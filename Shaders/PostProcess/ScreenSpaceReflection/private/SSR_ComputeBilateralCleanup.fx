@@ -94,6 +94,6 @@ float4 ComputeBilateralCleanupPS(in FullScreenTriangleVSOutput VSOut) : SV_Targe
     }
 
     // Composition applies confidence once. Recover straight radiance before fading in SSR.
-    float3 Radiance = RadianceResult.a > 0.0 ? min(RadianceResult.rgb / RadianceResult.a, SSR_MAX_RADIANCE) : float3(0.0, 0.0, 0.0);
+    float3 Radiance = RadianceResult.a > 0.0 ? min(RadianceResult.rgb / RadianceResult.a, SSR_FLOAT16_MAX) : float3(0.0, 0.0, 0.0);
     return float4(Radiance, RadianceResult.a * g_SSRAttribs.AlphaInterpolation);
 }

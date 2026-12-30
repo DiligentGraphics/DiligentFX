@@ -30,15 +30,6 @@ extension TestTexture<float4>
     }
 };
 
-extension TestTexture<float>
-{
-    float SampleLevel(int Sampler, float2 UV, float Level)
-    {
-        float2 F = saturate(2.0 * UV - 0.5);
-        return lerp(lerp(Left, Right, F.x), lerp(BottomLeft, BottomRight, F.x), F.y);
-    }
-};
-
 #define cbuffer struct
 #define Texture2D TestTexture
 struct SpatialContext
@@ -133,7 +124,8 @@ export __extern_cpp float4 AccumulateReflection(float4 History, float4 Current, 
 }
 
 // Reproject a black hit next to a white column so clipping admits all four history colors.
-export __extern_cpp float2 ReprojectHistory(float2 Incident, float2 Reflection, float ReprojectedDepth, float4 PrevDepth)
+export __extern_cpp float2 ReprojectHistoryWithVariance(float2 Incident, float2 Reflection, float ReprojectedDepth,
+                                                       float4 PrevDepth, float4 PrevVariance)
 {
     TemporalContext Temporal = (TemporalContext)0;
     Temporal.g_CurrCamera = PlaneCamera();
@@ -154,12 +146,17 @@ export __extern_cpp float2 ReprojectHistory(float2 Incident, float2 Reflection, 
     Temporal.g_TextureCurrRadiance = {Black, White, Black, White};
     Temporal.g_TexturePrevRadiance = {float4(0.125, 0.125, 0.125, 1), float4(0.375, 0.375, 0.375, 1),
                                       float4(0.625, 0.625, 0.625, 1), float4(0.875, 0.875, 0.875, 1)};
-    Temporal.g_TexturePrevVariance = {0.75, 0.5, 0.25, 0.0};
+    Temporal.g_TexturePrevVariance = {PrevVariance.x, PrevVariance.y, PrevVariance.z, PrevVariance.w};
 
     TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
     TemporalContext.PSOutput Output = Temporal.ComputeTemporalAccumulationPS(VSOut);
     return float2(Output.Radiance.r, Output.Variance);
+}
+
+export __extern_cpp float2 ReprojectHistory(float2 Incident, float2 Reflection, float ReprojectedDepth, float4 PrevDepth)
+{
+    return ReprojectHistoryWithVariance(Incident, Reflection, ReprojectedDepth, PrevDepth, float4(0.75, 0.5, 0.25, 0.0));
 }
 
 export __extern_cpp float4 CleanupReflection(float4 Left, float4 Right, float Variance, float Fade)
