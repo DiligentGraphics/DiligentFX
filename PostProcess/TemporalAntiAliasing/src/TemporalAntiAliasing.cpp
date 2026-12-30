@@ -85,7 +85,7 @@ float2 TemporalAntiAliasing::GetJitterOffset(Uint32 AccumulationBufferIdx) const
     return float2{JitterX, JitterY};
 }
 
-void TemporalAntiAliasing::AccumulationBufferInfo::Prepare(PostFXContext* pPostFXContext, IRenderDevice* pDevice, IDeviceContext* pCtx, Uint32 _Width, Uint32 _Height, Uint32 _CurrFrameIdx, FEATURE_FLAGS _FeatureFlags)
+void TemporalAntiAliasing::AccumulationBufferInfo::Prepare(PostFXContext* pPostFXContext, IDeviceContext* pCtx, Uint32 _Width, Uint32 _Height, Uint32 _CurrFrameIdx, FEATURE_FLAGS _FeatureFlags)
 {
     FeatureFlags    = _FeatureFlags;
     CurrentFrameIdx = _CurrFrameIdx;
@@ -100,11 +100,11 @@ void TemporalAntiAliasing::AccumulationBufferInfo::Prepare(PostFXContext* pPostF
     if (!Resources[RESOURCE_ID_CONSTANT_BUFFER])
     {
         RefCntAutoPtr<IBuffer> pBuffer;
-        CreateUniformBuffer(pDevice, sizeof(HLSL::TemporalAntiAliasingAttribs), "TemporalAntiAliasing::ConstantBuffer", &pBuffer, USAGE_DEFAULT, BIND_UNIFORM_BUFFER, CPU_ACCESS_NONE, &ShaderAttribs);
+        CreateUniformBuffer(pPostFXContext->GetDevice(), sizeof(HLSL::TemporalAntiAliasingAttribs), "TemporalAntiAliasing::ConstantBuffer", &pBuffer, USAGE_DEFAULT, BIND_UNIFORM_BUFFER, CPU_ACCESS_NONE, &ShaderAttribs);
         Resources.Insert(RESOURCE_ID_CONSTANT_BUFFER, pBuffer);
     }
 
-    RenderDeviceWithCache_N Device{pDevice};
+    const RenderDeviceWithCache_N Device{pPostFXContext->GetDevice()};
     for (Uint32 TextureIdx = RESOURCE_ID_ACCUMULATED_BUFFER0; TextureIdx <= RESOURCE_ID_ACCUMULATED_BUFFER1; ++TextureIdx)
     {
         TextureDesc Desc;
@@ -119,11 +119,7 @@ void TemporalAntiAliasing::AccumulationBufferInfo::Prepare(PostFXContext* pPostF
 
         float ClearColor[] = {0.0, 0.0, 0.0, 0.0};
 
-
-        PostFXContext::TextureOperationAttribs ClearTextureAttribs;
-        ClearTextureAttribs.pDevice        = pDevice;
-        ClearTextureAttribs.pDeviceContext = pCtx;
-        pPostFXContext->ClearRenderTarget(ClearTextureAttribs, pTexture, ClearColor);
+        pPostFXContext->ClearRenderTarget(pCtx, pTexture, ClearColor);
         Resources.Insert(TextureIdx, pTexture);
     }
 }
@@ -150,17 +146,15 @@ void TemporalAntiAliasing::AccumulationBufferInfo::UpdateConstantBuffer(IDeviceC
     LastFrameIdx = CurrentFrameIdx;
 }
 
-void TemporalAntiAliasing::PrepareResources(IRenderDevice*  pDevice,
-                                            IDeviceContext* pDeviceContext,
+void TemporalAntiAliasing::PrepareResources(IDeviceContext* pDeviceContext,
                                             PostFXContext*  pPostFXContext,
                                             FEATURE_FLAGS   FeatureFlags,
                                             Uint32          AccumulationBufferIdx)
 {
-    DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
     DEV_CHECK_ERR(pPostFXContext != nullptr, "pPostFXContext must not be null");
 
     const PostFXContext::FrameDesc& FrameDesc = pPostFXContext->GetFrameDesc();
-    m_AccumulationBuffers[AccumulationBufferIdx].Prepare(pPostFXContext, pDevice, pDeviceContext, FrameDesc.Width, FrameDesc.Height, FrameDesc.Index, FeatureFlags);
+    m_AccumulationBuffers[AccumulationBufferIdx].Prepare(pPostFXContext, pDeviceContext, FrameDesc.Width, FrameDesc.Height, FrameDesc.Index, FeatureFlags);
 
     m_AllPSOsReady = true;
     for (Uint32 RenderTechIdx = 0; RenderTechIdx < RENDER_TECH_COUNT; RenderTechIdx++)
@@ -176,7 +170,6 @@ void TemporalAntiAliasing::PrepareResources(IRenderDevice*  pDevice,
 
 POST_FX_EXECUTION_STATUS TemporalAntiAliasing::Execute(const RenderAttributes& RenderAttribs)
 {
-    DEV_CHECK_ERR(RenderAttribs.pDevice != nullptr, "RenderAttribs.pDevice must not be null");
     DEV_CHECK_ERR(RenderAttribs.pDeviceContext != nullptr, "RenderAttribs.pDeviceContext must not be null");
     DEV_CHECK_ERR(RenderAttribs.pPostFXContext != nullptr, "RenderAttribs.pPostFXContext must not be null");
 
@@ -192,7 +185,7 @@ POST_FX_EXECUTION_STATUS TemporalAntiAliasing::Execute(const RenderAttributes& R
     }
 
     AccumulationBufferInfo& AccBuffer = Iter->second;
-    PrepareShadersAndPSO(RenderAttribs, AccBuffer.FeatureFlags, AccBuffer.Resources[AccumulationBufferInfo::RESOURCE_ID_ACCUMULATED_BUFFER0].AsTexture()->GetDesc().Format);
+    PrepareShadersAndPSO(*RenderAttribs.pPostFXContext, AccBuffer.FeatureFlags, AccBuffer.Resources[AccumulationBufferInfo::RESOURCE_ID_ACCUMULATED_BUFFER0].AsTexture()->GetDesc().Format);
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "TemporalAccumulation"};
 
@@ -226,10 +219,13 @@ ITextureView* TemporalAntiAliasing::GetAccumulatedFrameSRV(bool IsPrevFrame, Uin
     return Iter->second.Resources[AccumulationBufferInfo::RESOURCE_ID_ACCUMULATED_BUFFER0 + BuffIdx].GetTextureSRV();
 }
 
-void TemporalAntiAliasing::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags, TEXTURE_FORMAT TextureFormat)
+void TemporalAntiAliasing::PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLAGS FeatureFlags, TEXTURE_FORMAT TextureFormat)
 {
+    IRenderDevice* const     pDevice     = PostFX.GetDevice();
+    IRenderStateCache* const pStateCache = PostFX.GetStateCache();
 
-    const SHADER_COMPILE_FLAGS ShaderFlags = RenderAttribs.pPostFXContext->GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
+
+    const SHADER_COMPILE_FLAGS ShaderFlags = PostFX.GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
     const PSO_CREATE_FLAGS     PSOFlags    = m_Settings.EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
 
     RenderTechnique& RenderTech = m_RenderTech[{RENDER_TECH_COMPUTE_TEMPORAL_ACCUMULATION, FeatureFlags}];
@@ -252,17 +248,16 @@ void TemporalAntiAliasing::PrepareShadersAndPSO(const RenderAttributes& RenderAt
         Macros.Add("TAA_OPTION_YCOCG_COLOR_SPACE", (FeatureFlags & FEATURE_FLAG_YCOCG_COLOR_SPACE) != 0);
 
         RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-            RenderAttribs.pDevice, RenderAttribs.pStateCache,
+            pDevice, pStateCache,
             "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
             SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
         RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-            RenderAttribs.pDevice, RenderAttribs.pStateCache,
+            pDevice, pStateCache,
             "TAA_ComputeTemporalAccumulation.fx", "ComputeTemporalAccumulationPS",
             SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-        RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                 RenderAttribs.pStateCache, "TemporalAntiAliasing::ComputeTemporalAccumulation",
+        RenderTech.InitializePSO(pDevice, pStateCache, "TemporalAntiAliasing::ComputeTemporalAccumulation",
                                  VS, PS, ResourceLayout,
                                  {TextureFormat},
                                  TEX_FORMAT_UNKNOWN,
@@ -306,11 +301,7 @@ void TemporalAntiAliasing::ComputePlaceholderTexture(const RenderAttributes& Ren
 {
     const Uint32 BuffIdx = AccBuff.CurrentFrameIdx & 0x01u;
 
-    PostFXContext::TextureOperationAttribs CopyTextureAttribs;
-    CopyTextureAttribs.pDevice        = RenderAttribs.pDevice;
-    CopyTextureAttribs.pDeviceContext = RenderAttribs.pDeviceContext;
-    CopyTextureAttribs.pStateCache    = RenderAttribs.pStateCache;
-    RenderAttribs.pPostFXContext->CopyTextureColor(CopyTextureAttribs, RenderAttribs.pColorBufferSRV, AccBuff.Resources[AccumulationBufferInfo::RESOURCE_ID_ACCUMULATED_BUFFER0 + BuffIdx].GetTextureRTV());
+    RenderAttribs.pPostFXContext->CopyTextureColor(RenderAttribs.pDeviceContext, RenderAttribs.pColorBufferSRV, AccBuff.Resources[AccumulationBufferInfo::RESOURCE_ID_ACCUMULATED_BUFFER0 + BuffIdx].GetTextureRTV());
 }
 
 bool TemporalAntiAliasing::UpdateUI(HLSL::TemporalAntiAliasingAttribs& TAAAttribs, FEATURE_FLAGS& FeatureFlags)

@@ -85,7 +85,7 @@ void ScreenSpaceReflection::ReleaseBindings()
     m_MipChainCacheVersion = 0;
 }
 
-void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
+void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
     const PostFXContext::FrameDesc&    FrameDesc          = pPostFXContext->GetFrameDesc();
     const PostFXContext::FEATURE_FLAGS PostFXFeatureFlags = pPostFXContext->GetFeatureFlags();
@@ -146,7 +146,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
     m_BackBufferWidth  = FrameDesc.Width;
     m_BackBufferHeight = FrameDesc.Height;
 
-    RenderDeviceWithCache_N Device{pDevice};
+    const RenderDeviceWithCache_N Device{pPostFXContext->GetDevice()};
 
     constexpr TEXTURE_FORMAT DepthStencilFormat = TEX_FORMAT_D16_UNORM;
 
@@ -209,7 +209,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         m_Resources.Insert(RESOURCE_IDENTIFIER_RESOLVED_RADIANCE, Device.CreateTexture(Desc));
 
         // Temporal accumulation reads neighboring pixels outside the spatial reconstruction mask.
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE], ClearColor);
+        pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE], ClearColor);
     }
 
     {
@@ -245,7 +245,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
         m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[TextureIdx], ClearColor);
+        pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[TextureIdx], ClearColor);
     }
 
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_VARIANCE_HISTORY0; TextureIdx <= RESOURCE_IDENTIFIER_VARIANCE_HISTORY1; TextureIdx++)
@@ -259,7 +259,7 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
         m_Resources.Insert(TextureIdx, Device.CreateTexture(Desc));
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[TextureIdx], ClearColor);
+        pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[TextureIdx], ClearColor);
     }
 
     // Spatial reconstruction consumes the intersection radiance before bilateral cleanup
@@ -280,12 +280,11 @@ void ScreenSpaceReflection::PrepareResources(IRenderDevice* pDevice, IDeviceCont
         m_Resources.Insert(RESOURCE_IDENTIFIER_OUTPUT, m_Resources[RESOURCE_IDENTIFIER_RADIANCE].AsTexture());
     }
 
-    pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, m_Resources[RESOURCE_IDENTIFIER_OUTPUT], ClearColor);
+    pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_OUTPUT], ClearColor);
 }
 
 POST_FX_EXECUTION_STATUS ScreenSpaceReflection::Execute(const RenderAttributes& RenderAttribs)
 {
-    DEV_CHECK_ERR(RenderAttribs.pDevice != nullptr, "RenderAttribs.pDevice must not be null");
     DEV_CHECK_ERR(RenderAttribs.pDeviceContext != nullptr, "RenderAttribs.pDeviceContext must not be null");
     DEV_CHECK_ERR(RenderAttribs.pPostFXContext != nullptr, "RenderAttribs.pPostFXContext must not be null");
 
@@ -306,7 +305,7 @@ POST_FX_EXECUTION_STATUS ScreenSpaceReflection::Execute(const RenderAttributes& 
 
     ScopedDebugGroup DebugGroupGlobal{RenderAttribs.pDeviceContext, "ScreenSpaceReflection"};
 
-    const bool AllPSOsReady = PrepareShadersAndPSO(RenderAttribs) && RenderAttribs.pPostFXContext->IsPSOsReady();
+    const bool AllPSOsReady = PrepareShadersAndPSO(*RenderAttribs.pPostFXContext) && RenderAttribs.pPostFXContext->IsPSOsReady();
     UpdateConstantBuffer(RenderAttribs, !AllPSOsReady);
     if (AllPSOsReady)
     {
@@ -454,10 +453,13 @@ ITextureView* ScreenSpaceReflection::GetSSRRadianceSRV() const
     return m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF] ? m_Resources[RESOURCE_IDENTIFIER_OUTPUT].GetTextureSRV() : nullptr;
 }
 
-bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs)
+bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
 {
-    const PostFXContext::SupportedDeviceFeatures& SupportedFeatures = RenderAttribs.pPostFXContext->GetSupportedFeatures();
-    const SHADER_COMPILE_FLAGS                    ShaderFlags       = RenderAttribs.pPostFXContext->GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
+    IRenderDevice* const     pDevice     = PostFX.GetDevice();
+    IRenderStateCache* const pStateCache = PostFX.GetStateCache();
+
+    const PostFXContext::SupportedDeviceFeatures& SupportedFeatures = PostFX.GetSupportedFeatures();
+    const SHADER_COMPILE_FLAGS                    ShaderFlags       = PostFX.GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
     const PSO_CREATE_FLAGS                        PSOFlags          = m_Settings.EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
 
     ShaderMacroHelper Macros;
@@ -479,12 +481,12 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSR_ComputeHierarchicalDepthBuffer.fx", "ComputeHierarchicalDepthBufferPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -496,8 +498,7 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_SourceDepth", Sam_PointWrap);
             }
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeHierarchicalDepthBuffer",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeHierarchicalDepthBuffer",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_pDepthPyramid->GetFormat(),
@@ -520,17 +521,16 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureMaterialParameters", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, TriangleDepth10, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSR_ComputeStencilMaskAndExtractRoughness.fx", "ComputeStencilMaskAndExtractRoughnessPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeStencilMaskAndExtractRoughness",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeStencilMaskAndExtractRoughness",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].AsTexture()->GetDesc().Format,
@@ -553,17 +553,16 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, TriangleDepth10, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSR_ComputeDownsampledStencilMask.fx", "ComputeDownsampledStencilMaskPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeDownsampledStencilMask",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeDownsampledStencilMask",
                                      VS, PS, ResourceLayout,
                                      {},
                                      m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK].AsTexture()->GetDesc().Format,
@@ -595,17 +594,16 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDepthHierarchy", Sam_PointClamp);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, TriangleDepth05, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSR_ComputeIntersection.fx", "ComputeIntersectionPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeIntersection",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeIntersection",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_RADIANCE].AsTexture()->GetDesc().Format,
@@ -634,17 +632,16 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRayLength", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, TriangleDepth05, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSR_ComputeSpatialReconstruction.fx", "ComputeSpatialReconstructionPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeSpatialReconstruction",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeSpatialReconstruction",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE].AsTexture()->GetDesc().Format,
@@ -679,17 +676,16 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TexturePrevVariance", Sam_LinearClamp);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, TriangleDepth05, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSR_ComputeTemporalAccumulation.fx", "ComputeTemporalAccumulationPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeTemporalAccumulation",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeTemporalAccumulation",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_RADIANCE_HISTORY0].AsTexture()->GetDesc().Format,
@@ -718,17 +714,16 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const RenderAttributes& RenderA
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureVariance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, TriangleDepth05, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSR_ComputeBilateralCleanup.fx", "ComputeBilateralCleanupPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceReflection::ComputeBilateralCleanup",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeBilateralCleanup",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_OUTPUT].AsTexture()->GetDesc().Format,
@@ -774,10 +769,13 @@ void ScreenSpaceReflection::ComputeHierarchicalDepthBuffer(const RenderAttribute
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeHierarchicalDepthBuffer"};
 
-    RenderAttribs.pPostFXContext->BuildDepthPyramid(
-        {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        RenderAttribs.pDepthBufferSRV, RenderTech, SSR_DEPTH_HIERARCHY_MAX_MIP + 1,
-        {*m_pDepthPyramid, RenderTech.pDepthMip});
+    RenderAttribs.pPostFXContext->BuildDepthPyramid({
+        RenderAttribs.pDeviceContext,
+        RenderAttribs.pDepthBufferSRV,
+        RenderTech,
+        SSR_DEPTH_HIERARCHY_MAX_MIP + 1,
+        {*m_pDepthPyramid, RenderTech.pDepthMip},
+    });
 }
 
 void ScreenSpaceReflection::ComputeStencilMaskAndExtractRoughness(const RenderAttributes& RenderAttribs)
@@ -986,12 +984,8 @@ void ScreenSpaceReflection::ComputeBilateralCleanup(const RenderAttributes& Rend
 
 void ScreenSpaceReflection::ComputePlaceholderTexture(const RenderAttributes& RenderAttribs)
 {
-    PostFXContext::TextureOperationAttribs CopyAttribs;
-    CopyAttribs.pDevice        = RenderAttribs.pDevice;
-    CopyAttribs.pDeviceContext = RenderAttribs.pDeviceContext;
-
     float ClearColor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    RenderAttribs.pPostFXContext->ClearRenderTarget(CopyAttribs, m_Resources[RESOURCE_IDENTIFIER_OUTPUT], ClearColor);
+    RenderAttribs.pPostFXContext->ClearRenderTarget(RenderAttribs.pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_OUTPUT], ClearColor);
 }
 
 ScreenSpaceReflection::RenderTechnique& ScreenSpaceReflection::GetRenderTechnique(RENDER_TECH RenderTech)

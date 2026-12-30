@@ -116,9 +116,8 @@ void ScreenSpaceAmbientOcclusion::ReleaseBindings()
     m_MipChainCacheVersion = 0;
 }
 
-void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
+void ScreenSpaceAmbientOcclusion::PrepareResources(IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
-    DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
     DEV_CHECK_ERR(pPostFXContext != nullptr, "pPostFXContext must not be null");
 
     const PostFXContext::FrameDesc&               FrameDesc          = pPostFXContext->GetFrameDesc();
@@ -160,7 +159,7 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
     if (UpdateDepth)
     {
         // Keep the R32_FLOAT fallback on devices without filterable R16_UNORM.
-        const TextureFormatInfoExt& Unorm16          = pDevice->GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM);
+        const TextureFormatInfoExt& Unorm16          = pPostFXContext->GetDevice()->GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM);
         const bool                  Unorm16Supported = (Unorm16.BindFlags & BIND_RENDER_TARGET) != 0 && Unorm16.Filterable;
         m_BackBufferFormats.DepthPyramid             = (FeatureFlags & FEATURE_FLAG_HALF_PRECISION_DEPTH) && Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R32_FLOAT;
 
@@ -185,7 +184,7 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
     m_BackBufferWidth  = FrameDesc.Width;
     m_BackBufferHeight = FrameDesc.Height;
 
-    RenderDeviceWithCache_N Device{pDevice};
+    const RenderDeviceWithCache_N Device{pPostFXContext->GetDevice()};
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceAmbientOcclusion::OcclusionHistoryConvoluted";
@@ -231,7 +230,7 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
         Desc.ClearValue.SetColor(Format, OcclusionClearColor);
 
         RefCntAutoPtr<ITexture> pTexture = Device.CreateTexture(Desc);
-        pPostFXContext->ClearRenderTarget({pDevice, nullptr, pDeviceContext}, pTexture, Desc.ClearValue.Color);
+        pPostFXContext->ClearRenderTarget(pDeviceContext, pTexture, Desc.ClearValue.Color);
         m_Resources.Insert(Id, pTexture);
     };
 
@@ -242,7 +241,6 @@ void ScreenSpaceAmbientOcclusion::PrepareResources(IRenderDevice* pDevice, IDevi
 
 POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttributes& RenderAttribs)
 {
-    DEV_CHECK_ERR(RenderAttribs.pDevice != nullptr, "RenderAttribs.pDevice must not be null");
     DEV_CHECK_ERR(RenderAttribs.pDeviceContext != nullptr, "RenderAttribs.pDeviceContext must not be null");
     DEV_CHECK_ERR(RenderAttribs.pPostFXContext != nullptr, "RenderAttribs.pPostFXContext must not be null");
 
@@ -266,7 +264,7 @@ POST_FX_EXECUTION_STATUS ScreenSpaceAmbientOcclusion::Execute(const RenderAttrib
     m_SliceCount      = std::clamp(Attribs.SliceCount, MinSliceCount, MaxSliceCount);
     m_SamplesPerSlice = std::clamp(Attribs.SamplesPerSlice, MinSamplesPerSlice, MaxSamplesPerSlice);
 
-    const bool AllPSOsReady = PrepareShadersAndPSO(RenderAttribs) && RenderAttribs.pPostFXContext->IsPSOsReady();
+    const bool AllPSOsReady = PrepareShadersAndPSO(*RenderAttribs.pPostFXContext) && RenderAttribs.pPostFXContext->IsPSOsReady();
     UpdateConstantBuffer(RenderAttribs, !AllPSOsReady);
 
     if (AllPSOsReady)
@@ -393,10 +391,13 @@ ITextureView* ScreenSpaceAmbientOcclusion::GetAmbientOcclusionSRV() const
     return m_Resources[Output].GetTextureSRV();
 }
 
-bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs)
+bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const PostFXContext& PostFX)
 {
-    const PostFXContext::SupportedDeviceFeatures& SupportedFeatures = RenderAttribs.pPostFXContext->GetSupportedFeatures();
-    const SHADER_COMPILE_FLAGS                    ShaderFlags       = RenderAttribs.pPostFXContext->GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
+    IRenderDevice* const     pDevice     = PostFX.GetDevice();
+    IRenderStateCache* const pStateCache = PostFX.GetStateCache();
+
+    const PostFXContext::SupportedDeviceFeatures& SupportedFeatures = PostFX.GetSupportedFeatures();
+    const SHADER_COMPILE_FLAGS                    ShaderFlags       = PostFX.GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
     const PSO_CREATE_FLAGS                        PSOFlags          = m_Settings.EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
 
     const bool        HalfResolution = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != 0;
@@ -417,12 +418,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputeDownsampledDepth.fx", "ComputeDownsampledDepthPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -431,8 +432,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     nullptr, "ScreenSpaceAmbientOcclusion::ComputeDownsampledDepth",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputeDownsampledDepth",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.HalfResDepth,
@@ -450,12 +450,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputePrefilteredDepthBuffer.fx", "ComputePrefilteredDepthBufferPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -470,8 +470,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_SourceDepth", Sam_PointWrap);
             }
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputePrefilteredDepthBuffer",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputePrefilteredDepthBuffer",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.DepthPyramid,
@@ -493,12 +492,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
             AmbientOcclusionMacros.Add("SSAO_SAMPLES_PER_SLICE", static_cast<int>(m_SamplesPerSlice));
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputeAmbientOcclusion.fx", "ComputeAmbientOcclusionPS",
                 SHADER_TYPE_PIXEL, AmbientOcclusionMacros, ShaderFlags);
 
@@ -516,8 +515,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureHalfDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
             }
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion",
                                      VS, PS, ResourceLayout,
                                      {m_BackBufferFormats.Occlusion},
                                      TEX_FORMAT_UNKNOWN,
@@ -533,12 +531,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputeBilateralUpsampling.fx", "ComputeBilateralUpsamplingPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -549,8 +547,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHalfDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureOcclusion", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeBilateralUpsampling",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputeBilateralUpsampling",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.Occlusion,
@@ -567,12 +564,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputeTemporalAccumulation.fx", "ComputeTemporalAccumulationPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -588,8 +585,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureMotion", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureCurrOcclusion", Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeTemporalAccumulation",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputeTemporalAccumulation",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.Occlusion,
@@ -607,12 +603,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputeConvolutedDepthHistory.fx", "ComputeConvolutedDepthHistoryPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -626,8 +622,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_SourceDepth", Sam_PointWrap);
             }
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.Occlusion,
@@ -645,12 +640,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputeResampledHistory.fx", "ComputeResampledHistoryPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -662,15 +657,14 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHistory", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
-            if (RenderAttribs.pDevice->GetDeviceInfo().IsGLDevice())
+            if (pDevice->GetDeviceInfo().IsGLDevice())
             {
                 // OpenGL requires a mipmapped minification filter for texelFetch above the base level.
                 ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureOcclusion", Sam_PointClamp);
                 ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDepth", Sam_PointClamp);
             }
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeResampledHistory",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputeResampledHistory",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.Occlusion,
@@ -687,12 +681,12 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "SSAO_ComputeSpatialReconstruction.fx", "ComputeSpatialReconstructionPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -705,8 +699,7 @@ bool ScreenSpaceAmbientOcclusion::PrepareShadersAndPSO(const RenderAttributes& R
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHistory", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "ScreenSpaceAmbientOcclusion::ComputeSpatialReconstruction",
+            RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceAmbientOcclusion::ComputeSpatialReconstruction",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_BackBufferFormats.Occlusion,
@@ -795,10 +788,13 @@ void ScreenSpaceAmbientOcclusion::ComputePrefilteredDepth(const RenderAttributes
         return;
     }
 
-    RenderAttribs.pPostFXContext->BuildDepthPyramid(
-        {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        RenderAttribs.pDepthBufferSRV, RenderTech, SSAO_DEPTH_PREFILTERED_MAX_MIP + 1,
-        {*m_pDepthPyramid, RenderTech.pDepthMip});
+    RenderAttribs.pPostFXContext->BuildDepthPyramid({
+        RenderAttribs.pDeviceContext,
+        RenderAttribs.pDepthBufferSRV,
+        RenderTech,
+        SSAO_DEPTH_PREFILTERED_MAX_MIP + 1,
+        {*m_pDepthPyramid, RenderTech.pDepthMip},
+    });
 }
 
 void ScreenSpaceAmbientOcclusion::ComputeAmbientOcclusion(const RenderAttributes& RenderAttribs, ITextureView* pHalfResDepthSRV)
@@ -861,12 +857,8 @@ void ScreenSpaceAmbientOcclusion::ComputeBilateralUpsampling(const RenderAttribu
 
 void ScreenSpaceAmbientOcclusion::ComputePlaceholderTexture(const RenderAttributes& RenderAttribs)
 {
-    PostFXContext::TextureOperationAttribs CopyAttribs;
-    CopyAttribs.pDevice        = RenderAttribs.pDevice;
-    CopyAttribs.pDeviceContext = RenderAttribs.pDeviceContext;
-
     float ClearColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    RenderAttribs.pPostFXContext->ClearRenderTarget(CopyAttribs, GetAmbientOcclusionSRV()->GetTexture(), ClearColor);
+    RenderAttribs.pPostFXContext->ClearRenderTarget(RenderAttribs.pDeviceContext, GetAmbientOcclusionSRV()->GetTexture(), ClearColor);
 
     // No new history was produced for this frame.
     m_LastFrameIdx = ~0u;
@@ -926,10 +918,14 @@ void ScreenSpaceAmbientOcclusion::ComputeConvolutedDepthHistory(const RenderAttr
     // Restore receiver depth for half-resolution history. At full resolution
     // the prefilter pass already populated mip zero with the scene depth.
     const PostFXDepthPyramidBuilder::Target History{*m_pConvolutedHistory, RenderTech.pHistoryMip};
-    RenderAttribs.pPostFXContext->BuildDepthPyramid(
-        {RenderAttribs.pDevice, RenderAttribs.pStateCache, RenderAttribs.pDeviceContext},
-        pHalfResDepthSRV, RenderTech, static_cast<Uint32>(m_pConvolutedHistory->RTVs.size()),
-        {*m_pDepthPyramid, RenderTech.pDepthMip}, &History);
+    RenderAttribs.pPostFXContext->BuildDepthPyramid({
+        RenderAttribs.pDeviceContext,
+        pHalfResDepthSRV,
+        RenderTech,
+        static_cast<Uint32>(m_pConvolutedHistory->RTVs.size()),
+        {*m_pDepthPyramid, RenderTech.pDepthMip},
+        &History,
+    });
 }
 
 void ScreenSpaceAmbientOcclusion::ComputeResampledHistory(const RenderAttributes& RenderAttribs)

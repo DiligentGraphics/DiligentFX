@@ -51,8 +51,7 @@ PostFXContext::RESOURCE_FLAGS RadientTesseraImageFXPipeline::GetRequiredResource
     return Resources;
 }
 
-RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*                   pDevice,
-                                                      IDeviceContext*                  pContext,
+RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IDeviceContext*                  pContext,
                                                       PostFXContext*                   pPostFXContext,
                                                       const RadientFrameRenderTargets& Targets,
                                                       const RadientViewDesc&           View)
@@ -74,11 +73,10 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*            
     {
         if (m_pTemporalAntiAliasing == nullptr)
         {
-            m_pTemporalAntiAliasing = std::make_unique<TemporalAntiAliasing>(pDevice, TemporalAntiAliasing::CreateInfo{});
+            m_pTemporalAntiAliasing = std::make_unique<TemporalAntiAliasing>(pPostFXContext->GetDevice(), TemporalAntiAliasing::CreateInfo{});
         }
 
-        m_pTemporalAntiAliasing->PrepareResources(pDevice,
-                                                  pContext,
+        m_pTemporalAntiAliasing->PrepareResources(pContext,
                                                   pPostFXContext,
                                                   TemporalAntiAliasing::FEATURE_FLAG_BICUBIC_FILTER);
         if (m_pTemporalAntiAliasing->GetAccumulatedFrameSRV() == nullptr)
@@ -93,11 +91,10 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*            
     {
         if (m_pDepthOfField == nullptr)
         {
-            m_pDepthOfField = std::make_unique<DepthOfField>(pDevice, DepthOfField::CreateInfo{});
+            m_pDepthOfField = std::make_unique<DepthOfField>(pPostFXContext->GetDevice(), DepthOfField::CreateInfo{});
         }
 
-        m_pDepthOfField->PrepareResources(pDevice,
-                                          pContext,
+        m_pDepthOfField->PrepareResources(pContext,
                                           pPostFXContext,
                                           RadientPostFX::GetDepthOfFieldFeatureFlags(DepthOfFieldDesc));
         if (m_pDepthOfField->GetDepthOfFieldTextureSRV() == nullptr)
@@ -112,11 +109,10 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IRenderDevice*            
     {
         if (m_pBloom == nullptr)
         {
-            m_pBloom = std::make_unique<Bloom>(pDevice, Bloom::CreateInfo{});
+            m_pBloom = std::make_unique<Bloom>(pPostFXContext->GetDevice(), Bloom::CreateInfo{});
         }
 
-        m_pBloom->PrepareResources(pDevice,
-                                   pContext,
+        m_pBloom->PrepareResources(pContext,
                                    pPostFXContext,
                                    Bloom::FEATURE_FLAG_NONE);
         if (m_pBloom->GetBloomTextureSRV() == nullptr)
@@ -173,8 +169,7 @@ float2 RadientTesseraImageFXPipeline::GetCameraJitter() const noexcept
         float2{};
 }
 
-RADIENT_STATUS RadientTesseraImageFXPipeline::Execute(IRenderDevice*                   pDevice,
-                                                      IDeviceContext*                  pContext,
+RADIENT_STATUS RadientTesseraImageFXPipeline::Execute(IDeviceContext*                  pContext,
                                                       PostFXContext*                   pPostFXContext,
                                                       const RadientFrameRenderTargets& Targets,
                                                       ITextureView*                    pColorSRV,
@@ -186,8 +181,7 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Execute(IRenderDevice*            
     if (pContext == nullptr || pPostFXContext == nullptr)
         return RADIENT_STATUS_OK;
 
-    if (pDevice == nullptr ||
-        (m_TemporalAntiAliasingEnabled && m_pTemporalAntiAliasing == nullptr) ||
+    if ((m_TemporalAntiAliasingEnabled && m_pTemporalAntiAliasing == nullptr) ||
         (m_DepthOfFieldEnabled && m_pDepthOfField == nullptr) ||
         (m_BloomEnabled && m_pBloom == nullptr))
     {
@@ -206,7 +200,6 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Execute(IRenderDevice*            
             ResetTemporalHistory || m_ResetTemporalAntiAliasing;
 
         TemporalAntiAliasing::RenderAttributes TemporalAntiAliasingRenderAttribs;
-        TemporalAntiAliasingRenderAttribs.pDevice         = pDevice;
         TemporalAntiAliasingRenderAttribs.pDeviceContext  = pContext;
         TemporalAntiAliasingRenderAttribs.pPostFXContext  = pPostFXContext;
         TemporalAntiAliasingRenderAttribs.pColorBufferSRV = pColorSRV;
@@ -243,7 +236,6 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Execute(IRenderDevice*            
         }
 
         DepthOfField::RenderAttributes DepthOfFieldRenderAttribs;
-        DepthOfFieldRenderAttribs.pDevice                 = pDevice;
         DepthOfFieldRenderAttribs.pDeviceContext          = pContext;
         DepthOfFieldRenderAttribs.pPostFXContext          = pPostFXContext;
         DepthOfFieldRenderAttribs.pColorBufferSRV         = pColorSRV;
@@ -273,7 +265,6 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Execute(IRenderDevice*            
         HLSL::BloomAttribs BloomAttribs = RadientPostFX::MakeBloomAttribs(m_Bloom);
 
         Bloom::RenderAttributes BloomRenderAttribs;
-        BloomRenderAttribs.pDevice         = pDevice;
         BloomRenderAttribs.pDeviceContext  = pContext;
         BloomRenderAttribs.pPostFXContext  = pPostFXContext;
         BloomRenderAttribs.pColorBufferSRV = pColorSRV;

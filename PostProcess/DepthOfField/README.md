@@ -54,11 +54,16 @@ namespace HLSL
 } // namespace HLSL
 ```
 
-Next, create the necessary objects:
+Set the render device and optional render state cache when creating `PostFXContext`.
+The effect uses this context to prepare resources and create its shaders and pipelines.
 
 ```cpp
-m_PostFXContext = std::make_unique<PostFXContext>(m_pDevice);
-m_DOF           = std::make_unique<DepthOfField>(m_pDevice);
+PostFXContext::CreateInfo PostFXCI;
+PostFXCI.pDevice     = m_pDevice;
+PostFXCI.pStateCache = m_pStateCache; // Optional
+
+m_PostFXContext = std::make_unique<PostFXContext>(PostFXCI);
+m_DOF           = std::make_unique<DepthOfField>(m_pDevice, DepthOfField::CreateInfo{});
 ```
 
 Next, call the methods to prepare resources for the `PostFXContext` and `DepthOfField` objects.
@@ -69,9 +74,9 @@ PostFXContext::FrameDesc FrameDesc;
 FrameDesc.Index  = m_CurrentFrameNumber; // Current frame number.
 FrameDesc.Width  = SCDesc.Width;         // Current screen width.
 FrameDesc.Height = SCDesc.Height;        // Current screen height.
-m_PostFXContext->PrepareResources(m_pDevice, FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
+m_PostFXContext->PrepareResources(FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
 
-m_DepthOfField->PrepareResources(m_pDevice, m_pImmediateContext, m_PostFXContext.get(), DepthOfField::FEATURE_FLAG_NONE);
+m_DOF->PrepareResources(m_pImmediateContext, m_PostFXContext.get(), DepthOfField::FEATURE_FLAG_NONE);
 ```
 
 Call the method `PostFXContext::Execute` to prepare intermediate resources necessary for all post-processing objects
@@ -82,14 +87,13 @@ and previous cameras, respectively. You also need to pass the depth of the curre
 and a buffer with motion vectors in NDC space, via the corresponding `ITextureView* pCurrDepthBufferSRV`, `ITextureView* pPrevDepthBufferSRV`, and `ITextureView* pMotionVectorsSRV` parameters.
 
 ```cpp
-PostFXContext::RenderAttributes PostFXAttibs;
-PostFXAttibs.pDevice             = m_pDevice;
-PostFXAttibs.pDeviceContext      = m_pImmediateContext;
-PostFXAttibs.pCameraAttribsCB    = m_FrameAttribsCB;
-PostFXAttibs.pCurrDepthBufferSRV = m_CurrDepthBuffer;
-PostFXAttibs.pPrevDepthBufferSRV = m_PrevDepthBuffer;
-PostFXAttibs.pMotionVectorsSRV   = m_MotionBuffer;
-m_PostFXContext->Execute(PostFXAttibs);
+PostFXContext::RenderAttributes PostFXAttribs;
+PostFXAttribs.pDeviceContext      = m_pImmediateContext;
+PostFXAttribs.pCameraAttribsCB    = m_FrameAttribsCB;
+PostFXAttribs.pCurrDepthBufferSRV = m_CurrDepthBuffer;
+PostFXAttribs.pPrevDepthBufferSRV = m_PrevDepthBuffer;
+PostFXAttribs.pMotionVectorsSRV   = m_MotionBuffer;
+m_PostFXContext->Execute(PostFXAttribs);
 ```
 
 To compute the depth of field effect, call the `DepthOfField::Execute` method. Before this, fill the `DepthOfFieldAttribs` and `DepthOfField::RenderAttributes` structures 
@@ -99,13 +103,12 @@ with the necessary data. Refer to the [Input resources section](#input-resources
 HLSL::DepthOfFieldAttribs DOFSettings{};
 
 DepthOfField::RenderAttributes DOFRenderAttribs{};
-DOFRenderAttribs.pDevice         = m_pDevice;
 DOFRenderAttribs.pDeviceContext  = m_pImmediateContext;
 DOFRenderAttribs.pPostFXContext  = m_PostFXContext.get();
 DOFRenderAttribs.pColorBufferSRV = m_ColorBuffer;
-DOFRenderAttribs.pDepthBufferSRv = m_CurrDepthBuffer;
+DOFRenderAttribs.pDepthBufferSRV = m_CurrDepthBuffer;
 DOFRenderAttribs.pDOFAttribs     = &DOFSettings;
-m_DOF->Execute(SSAORenderAttribs);
+m_DOF->Execute(DOFRenderAttribs);
 ```
 
 An `ITextureView` of the texture containing the depth of field result can be obtained using the `DepthOfField::GetDepthOfFieldTextureSRV` method.

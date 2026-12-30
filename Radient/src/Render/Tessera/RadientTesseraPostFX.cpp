@@ -50,12 +50,12 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     // Prepare both pipelines even when effects are disabled to clear the previous frame's selections.
     PostFXContext* const pActiveContext  = GetActiveContext();
     const RADIENT_STATUS SurfaceFXStatus = m_SurfacePipeline.Prepare(
-        pDevice, pDeviceContext, pActiveContext, FrameTargets, View);
+        pDeviceContext, pActiveContext, FrameTargets, View);
     if (RADIENT_FAILED(SurfaceFXStatus))
         return SurfaceFXStatus;
 
     const RADIENT_STATUS ImageFXStatus = m_ImagePipeline.Prepare(
-        pDevice, pDeviceContext, pActiveContext, FrameTargets, View);
+        pDeviceContext, pActiveContext, FrameTargets, View);
     if (RADIENT_FAILED(ImageFXStatus))
         return ImageFXStatus;
 
@@ -87,9 +87,10 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
     if (m_pContext == nullptr)
     {
         PostFXContext::CreateInfo CI;
+        CI.pDevice            = pDevice;
         CI.PackMatrixRowMajor = true;
         CI.TransitionDuration = TransitionDuration;
-        m_pContext            = std::make_unique<PostFXContext>(pDevice, CI);
+        m_pContext            = std::make_unique<PostFXContext>(CI);
     }
 
     const RadientExtent2D&             Size        = FrameTargets.GetSize();
@@ -97,7 +98,7 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
         PostFXContext::FEATURE_FLAG_REVERSED_DEPTH :
         PostFXContext::FEATURE_FLAG_NONE;
     const PostFXContext::RESOURCE_FLAGS Resources = m_SurfaceResources | m_ImageResources;
-    m_pContext->PrepareResources(pDevice, {FrameIndex, Size.Width, Size.Height}, PostFXFlags, Resources);
+    m_pContext->PrepareResources({FrameIndex, Size.Width, Size.Height}, PostFXFlags, Resources);
     if (!m_ContextRequired)
         return RADIENT_STATUS_OK;
 
@@ -110,7 +111,6 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
     }
 
     PostFXContext::RenderAttributes Attribs;
-    Attribs.pDevice          = pDevice;
     Attribs.pDeviceContext   = pDeviceContext;
     Attribs.pCameraAttribsCB = pFrameAttribs;
     m_pContext->BeginFrame(Attribs);
@@ -157,7 +157,6 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
 }
 
 RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(
-    IRenderDevice*                   pDevice,
     IDeviceContext*                  pDeviceContext,
     const RadientFrameRenderTargets& FrameTargets,
     bool                             ResetTemporalHistory)
@@ -171,7 +170,7 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(
     EnsureResources(pDeviceContext, FrameTargets, m_SurfaceResources, ResetOpaqueHistory ? FrameTargets.GetDepthSRV() : nullptr);
 
     const RADIENT_STATUS SurfaceFXStatus = m_SurfacePipeline.Execute(
-        pDevice, pDeviceContext, GetActiveContext(), FrameTargets, ResetOpaqueHistory);
+        pDeviceContext, GetActiveContext(), FrameTargets, ResetOpaqueHistory);
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return SurfaceFXStatus;
 
@@ -189,7 +188,6 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(
 }
 
 RADIENT_STATUS RadientTesseraPostFX::ExecuteImageFX(
-    IRenderDevice*                   pDevice,
     IDeviceContext*                  pDeviceContext,
     const RadientFrameRenderTargets& FrameTargets,
     bool                             ResetTemporalHistory,
@@ -207,7 +205,7 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteImageFX(
 
     ITextureView*        pColorSRV     = m_UseIntermediateColor ? m_SurfaceCompositionPass.GetComposedColorSRV() : FrameTargets.GetSceneColorSRV();
     const RADIENT_STATUS ImageFXStatus = m_ImagePipeline.Execute(
-        pDevice, pDeviceContext, GetActiveContext(), FrameTargets, pColorSRV, ResetTemporalHistory);
+        pDeviceContext, GetActiveContext(), FrameTargets, pColorSRV, ResetTemporalHistory);
     if (ImageFXStatus == RADIENT_STATUS_OUT_OF_DATE || ImageFXStatus == RADIENT_STATUS_INVALID_OPERATION)
         return ImageFXStatus;
 

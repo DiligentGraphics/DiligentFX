@@ -54,10 +54,16 @@ namespace HLSL
 } // namespace HLSL
 ```
 
-Now, create the necessary objects:
+Set the render device and optional render state cache when creating `PostFXContext`.
+The effect uses this context to prepare resources and create its shaders and pipelines.
+
 ```cpp
-m_PostFXContext = std::make_unique<PostFXContext>(m_pDevice);
-m_TAA           = std::make_unique<TemporalAntiAliasing>(m_pDevice);
+PostFXContext::CreateInfo PostFXCI;
+PostFXCI.pDevice     = m_pDevice;
+PostFXCI.pStateCache = m_pStateCache; // Optional
+
+m_PostFXContext = std::make_unique<PostFXContext>(PostFXCI);
+m_TAA           = std::make_unique<TemporalAntiAliasing>(m_pDevice, TemporalAntiAliasing::CreateInfo{});
 ```
 
 Next, call the methods to prepare resources for the `PostFXContext` and `TemporalAntiAliasing` objects.
@@ -68,10 +74,10 @@ This needs to be done every frame before starting the rendering process.
     FrameDesc.Index  = m_CurrentFrameNumber; // Current frame number.
     FrameDesc.Width  = SCDesc.Width;         // Current screen width.
     FrameDesc.Height = SCDesc.Height;        // Current screen height.
-    m_PostFXContext->PrepareResources(m_pDevice, FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
+    m_PostFXContext->PrepareResources(FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
 
     TemporalAntiAliasing::FEATURE_FLAGS ActiveFeatures = ...;
-    m_TAA->PrepareResources(m_pDevice, m_pImmediateContext, m_PostFXContext.get(), ActiveFeatures);
+    m_TAA->PrepareResources(m_pImmediateContext, m_PostFXContext.get(), ActiveFeatures);
 }
 ```
 
@@ -83,14 +89,13 @@ and previous cameras, respectively. You also need to pass the depth of the curre
 
 ```cpp
 {
-    PostFXContext::RenderAttributes PostFXAttibs;
-    PostFXAttibs.pDevice             = m_pDevice;
-    PostFXAttibs.pDeviceContext      = m_pImmediateContext;
-    PostFXAttibs.pCameraAttribsCB    = m_FrameAttribsCB;  // m_Resources[RESOURCE_IDENTIFIER_CAMERA_CONSTANT_BUFFER].AsBuffer();
-    PostFXAttibs.pCurrDepthBufferSRV = m_CurrDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + CurrFrameIdx].GetTextureSRV();
-    PostFXAttibs.pPrevDepthBufferSRV = m_PrevDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + PrevFrameIdx].GetTextureSRV();
-    PostFXAttibs.pMotionVectorsSRV   = m_MotionBuffer;    // m_GBuffer->GetBuffer(GBUFFER_RT_MOTION_VECTORS)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-    m_TAA->Execute(PostFXAttibs);
+    PostFXContext::RenderAttributes PostFXAttribs;
+    PostFXAttribs.pDeviceContext      = m_pImmediateContext;
+    PostFXAttribs.pCameraAttribsCB    = m_FrameAttribsCB;  // m_Resources[RESOURCE_IDENTIFIER_CAMERA_CONSTANT_BUFFER].AsBuffer();
+    PostFXAttribs.pCurrDepthBufferSRV = m_CurrDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + CurrFrameIdx].GetTextureSRV();
+    PostFXAttribs.pPrevDepthBufferSRV = m_PrevDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + PrevFrameIdx].GetTextureSRV();
+    PostFXAttribs.pMotionVectorsSRV   = m_MotionBuffer;    // m_GBuffer->GetBuffer(GBUFFER_RT_MOTION_VECTORS)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    m_PostFXContext->Execute(PostFXAttribs);
 }
 ```
 
@@ -129,7 +134,6 @@ After rendering the entire frame, you need to invoke the TAA computation. Note t
     HLSL::TemporalAntiAliasingAttribs TAASettings{};
 
     TemporalAntiAliasing::RenderAttributes TAARenderAttribs{};
-    TAARenderAttribs.pDevice         = m_pDevice;
     TAARenderAttribs.pDeviceContext  = m_pImmediateContext;
     TAARenderAttribs.pPostFXContext  = m_PostFXContext.get();
     TAARenderAttribs.pColorBufferSRV = m_ColorBuffer; // m_Resources[RESOURCE_IDENTIFIER_RADIANCE0 + CurrFrameIdx].GetTextureSRV();

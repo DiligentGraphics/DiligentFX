@@ -434,7 +434,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
 
     const bool           ResetTemporalHistory = !ViewState.FrameHistory.HasCameraHistory();
     const RADIENT_STATUS SurfaceFXStatus      = ViewState.PostFX.ExecuteSurfaceFX(
-        Context.pDevice, Context.pContext, ViewState.FrameTargets, ResetTemporalHistory);
+        Context.pContext, ViewState.FrameTargets, ResetTemporalHistory);
     FrameStatus = CombineDependencyStatus(FrameStatus, SurfaceFXStatus);
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return FrameStatus;
@@ -480,7 +480,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
     }
 
     const RADIENT_STATUS ImageFXStatus = ViewState.PostFX.ExecuteImageFX(
-        Context.pDevice, Context.pContext, ViewState.FrameTargets, ResetTemporalHistory, DepthAndMotionChanged);
+        Context.pContext, ViewState.FrameTargets, ResetTemporalHistory, DepthAndMotionChanged);
     return CombineDependencyStatus(FrameStatus, ImageFXStatus);
 }
 

@@ -34,7 +34,6 @@
 
 #include "../../../../DiligentCore/Common/interface/Timer.hpp"
 #include "../../../../DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h"
-#include "../../../../DiligentCore/Graphics/GraphicsTools/interface/RenderStateCache.h"
 #include "../../../../DiligentCore/Graphics/GraphicsTools/interface/ResourceRegistry.hpp"
 #include "../../../../DiligentCore/Common/interface/RefCntAutoPtr.hpp"
 #include "../../../../DiligentCore/Common/interface/BasicMath.hpp"
@@ -89,16 +88,10 @@ public:
     /// Render attributes.
     struct RenderAttributes
     {
-        /// Render device that may be used to create new objects needed for this frame, if any.
-        IRenderDevice* pDevice = nullptr;
-
-        /// Optional render state cache to optimize state loading.
-        IRenderStateCache* pStateCache = nullptr;
-
         /// Device context that will record the rendering commands.
         IDeviceContext* pDeviceContext = nullptr;
 
-        /// PostFX context
+        /// Shared context that supplies the render device and optional state cache.
         PostFXContext* pPostFXContext = nullptr;
 
         /// Shader resource view of the source color
@@ -141,7 +134,7 @@ public:
     void ReleaseBindings();
 
     /// Prepares resources for the effect.
-    void PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags);
+    void PrepareResources(IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags);
 
     /// Executes the screen-space reflection effect.
     POST_FX_EXECUTION_STATUS Execute(const RenderAttributes& RenderAttribs);
@@ -197,7 +190,7 @@ private:
         RESOURCE_IDENTIFIER_COUNT
     };
 
-    bool PrepareShadersAndPSO(const RenderAttributes& RenderAttribs);
+    bool PrepareShadersAndPSO(const PostFXContext& PostFX);
 
     void ReleaseShaderBindings();
     void UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetTimer);

@@ -58,7 +58,7 @@ ITextureView* PostFXDepthPyramidBuilder::GetPendingMipZeroRTV(PostFXContext& Pos
     return pChain->RTVs[0];
 }
 
-static void CopyMipZero(PostFXContext& PostFX, IRenderDevice* pDevice, IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV)
+static void CopyMipZero(PostFXContext& PostFX, IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV)
 {
     // A native copy cannot convert depth formats or apply the source view's component mapping.
     const TextureViewDesc& SrcDesc = pDepthSRV->GetDesc();
@@ -74,7 +74,7 @@ static void CopyMipZero(PostFXContext& PostFX, IRenderDevice* pDevice, IDeviceCo
     }
     else
     {
-        PostFX.CopyTextureDepth({pDevice, nullptr, pContext}, pDepthSRV, pMipZeroRTV);
+        PostFX.CopyTextureDepth(pContext, pDepthSRV, pMipZeroRTV);
     }
 }
 
@@ -83,26 +83,23 @@ void PostFXDepthPyramidBuilder::PrepareMipZero(PostFXContext& PostFX, IDeviceCon
     PrepareMipZero(PostFX, pContext, pDepthSRV, [&](ITextureView* pMipZeroRTV) {
         if (pMipZeroRTV != nullptr)
         {
-            CopyMipZero(PostFX, PostFX.GetMipChainCache().GetDevice(), pContext, pDepthSRV, pMipZeroRTV);
+            CopyMipZero(PostFX, pContext, pDepthSRV, pMipZeroRTV);
         }
     });
 }
 
-void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
-                                      IRenderDevice*               pDevice,
-                                      IDeviceContext*              pContext,
-                                      ITextureView*                pDepthSRV,
-                                      const PostFXRenderTechnique& Filter,
-                                      Uint32                       MipCount,
-                                      const Target&                Depth,
-                                      const Target*                pFirstTarget)
+void PostFXDepthPyramidBuilder::Build(PostFXContext& PostFX, const BuildAttribs& Attribs)
 {
-    if (MipCount == 0 || Depth.Chain.RTVs.empty() || (pFirstTarget != nullptr && pFirstTarget->Chain.RTVs.empty()))
+    const Target&       Depth        = Attribs.Depth;
+    const Target* const pFirstTarget = Attribs.pFirstTarget;
+    if (Attribs.MipCount == 0 || Depth.Chain.RTVs.empty() || (pFirstTarget != nullptr && pFirstTarget->Chain.RTVs.empty()))
         return;
 
-    const PostFXContext::SupportedDeviceFeatures& Features = PostFX.GetSupportedFeatures();
-    const PostFXContext::FrameDesc&               Frame    = PostFX.GetFrameDesc();
-    const TextureDesc&                            Desc     = Depth.Chain.pTexture->GetDesc();
+    IDeviceContext* const                         pContext  = Attribs.pDeviceContext;
+    ITextureView* const                           pDepthSRV = Attribs.pDepthSRV;
+    const PostFXContext::SupportedDeviceFeatures& Features  = PostFX.GetSupportedFeatures();
+    const PostFXContext::FrameDesc&               Frame     = PostFX.GetFrameDesc();
+    const TextureDesc&                            Desc      = Depth.Chain.pTexture->GetDesc();
 
     // Reduced-resolution depth may be regenerated between builds. Keep the full-resolution
     // scene depth available for other filters. A null source explicitly reuses the current base.
@@ -112,7 +109,7 @@ void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
 
     if (!ReuseDepth)
     {
-        CopyMipZero(PostFX, pDevice, pContext, pDepthSRV, pMipZeroRTV);
+        CopyMipZero(PostFX, pContext, pDepthSRV, pMipZeroRTV);
     }
 
     const PostFX::MipTarget DepthTarget{Depth.Chain, Depth.pSource, ReuseDepth};
@@ -121,12 +118,12 @@ void PostFXDepthPyramidBuilder::Build(PostFXContext&               PostFX,
         const PostFX::MipTarget Targets[] = {
             {pFirstTarget->Chain, pFirstTarget->pSource},
             DepthTarget};
-        PostFX::GenerateMips(pContext, Features, Filter, MipCount, Targets);
+        PostFX::GenerateMips(pContext, Features, Attribs.Filter, Attribs.MipCount, Targets);
     }
     else
     {
         const PostFX::MipTarget Targets[] = {DepthTarget};
-        PostFX::GenerateMips(pContext, Features, Filter, MipCount, Targets);
+        PostFX::GenerateMips(pContext, Features, Attribs.Filter, Attribs.MipCount, Targets);
     }
 
     if (FullResolution && !ReuseDepth)

@@ -43,14 +43,12 @@ class RadientTesseraSurfaceFXPipeline
 public:
     static PostFXContext::RESOURCE_FLAGS GetRequiredResources(const RadientViewDesc& View);
 
-    RADIENT_STATUS Prepare(IRenderDevice*                   pDevice,
-                           IDeviceContext*                  pContext,
+    RADIENT_STATUS Prepare(IDeviceContext*                  pContext,
                            PostFXContext*                   pPostFXContext,
                            const RadientFrameRenderTargets& Targets,
                            const RadientViewDesc&           View);
 
-    RADIENT_STATUS Execute(IRenderDevice*                   pDevice,
-                           IDeviceContext*                  pContext,
+    RADIENT_STATUS Execute(IDeviceContext*                  pContext,
                            PostFXContext*                   pPostFXContext,
                            const RadientFrameRenderTargets& Targets,
                            bool                             ResetTemporalHistory);

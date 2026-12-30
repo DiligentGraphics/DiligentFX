@@ -45,15 +45,13 @@ class RadientTesseraImageFXPipeline
 public:
     static PostFXContext::RESOURCE_FLAGS GetRequiredResources(const RadientViewDesc& View);
 
-    RADIENT_STATUS Prepare(IRenderDevice*                   pDevice,
-                           IDeviceContext*                  pContext,
+    RADIENT_STATUS Prepare(IDeviceContext*                  pContext,
                            PostFXContext*                   pPostFXContext,
                            const RadientFrameRenderTargets& Targets,
                            const RadientViewDesc&           View);
 
     /// Applies the enabled effects to pColorSRV. Retrieve the result with GetOutputSRV().
-    RADIENT_STATUS Execute(IRenderDevice*                   pDevice,
-                           IDeviceContext*                  pContext,
+    RADIENT_STATUS Execute(IDeviceContext*                  pContext,
                            PostFXContext*                   pPostFXContext,
                            const RadientFrameRenderTargets& Targets,
                            ITextureView*                    pColorSRV,

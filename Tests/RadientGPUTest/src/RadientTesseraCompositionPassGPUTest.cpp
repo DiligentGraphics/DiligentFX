@@ -74,10 +74,10 @@ protected:
 TEST_F(RadientTesseraCompositionPassGPUTest, SharesSSRIntermediate)
 {
     const RadientExtent2D& Size = Targets.GetSize();
-    PostFXContext          PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, Size.Width, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    PostFXContext          PostFX{{pDevice}};
+    PostFX.PrepareResources({0, Size.Width, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
     ScreenSpaceReflection SSR{pDevice, {}};
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
 
     ASSERT_NE(SSR.GetSSRRadianceSRV(), nullptr);
     Info.pTextureCache = &PostFX.GetTextureCache();
@@ -90,12 +90,12 @@ TEST_F(RadientTesseraCompositionPassGPUTest, SharesSSRIntermediate)
     const RefCntWeakPtr<ITexture> First{pFirst};
 
     // Only SSR retains the original texture once the cache and composition pass have moved on.
-    PostFX.PrepareResources(pDevice, {1, Size.Width + 1, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
-    PostFX.PrepareResources(pDevice, {2, Size.Width, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    PostFX.PrepareResources({1, Size.Width + 1, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    PostFX.PrepareResources({2, Size.Width, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
     ASSERT_EQ(Pass.Prepare(pDevice, pContext, Info), RADIENT_STATUS_OK);
     ASSERT_TRUE(First.IsValid());
     EXPECT_NE(Pass.GetComposedColorSRV()->GetTexture(), pFirst);
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     EXPECT_FALSE(First.IsValid());
 
     const RefCntWeakPtr<ITexture> Second{Pass.GetComposedColorSRV()->GetTexture()};

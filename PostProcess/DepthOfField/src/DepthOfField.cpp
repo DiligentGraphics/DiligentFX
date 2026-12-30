@@ -180,9 +180,8 @@ void DepthOfField::ReleaseBindings()
     }
 }
 
-void DepthOfField::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
+void DepthOfField::PrepareResources(IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
-    DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
     DEV_CHECK_ERR(pPostFXContext != nullptr, "pPostFXContext must not be null");
 
     const PostFXContext::FrameDesc& FrameDesc = pPostFXContext->GetFrameDesc();
@@ -198,7 +197,7 @@ void DepthOfField::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDev
     m_BackBufferHeight = FrameDesc.Height;
     m_FeatureFlags     = FeatureFlags;
 
-    RenderDeviceWithCache_N Device{pDevice};
+    const RenderDeviceWithCache_N Device{pPostFXContext->GetDevice()};
 
     {
         TextureDesc Desc;
@@ -226,14 +225,12 @@ void DepthOfField::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDev
             RefCntAutoPtr<ITexture> pTexture = Device.CreateTexture(Desc);
 
             float ClearColor[] = {0.0, 0.0, 0.0, 0.0};
-            pPostFXContext->ClearRenderTarget({nullptr, nullptr, pDeviceContext}, pTexture, ClearColor);
+            pPostFXContext->ClearRenderTarget(pDeviceContext, pTexture, ClearColor);
             m_Resources.Insert(TextureIdx, pTexture);
         }
     }
 
-    TEXTURE_FORMAT TextureCoCFormat = TEX_FORMAT_R16_FLOAT;
-    if (pDevice->GetTextureFormatInfo(TEX_FORMAT_R16_UNORM).Supported)
-        TextureCoCFormat = TEX_FORMAT_R16_UNORM;
+    const TEXTURE_FORMAT TextureCoCFormat = Device.GetTextureFormatInfo(TEX_FORMAT_R16_UNORM).Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R16_FLOAT;
 
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_MIP0; TextureIdx <= RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_LAST_MIP; ++TextureIdx)
     {
@@ -298,7 +295,6 @@ void DepthOfField::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDev
 
 POST_FX_EXECUTION_STATUS DepthOfField::Execute(const RenderAttributes& RenderAttribs)
 {
-    DEV_CHECK_ERR(RenderAttribs.pDevice != nullptr, "RenderAttribs.pDevice must not be null");
     DEV_CHECK_ERR(RenderAttribs.pDeviceContext != nullptr, "RenderAttribs.pDeviceContext must not be null");
     DEV_CHECK_ERR(RenderAttribs.pPostFXContext != nullptr, "RenderAttribs.pPostFXContext must not be null");
 
@@ -311,7 +307,7 @@ POST_FX_EXECUTION_STATUS DepthOfField::Execute(const RenderAttributes& RenderAtt
 
     ScopedDebugGroup DebugGroupGlobal{RenderAttribs.pDeviceContext, "DepthOfField"};
 
-    const bool AllPSOsReady = PrepareShadersAndPSO(RenderAttribs, m_FeatureFlags) && RenderAttribs.pPostFXContext->IsPSOsReady();
+    const bool AllPSOsReady = PrepareShadersAndPSO(*RenderAttribs.pPostFXContext, m_FeatureFlags) && RenderAttribs.pPostFXContext->IsPSOsReady();
     UpdateConstantBuffers(RenderAttribs, !AllPSOsReady);
     if (AllPSOsReady)
     {
@@ -392,11 +388,14 @@ ITextureView* DepthOfField::GetDepthOfFieldTextureSRV() const
     return m_Resources[RESOURCE_IDENTIFIER_COMBINED_TEXTURE].GetTextureSRV();
 }
 
-bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags)
+bool DepthOfField::PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLAGS FeatureFlags)
 {
+    IRenderDevice* const     pDevice     = PostFX.GetDevice();
+    IRenderStateCache* const pStateCache = PostFX.GetStateCache();
+
     bool AllPSOsReady = true;
 
-    const SHADER_COMPILE_FLAGS ShaderFlags = RenderAttribs.pPostFXContext->GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
+    const SHADER_COMPILE_FLAGS ShaderFlags = PostFX.GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
     const PSO_CREATE_FLAGS     PSOFlags    = m_Settings.EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
 
     {
@@ -404,12 +403,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeCircleOfConfusion.fx", "ComputeCircleOfConfusionPS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -419,8 +418,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddVariable(SHADER_TYPE_PIXEL, "cbDepthOfFieldAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeCircleOfConfusion",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeCircleOfConfusion",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_TEXTURE].AsTexture()->GetDesc().Format,
@@ -437,12 +435,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeTemporalCircleOfConfusion.fx", "ComputeTemporalCircleOfConfusionPS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -457,8 +455,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureCurrCoC", Sam_PointClamp);
 
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeTemporalCircleOfConfusion",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeTemporalCircleOfConfusion",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_TEXTURE].AsTexture()->GetDesc().Format,
@@ -475,12 +472,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeSeparatedCircleOfConfusion.fx", "ComputeSeparatedCoCPS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -488,8 +485,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCoC", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeSeparatedCircleOfConfusion",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeSeparatedCircleOfConfusion",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_MIP0].AsTexture()->GetDesc().Format,
@@ -506,12 +502,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeDilationCircleOfConfusion.fx", "ComputeDilationCoCPS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -519,8 +515,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
             ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureLastMip", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeDilationCircleOfConfusion",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeDilationCircleOfConfusion",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_MIP0].AsTexture()->GetDesc().Format,
@@ -540,12 +535,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
             Macros.Add("DOF_CIRCLE_OF_CONFUSION_BLUR_TYPE", DOF_CIRCLE_OF_CONFUSION_BLUR_X);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeBlurredCircleOfConfusion.fx", "ComputeBlurredCoCPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -554,8 +549,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCoC", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureGaussKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeCircleOfConfusionBlurX",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeCircleOfConfusionBlurX",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_INTERMEDIATE].AsTexture()->GetDesc().Format,
@@ -575,12 +569,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
             Macros.Add("DOF_CIRCLE_OF_CONFUSION_BLUR_TYPE", DOF_CIRCLE_OF_CONFUSION_BLUR_Y);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeBlurredCircleOfConfusion.fx", "ComputeBlurredCoCPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -589,8 +583,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCoC", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureGaussKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeCircleOfConfusionBlurY",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeCircleOfConfusionBlurY",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_LAST_MIP].AsTexture()->GetDesc().Format,
@@ -607,12 +600,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputePrefilteredTexture.fx", "ComputePrefilteredTexturePS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -624,8 +617,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDilationCoC", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDilationCoC", Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputePrefilteredTexture",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputePrefilteredTexture",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_PREFILTERED_TEXTURE0].AsTexture()->GetDesc().Format,
@@ -646,12 +638,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
             Macros.Add("DOF_OPTION_KARIS_INVERSE", (m_FeatureFlags & FEATURE_FLAG_ENABLE_KARIS_INVERSE) != 0);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeBokehFirstPass.fx", "ComputeBokehPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
@@ -672,8 +664,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                     .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureRadiance", Sam_LinearClamp);
             }
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeBokehFirstPass",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeBokehFirstPass",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_BOKEH_TEXTURE0].AsTexture()->GetDesc().Format,
@@ -691,12 +682,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeBokehSecondPass.fx", "ComputeBokehPS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -710,8 +701,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureColorCoCNear", Sam_LinearClamp)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureColorCoCFar", Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeBokehSecondPass",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeBokehSecondPass",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_PREFILTERED_TEXTURE0].AsTexture()->GetDesc().Format,
@@ -729,12 +719,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputePostfilteredTexture.fx", "ComputePostfilteredTexturePS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -745,8 +735,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureColorCoCNear", Sam_LinearClamp)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureColorCoCFar", Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputePostFilteredTexture",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputePostFilteredTexture",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_BOKEH_TEXTURE0].AsTexture()->GetDesc().Format,
@@ -764,12 +753,12 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "DOF_ComputeCombinedTexture.fx", "ComputeCombinedTexturePS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -784,8 +773,7 @@ bool DepthOfField::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, F
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDoFNearPlane", Sam_LinearClamp)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDoFFarPlane", Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "DepthOfField::ComputeCombinedTexture",
+            RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeCombinedTexture",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_COMBINED_TEXTURE].AsTexture()->GetDesc().Format,
@@ -1134,11 +1122,7 @@ void DepthOfField::ComputeCombinedTexture(const RenderAttributes& RenderAttribs)
 
 void DepthOfField::ComputePlaceholderTexture(const RenderAttributes& RenderAttribs)
 {
-    PostFXContext::TextureOperationAttribs CopyTextureAttribs;
-    CopyTextureAttribs.pDevice        = RenderAttribs.pDevice;
-    CopyTextureAttribs.pDeviceContext = RenderAttribs.pDeviceContext;
-    CopyTextureAttribs.pStateCache    = RenderAttribs.pStateCache;
-    RenderAttribs.pPostFXContext->CopyTextureColor(CopyTextureAttribs, m_Resources[RESOURCE_IDENTIFIER_INPUT_COLOR].GetTextureSRV(), m_Resources[RESOURCE_IDENTIFIER_COMBINED_TEXTURE].GetTextureRTV());
+    RenderAttribs.pPostFXContext->CopyTextureColor(RenderAttribs.pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_INPUT_COLOR].GetTextureSRV(), m_Resources[RESOURCE_IDENTIFIER_COMBINED_TEXTURE].GetTextureRTV());
 }
 
 DepthOfField::RenderTechnique& DepthOfField::GetRenderTechnique(RENDER_TECH RenderTech, FEATURE_FLAGS FeatureFlags)

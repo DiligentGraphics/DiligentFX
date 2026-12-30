@@ -89,12 +89,6 @@ public:
 
     struct RenderAttributes
     {
-        /// Render device that may be used to create new objects needed for this frame, if any.
-        IRenderDevice* pDevice = nullptr;
-
-        /// Optional render state cache to optimize state loading.
-        IRenderStateCache* pStateCache = nullptr;
-
         /// Device context that will record the rendering commands.
         IDeviceContext* pDeviceContext = nullptr;
 
@@ -117,15 +111,6 @@ public:
         IBuffer* pCameraAttribsCB = nullptr;
     };
 
-    struct TextureOperationAttribs
-    {
-        IRenderDevice* pDevice = nullptr;
-
-        IRenderStateCache* pStateCache = nullptr;
-
-        IDeviceContext* pDeviceContext = nullptr;
-    };
-
     enum BLUE_NOISE_DIMENSION : Uint32
     {
         BLUE_NOISE_DIMENSION_XY = 0,
@@ -143,6 +128,13 @@ public:
 
     struct CreateInfo
     {
+        /// Device shared by the context and its post-processing effects.
+        IRenderDevice* pDevice = nullptr;
+
+        /// Optional shader and pipeline cache shared by the context and all its effects.
+        /// The context retains both the device and the cache.
+        IRenderStateCache* pStateCache = nullptr;
+
         bool EnableAsyncCreation = false;
         bool PackMatrixRowMajor  = false;
 
@@ -152,18 +144,15 @@ public:
     };
 
 public:
-    PostFXContext(IRenderDevice* pDevice, const CreateInfo& CI);
+    explicit PostFXContext(const CreateInfo& CI);
 
     PostFXContext(const PostFXContext&) = delete;
     PostFXContext& operator=(const PostFXContext&) = delete;
 
-    PostFXContext(PostFXContext&&) = default;
-    PostFXContext& operator=(PostFXContext&&) = default;
-
     ~PostFXContext();
 
     /// Request the union of inputs needed by all stages of this frame.
-    void PrepareResources(IRenderDevice* pDevice, const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags, RESOURCE_FLAGS RequiredResources = RESOURCE_ALL);
+    void PrepareResources(const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags, RESOURCE_FLAGS RequiredResources = RESOURCE_ALL);
 
     /// Runs all requested passes in one stage. For multiple stages, use BeginFrame() and EnsureResources().
     void Execute(const RenderAttributes& RenderAttribs);
@@ -201,6 +190,12 @@ public:
 
     IBuffer* GetCameraAttribsCB() const;
 
+    /// Returns the device used to create post-processing resources.
+    IRenderDevice* GetDevice() const { return m_pDevice; }
+
+    /// Returns the shared shader and pipeline cache, or null if caching is disabled.
+    IRenderStateCache* GetStateCache() const { return m_pStateCache; }
+
     const SupportedDeviceFeatures& GetSupportedFeatures() const
     {
         return m_SupportedFeatures;
@@ -220,22 +215,16 @@ public:
     PostFXTextureCache&  GetTextureCache() { return m_TextureCache; }
     PostFXMipChainCache& GetMipChainCache() { return m_MipChainCache; }
 
-    void ClearRenderTarget(const TextureOperationAttribs& Attribs, ITexture* pTexture, float ClearColor[]);
+    void ClearRenderTarget(IDeviceContext* pContext, ITexture* pTexture, float ClearColor[]);
 
-    void CopyTextureDepth(const TextureOperationAttribs& Attribs, ITextureView* pSRV, ITextureView* pRTV);
+    void CopyTextureDepth(IDeviceContext* pContext, ITextureView* pSRV, ITextureView* pRTV);
 
-    void CopyTextureColor(const TextureOperationAttribs& attribs, ITextureView* pSRV, ITextureView* pRTV);
+    void CopyTextureColor(IDeviceContext* pContext, ITextureView* pSRV, ITextureView* pRTV);
 
     /// Build a filtered depth pyramid, optionally filtering another target alongside it.
-    /// Pass null for pDepthSRV to reuse mip zero from an earlier build of the same chain.
-    void BuildDepthPyramid(const TextureOperationAttribs&           Attribs,
-                           ITextureView*                            pDepthSRV,
-                           const PostFXRenderTechnique&             Filter,
-                           Uint32                                   MipCount,
-                           const PostFXDepthPyramidBuilder::Target& Depth,
-                           const PostFXDepthPyramidBuilder::Target* pFirstTarget = nullptr)
+    void BuildDepthPyramid(const PostFXDepthPyramidBuilder::BuildAttribs& Attribs)
     {
-        m_DepthPyramidBuilder.Build(*this, Attribs.pDevice, Attribs.pDeviceContext, pDepthSRV, Filter, MipCount, Depth, pFirstTarget);
+        m_DepthPyramidBuilder.Build(*this, Attribs);
     }
 
 private:
@@ -268,9 +257,11 @@ private:
         RESOURCE_IDENTIFIER_COUNT
     };
 
-    void PrepareBlueNoiseResources(IRenderDevice* pDevice);
+    void CopyTexture(RENDER_TECH Technique, IDeviceContext* pContext, ITextureView* pSRV, ITextureView* pRTV);
 
-    bool PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags);
+    void PrepareBlueNoiseResources();
+
+    bool PrepareShadersAndPSO();
 
     void ComputeBlueNoiseTexture(const RenderAttributes& RenderAttribs);
     void ComputeReprojectedDepth(IDeviceContext* pContext, ITextureView* pDepthSRV, ITextureView* pMipZeroRTV);
@@ -307,6 +298,9 @@ private:
         };
     };
 
+    const RefCntAutoPtr<IRenderDevice>     m_pDevice;
+    const RefCntAutoPtr<IRenderStateCache> m_pStateCache;
+
     std::unordered_map<RenderTechniqueKey, RenderTechnique, RenderTechniqueKey::Hasher> m_RenderTech;
 
     ResourceRegistry          m_Resources{RESOURCE_IDENTIFIER_COUNT};
@@ -324,7 +318,10 @@ private:
     FEATURE_FLAGS  m_FeatureFlags      = FEATURE_FLAG_NONE;
     RESOURCE_FLAGS m_RequiredResources = RESOURCE_NONE;
     RESOURCE_FLAGS m_ValidResources    = RESOURCE_NONE;
-    CreateInfo     m_Settings;
+
+    const bool  m_EnableAsyncCreation;
+    const bool  m_PackMatrixRowMajor;
+    const float m_TransitionDuration;
 };
 
 DEFINE_FLAG_ENUM_OPERATORS(PostFXContext::FEATURE_FLAGS)

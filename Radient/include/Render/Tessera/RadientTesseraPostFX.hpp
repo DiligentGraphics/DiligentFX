@@ -57,13 +57,11 @@ public:
                            float                            TransitionDuration,
                            bool                             HasTransparentDrawables);
 
-    RADIENT_STATUS ExecuteSurfaceFX(IRenderDevice*                   pDevice,
-                                    IDeviceContext*                  pDeviceContext,
+    RADIENT_STATUS ExecuteSurfaceFX(IDeviceContext*                  pDeviceContext,
                                     const RadientFrameRenderTargets& FrameTargets,
                                     bool                             ResetTemporalHistory);
 
-    RADIENT_STATUS ExecuteImageFX(IRenderDevice*                   pDevice,
-                                  IDeviceContext*                  pDeviceContext,
+    RADIENT_STATUS ExecuteImageFX(IDeviceContext*                  pDeviceContext,
                                   const RadientFrameRenderTargets& FrameTargets,
                                   bool                             ResetTemporalHistory,
                                   bool                             DepthAndMotionChanged);

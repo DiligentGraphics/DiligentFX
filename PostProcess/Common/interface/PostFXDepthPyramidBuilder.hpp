@@ -45,6 +45,22 @@ public:
         IShaderResourceVariable* pSource = nullptr;
     };
 
+    struct BuildAttribs
+    {
+        IDeviceContext* pDeviceContext = nullptr;
+
+        /// Pass null to reuse mip zero from an earlier build of the same chain.
+        ITextureView* pDepthSRV = nullptr;
+
+        const PostFXRenderTechnique& Filter;
+        Uint32                       MipCount = 0;
+        Target                       Depth;
+
+        /// If provided, this target must have mip zero initialized. The filter
+        /// writes this target in render slot zero and depth in slot one.
+        const Target* pFirstTarget = nullptr;
+    };
+
     void Invalidate() { m_Base = {}; }
 
     /// Copies scene depth into the shared pyramid only when mip zero needs updating.
@@ -63,17 +79,7 @@ public:
         }
     }
 
-    /// If provided, pFirstTarget must have mip zero initialized. The filter writes
-    /// this target in render slot zero and depth in slot one.
-    /// Pass null for pDepthSRV to reuse mip zero from an earlier build of the same chain.
-    void Build(PostFXContext&               PostFX,
-               IRenderDevice*               pDevice,
-               IDeviceContext*              pContext,
-               ITextureView*                pDepthSRV,
-               const PostFXRenderTechnique& Filter,
-               Uint32                       MipCount,
-               const Target&                Depth,
-               const Target*                pFirstTarget = nullptr);
+    void Build(PostFXContext& PostFX, const BuildAttribs& Attribs);
 
 private:
     ITextureView* GetPendingMipZeroRTV(PostFXContext& PostFX, IDeviceContext* pContext, ITextureView* pDepthSRV) const;

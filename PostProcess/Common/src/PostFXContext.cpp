@@ -136,20 +136,25 @@ void main()
 } // namespace GLSL
 
 
-PostFXContext::PostFXContext(IRenderDevice* pDevice, const CreateInfo& CI) :
-    m_TextureCache{pDevice},
-    m_MipChainCache{pDevice},
-    m_Settings{CI}
+PostFXContext::PostFXContext(const CreateInfo& CI) :
+    m_pDevice{CI.pDevice},
+    m_pStateCache{CI.pStateCache},
+    m_TextureCache{CI.pDevice},
+    m_MipChainCache{CI.pDevice},
+    m_EnableAsyncCreation{CI.EnableAsyncCreation},
+    m_PackMatrixRowMajor{CI.PackMatrixRowMajor},
+    m_TransitionDuration{CI.TransitionDuration}
 {
-    DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
-    const RenderDeviceInfo& DeviceInfo = pDevice->GetDeviceInfo();
+    DEV_CHECK_ERR(m_pDevice != nullptr, "CI.pDevice must not be null");
+    const RenderDeviceInfo& DeviceInfo = m_pDevice->GetDeviceInfo();
 
     m_SupportedFeatures.TransitionSubresources  = DeviceInfo.Type == RENDER_DEVICE_TYPE_D3D12 || DeviceInfo.Type == RENDER_DEVICE_TYPE_VULKAN;
     m_SupportedFeatures.TextureSubresourceViews = DeviceInfo.Features.TextureSubresourceViews;
     m_SupportedFeatures.CopyDepthToColor        = DeviceInfo.IsD3DDevice();
     m_SupportedFeatures.ShaderBaseVertexOffset  = !DeviceInfo.IsD3DDevice();
 
-    bool IsGL = DeviceInfo.IsGLDevice();
+    const RenderDeviceWithCache_N Device{m_pDevice, m_pStateCache};
+    const bool                    IsGL = DeviceInfo.IsGLDevice();
 
     {
         ShaderCreateInfo ShaderCI;
@@ -157,7 +162,7 @@ PostFXContext::PostFXContext(IRenderDevice* pDevice, const CreateInfo& CI) :
         ShaderCI.Desc           = {"CopyTextureVS", SHADER_TYPE_VERTEX, /*UseCombinedTextureSamplers = */ true};
         ShaderCI.Source         = IsGL ? GLSL::ScreenTriangleVS : HLSL::ScreenTriangleVS;
 
-        m_pVSCopyTexture = RenderDeviceWithCache<false>{pDevice, nullptr}.CreateShader(ShaderCI);
+        m_pVSCopyTexture = Device.CreateShader(ShaderCI);
     }
 
     {
@@ -166,15 +171,15 @@ PostFXContext::PostFXContext(IRenderDevice* pDevice, const CreateInfo& CI) :
         ShaderCI.Desc           = {"CopyTexturePS", SHADER_TYPE_PIXEL, /*UseCombinedTextureSamplers = */ true};
         ShaderCI.Source         = IsGL ? GLSL::CopyTexturePS : HLSL::CopyTexturePS;
 
-        m_pPSCopyTexture = RenderDeviceWithCache<false>{pDevice, nullptr}.CreateShader(ShaderCI);
+        m_pPSCopyTexture = Device.CreateShader(ShaderCI);
     }
 }
 
 PostFXContext::~PostFXContext() = default;
 
-void PostFXContext::PrepareBlueNoiseResources(IRenderDevice* pDevice)
+void PostFXContext::PrepareBlueNoiseResources()
 {
-    RenderDeviceWithCache_N Device{pDevice};
+    RenderDeviceWithCache_N Device{m_pDevice};
     {
         TextureDesc Desc;
         Desc.Name      = "PostFXContext::SobolBuffer";
@@ -229,7 +234,7 @@ void PostFXContext::PrepareBlueNoiseResources(IRenderDevice* pDevice)
     }
 }
 
-void PostFXContext::PrepareResources(IRenderDevice* pDevice, const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags, RESOURCE_FLAGS RequiredResources)
+void PostFXContext::PrepareResources(const FrameDesc& Desc, FEATURE_FLAGS FeatureFlags, RESOURCE_FLAGS RequiredResources)
 {
     m_DepthPyramidBuilder.Invalidate();
     const bool Resized = m_FrameDesc.Width != Desc.Width || m_FrameDesc.Height != Desc.Height;
@@ -257,10 +262,10 @@ void PostFXContext::PrepareResources(IRenderDevice* pDevice, const FrameDesc& De
     // The noise tables are reused across resolutions.
     if ((RequiredResources & RESOURCE_BLUE_NOISE) && !m_Resources[RESOURCE_IDENTIFIER_SOBOL_BUFFER])
     {
-        PrepareBlueNoiseResources(pDevice);
+        PrepareBlueNoiseResources();
     }
 
-    RenderDeviceWithCache_N Device{pDevice};
+    RenderDeviceWithCache_N Device{m_pDevice};
     const auto              PrepareTexture = [&](RESOURCE_FLAGS Resource, RESOURCE_IDENTIFIER Id, const char* Name, TEXTURE_FORMAT Format, Uint32 Width, Uint32 Height) {
         if (!(RequiredResources & Resource))
         {
@@ -297,7 +302,6 @@ void PostFXContext::Execute(const RenderAttributes& RenderAttribs)
 
 void PostFXContext::BeginFrame(const RenderAttributes& RenderAttribs)
 {
-    DEV_CHECK_ERR(RenderAttribs.pDevice != nullptr, "RenderAttribs.pDevice must not be null");
     DEV_CHECK_ERR(RenderAttribs.pDeviceContext != nullptr, "RenderAttribs.pDeviceContext must not be null");
 
     m_ValidResources = RESOURCE_NONE;
@@ -310,7 +314,7 @@ void PostFXContext::BeginFrame(const RenderAttributes& RenderAttribs)
         if (!m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER])
         {
             RefCntAutoPtr<IBuffer> pBuffer;
-            CreateUniformBuffer(RenderAttribs.pDevice, 2 * sizeof(HLSL::CameraAttribs), "PostFXContext::CameraAttibsConstantBuffer", &pBuffer);
+            CreateUniformBuffer(m_pDevice, 2 * sizeof(HLSL::CameraAttribs), "PostFXContext::CameraAttibsConstantBuffer", &pBuffer);
             m_Resources.Insert(RESOURCE_IDENTIFIER_CONSTANT_BUFFER, pBuffer);
         }
 
@@ -325,7 +329,7 @@ void PostFXContext::BeginFrame(const RenderAttributes& RenderAttribs)
         m_Resources.Insert(RESOURCE_IDENTIFIER_CONSTANT_BUFFER, RenderAttribs.pCameraAttribsCB);
     }
 
-    m_PSOsReady = PrepareShadersAndPSO(RenderAttribs, m_FeatureFlags);
+    m_PSOsReady = PrepareShadersAndPSO();
 }
 
 void PostFXContext::EnsureResources(const RenderAttributes& RenderAttribs, RESOURCE_FLAGS Resources)
@@ -393,19 +397,23 @@ bool PostFXContext::IsPSOsReady() const
 SHADER_COMPILE_FLAGS PostFXContext::GetShaderCompileFlags(bool CompileAsynchronously) const
 {
     SHADER_COMPILE_FLAGS Flags = SHADER_COMPILE_FLAG_NONE;
-    if (m_Settings.PackMatrixRowMajor)
+    if (m_PackMatrixRowMajor)
+    {
         Flags |= SHADER_COMPILE_FLAG_PACK_MATRIX_ROW_MAJOR;
+    }
     if (CompileAsynchronously)
+    {
         Flags |= SHADER_COMPILE_FLAG_ASYNCHRONOUS;
+    }
     return Flags;
 }
 
 float PostFXContext::GetTransitionAlpha(float ElapsedTime) const
 {
-    if (m_Settings.TransitionDuration <= 0.0f)
+    if (m_TransitionDuration <= 0.0f)
         return 1.0f;
 
-    return std::min(std::max(ElapsedTime / m_Settings.TransitionDuration, 0.0f), 1.0f);
+    return std::min(std::max(ElapsedTime / m_TransitionDuration, 0.0f), 1.0f);
 }
 
 ITextureView* PostFXContext::Get2DBlueNoiseSRV(BLUE_NOISE_DIMENSION Dimension) const
@@ -418,31 +426,41 @@ IBuffer* PostFXContext::GetCameraAttribsCB() const
     return m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER];
 }
 
-void PostFXContext::ClearRenderTarget(const TextureOperationAttribs& Attribs, ITexture* pTexture, float ClearColor[])
+void PostFXContext::ClearRenderTarget(IDeviceContext* pContext, ITexture* pTexture, float ClearColor[])
 {
     ITextureView* pRTV = pTexture->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
-    Attribs.pDeviceContext->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    Attribs.pDeviceContext->ClearRenderTarget(pRTV, ClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    Attribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->ClearRenderTarget(pRTV, ClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 }
 
-void PostFXContext::CopyTextureDepth(const TextureOperationAttribs& Attribs, ITextureView* pSRV, ITextureView* pRTV)
+void PostFXContext::CopyTextureDepth(IDeviceContext* pContext, ITextureView* pSRV, ITextureView* pRTV)
 {
-    RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COPY_DEPTH, FEATURE_FLAG_NONE, pRTV->GetDesc().Format);
+    CopyTexture(RENDER_TECH_COPY_DEPTH, pContext, pSRV, pRTV);
+}
+
+void PostFXContext::CopyTextureColor(IDeviceContext* pContext, ITextureView* pSRV, ITextureView* pRTV)
+{
+    CopyTexture(RENDER_TECH_COPY_COLOR, pContext, pSRV, pRTV);
+}
+
+void PostFXContext::CopyTexture(RENDER_TECH Technique, IDeviceContext* pContext, ITextureView* pSRV, ITextureView* pRTV)
+{
+    const TEXTURE_FORMAT Format     = pRTV->GetDesc().Format;
+    RenderTechnique&     RenderTech = GetRenderTechnique(Technique, FEATURE_FLAG_NONE, Format);
     if (!RenderTech.IsInitializedPSO())
     {
-        PipelineResourceLayoutDescX ResourceLayout;
-        ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
-        ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_Texture", Sam_PointClamp);
+        const bool IsDepth = Technique == RENDER_TECH_COPY_DEPTH;
 
-        RenderTech.InitializePSO(Attribs.pDevice,
-                                 nullptr, "PostFXContext::CopyTextureDepth",
-                                 m_pVSCopyTexture, m_pPSCopyTexture, ResourceLayout,
-                                 {
-                                     pRTV->GetDesc().Format,
-                                 },
-                                 TEX_FORMAT_UNKNOWN,
-                                 DSS_DisableDepth, BS_Default, false);
+        PipelineResourceLayoutDescX ResourceLayout;
+        ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC,
+                                   IsDepth ? SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU : SHADER_VARIABLE_FLAG_NONE);
+        ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_Texture", IsDepth ? Sam_PointClamp : Sam_LinearClamp);
+
+        RenderTech.InitializePSO(m_pDevice, m_pStateCache,
+                                 IsDepth ? "PostFXContext::CopyTextureDepth" : "PostFXContext::CopyTextureColor",
+                                 m_pVSCopyTexture, m_pPSCopyTexture, ResourceLayout, {Format},
+                                 TEX_FORMAT_UNKNOWN, DSS_DisableDepth, BS_Default, false);
     }
 
     if (!RenderTech.IsInitializedSRB())
@@ -453,63 +471,26 @@ void PostFXContext::CopyTextureDepth(const TextureOperationAttribs& Attribs, ITe
     ShaderResourceVariableX TextureSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"};
     TextureSV.Set(pSRV);
 
-    Attribs.pDeviceContext->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    Attribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
-    Attribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    Attribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
-    Attribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
-
-    // The last copy may be a downsampled depth texture that is no longer needed.
-    TextureSV.Set(nullptr);
-}
-
-void PostFXContext::CopyTextureColor(const TextureOperationAttribs& Attribs, ITextureView* pSRV, ITextureView* pRTV)
-{
-    RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COPY_COLOR, FEATURE_FLAG_NONE, pRTV->GetDesc().Format);
-    if (!RenderTech.IsInitializedPSO())
-    {
-        PipelineResourceLayoutDescX ResourceLayout;
-        ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
-        ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_Texture", Sam_LinearClamp);
-
-        RenderTech.InitializePSO(Attribs.pDevice,
-                                 nullptr, "PostFXContext::CopyTextureColor",
-                                 m_pVSCopyTexture, m_pPSCopyTexture, ResourceLayout,
-                                 {
-                                     pRTV->GetDesc().Format,
-                                 },
-                                 TEX_FORMAT_UNKNOWN,
-                                 DSS_DisableDepth, BS_Default, false);
-    }
-
-    if (!RenderTech.IsInitializedSRB())
-    {
-        RenderTech.InitializeSRB();
-    }
-
-    ShaderResourceVariableX TextureSV{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_Texture"};
-    TextureSV.Set(pSRV);
-
-    Attribs.pDeviceContext->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    Attribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
-    Attribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    Attribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
-    Attribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+    pContext->SetRenderTargets(1, &pRTV, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->SetPipelineState(RenderTech.PSO);
+    pContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
+    pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
 
     // A fallback copy may run only once. Avoid retaining its source in the cached SRB.
     TextureSV.Set(nullptr);
 }
 
-bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags)
+bool PostFXContext::PrepareShadersAndPSO()
 {
     bool AllPSOsReady = true;
 
-    const SHADER_COMPILE_FLAGS ShaderFlags = GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
-    const PSO_CREATE_FLAGS     PSOFlags    = m_Settings.EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
+    const SHADER_COMPILE_FLAGS ShaderFlags = GetShaderCompileFlags(m_EnableAsyncCreation);
+    const PSO_CREATE_FLAGS     PSOFlags    = m_EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
 
     if (m_RequiredResources & RESOURCE_BLUE_NOISE)
     {
-        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_BLUE_NOISE_TEXTURE, FeatureFlags, TEX_FORMAT_UNKNOWN);
+        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_BLUE_NOISE_TEXTURE, m_FeatureFlags, TEX_FORMAT_UNKNOWN);
         if (!RenderTech.IsInitializedPSO())
         {
             PipelineResourceLayoutDescX ResourceLayout;
@@ -518,17 +499,16 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
                 .AddVariable(SHADER_TYPE_PIXEL, "g_ScramblingTileBuffer", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                m_pDevice, m_pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                m_pDevice, m_pStateCache,
                 "ComputeBlueNoiseTexture.fx", "ComputeBlueNoiseTexturePS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "PreparePostFX::ComputeBlueNoiseTexture",
+            RenderTech.InitializePSO(m_pDevice, m_pStateCache, "PreparePostFX::ComputeBlueNoiseTexture",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_BLUE_NOISE_TEXTURE_XY].AsTexture()->GetDesc().Format,
@@ -538,11 +518,13 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
         }
         if (AllPSOsReady && !RenderTech.IsReady())
+        {
             AllPSOsReady = false;
+        }
     }
 
     const auto PrepareReprojection = [&](TEXTURE_FORMAT MipZeroFormat) {
-        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_REPROJECTED_DEPTH, FeatureFlags, MipZeroFormat);
+        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_REPROJECTED_DEPTH, m_FeatureFlags, MipZeroFormat);
         if (!RenderTech.IsInitializedPSO())
         {
             PipelineResourceLayoutDescX ResourceLayout;
@@ -551,13 +533,13 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                m_pDevice, m_pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             const bool             WriteMipZero = MipZeroFormat != TEX_FORMAT_UNKNOWN;
             RefCntAutoPtr<IShader> PS           = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                m_pDevice, m_pStateCache,
                 "ComputeReprojectedDepth.fx", WriteMipZero ? "ComputeReprojectedDepthAndMipZeroPS" : "ComputeReprojectedDepthPS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -567,14 +549,15 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
                 Formats.push_back(MipZeroFormat);
             }
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "PreparePostFX::ComputeReprojectedDepth",
+            RenderTech.InitializePSO(m_pDevice, m_pStateCache, "PreparePostFX::ComputeReprojectedDepth",
                                      VS, PS, ResourceLayout, Formats,
                                      TEX_FORMAT_UNKNOWN,
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
         }
         if (AllPSOsReady && !RenderTech.IsReady())
+        {
             AllPSOsReady = false;
+        }
     };
 
     if (m_RequiredResources & RESOURCE_REPROJECTED_DEPTH)
@@ -589,11 +572,11 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
 
     if (m_RequiredResources & RESOURCE_CLOSEST_MOTION)
     {
-        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_CLOSEST_MOTION, FeatureFlags, TEX_FORMAT_UNKNOWN);
+        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_CLOSEST_MOTION, m_FeatureFlags, TEX_FORMAT_UNKNOWN);
         if (!RenderTech.IsInitializedPSO())
         {
             ShaderMacroHelper Macros;
-            Macros.Add("POSTFX_OPTION_INVERTED_DEPTH", (FeatureFlags & FEATURE_FLAG_REVERSED_DEPTH) != 0);
+            Macros.Add("POSTFX_OPTION_INVERTED_DEPTH", (m_FeatureFlags & FEATURE_FLAG_REVERSED_DEPTH) != 0);
 
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
@@ -602,37 +585,37 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                m_pDevice, m_pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                m_pDevice, m_pStateCache,
                 "ComputeClosestMotion.fx", "ComputeClosestMotionPS",
                 SHADER_TYPE_PIXEL, Macros, ShaderFlags);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "PreparePostFX::ComputeClosestMotion",
+            RenderTech.InitializePSO(m_pDevice, m_pStateCache, "PreparePostFX::ComputeClosestMotion",
                                      VS, PS, ResourceLayout,
                                      {m_Resources[RESOURCE_IDENTIFIER_CLOSEST_MOTION].AsTexture()->GetDesc().Format},
                                      TEX_FORMAT_UNKNOWN,
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
         }
         if (AllPSOsReady && !RenderTech.IsReady())
+        {
             AllPSOsReady = false;
+        }
     }
 
     if (m_RequiredResources & RESOURCE_PREVIOUS_DEPTH)
     {
-        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_PREVIOUS_DEPTH, FeatureFlags, TEX_FORMAT_UNKNOWN);
+        RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_PREVIOUS_DEPTH, m_FeatureFlags, TEX_FORMAT_UNKNOWN);
         if (!RenderTech.IsInitializedPSO())
         {
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_Texture", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
             ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_Texture", Sam_PointClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     nullptr, "PostFXContext::ComputePreviousDepth",
+            RenderTech.InitializePSO(m_pDevice, m_pStateCache, "PostFXContext::ComputePreviousDepth",
                                      m_pVSCopyTexture, m_pPSCopyTexture, ResourceLayout,
                                      {
                                          m_Resources[RESOURCE_IDENTIFIER_PREVIOUS_DEPTH].AsTexture()->GetDesc().Format,
@@ -641,7 +624,9 @@ bool PostFXContext::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, 
                                      DSS_DisableDepth, BS_Default, false, PSOFlags);
         }
         if (AllPSOsReady && !RenderTech.IsReady())
+        {
             AllPSOsReady = false;
+        }
     }
 
     return AllPSOsReady;

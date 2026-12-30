@@ -33,7 +33,6 @@
 #include <memory>
 
 #include "../../../../DiligentCore/Graphics/GraphicsEngine/interface/RenderDevice.h"
-#include "../../../../DiligentCore/Graphics/GraphicsTools/interface/RenderStateCache.h"
 #include "../../../../DiligentCore/Graphics/GraphicsTools/interface/ResourceRegistry.hpp"
 #include "../../../../DiligentCore/Common/interface/RefCntAutoPtr.hpp"
 #include "../../../../DiligentCore/Common/interface/BasicMath.hpp"
@@ -83,16 +82,10 @@ public:
     /// Render attributes that are passed to the effect.
     struct RenderAttributes
     {
-        /// Render device that may be used to create new objects needed for this frame, if any.
-        IRenderDevice* pDevice = nullptr;
-
-        /// Optional render state cache to optimize state loading.
-        IRenderStateCache* pStateCache = nullptr;
-
         /// Device context that will record the rendering commands.
         IDeviceContext* pDeviceContext = nullptr;
 
-        /// PostFX context.
+        /// Shared context that supplies the render device and optional state cache.
         PostFXContext* pPostFXContext = nullptr;
 
         /// Shader resource view of the source color.
@@ -132,8 +125,7 @@ public:
     float2 GetJitterOffset(Uint32 AccumulationBufferIdx = 0) const;
 
     /// Prepares the effect for rendering.
-    void PrepareResources(IRenderDevice*  pDevice,
-                          IDeviceContext* pDeviceContext,
+    void PrepareResources(IDeviceContext* pDeviceContext,
                           PostFXContext*  pPostFXContext,
                           FEATURE_FLAGS   FeatureFlag,
                           Uint32          AccumulationBufferIdx = 0);
@@ -178,7 +170,7 @@ private:
         RENDER_TECH_COUNT
     };
 
-    void PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags, TEXTURE_FORMAT TextureFormat);
+    void PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLAGS FeatureFlags, TEXTURE_FORMAT TextureFormat);
 
     void ComputeTemporalAccumulation(const RenderAttributes& RenderAttribs, AccumulationBufferInfo& AccBuff);
 
@@ -231,7 +223,7 @@ private:
 
         RefCntAutoPtr<IShaderResourceBinding> SRB;
 
-        void Prepare(PostFXContext* pPostFXContext, IRenderDevice* pDevice, IDeviceContext* pCtx, Uint32 Width, Uint32 Height, Uint32 CurrFrameIdx, FEATURE_FLAGS FeatureFlags);
+        void Prepare(PostFXContext* pPostFXContext, IDeviceContext* pCtx, Uint32 Width, Uint32 Height, Uint32 CurrFrameIdx, FEATURE_FLAGS FeatureFlags);
 
         void UpdateConstantBuffer(IDeviceContext* pDeviceContext, const HLSL::TemporalAntiAliasingAttribs& Attribs);
     };

@@ -79,9 +79,8 @@ void Bloom::ReleaseBindings()
     }
 }
 
-void Bloom::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
+void Bloom::PrepareResources(IDeviceContext* pDeviceContext, PostFXContext* pPostFXContext, FEATURE_FLAGS FeatureFlags)
 {
-    DEV_CHECK_ERR(pDevice != nullptr, "pDevice must not be null");
     DEV_CHECK_ERR(pPostFXContext != nullptr, "pPostFXContext must not be null");
 
     const PostFXContext::FrameDesc&               FrameDesc         = pPostFXContext->GetFrameDesc();
@@ -105,7 +104,7 @@ void Bloom::PrepareResources(IRenderDevice* pDevice, IDeviceContext* pDeviceCont
     Uint32 HalfHeight   = m_BackBufferHeight / 2u;
     Uint32 TextureCount = ComputeMipLevelsCount(HalfWidth, HalfHeight);
 
-    RenderDeviceWithCache_N Device{pDevice};
+    const RenderDeviceWithCache_N Device{pPostFXContext->GetDevice()};
 
     m_UpsampledTextures.clear();
     for (Uint32 TextureIdx = 0; TextureIdx < TextureCount; TextureIdx++)
@@ -162,11 +161,14 @@ Int32 Bloom::ComputeMipCount(Uint32 Width, Uint32 Height, float Radius)
     return static_cast<Int32>(Radius * static_cast<float>(MaxMipCount));
 }
 
-bool Bloom::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_FLAGS FeatureFlags)
+bool Bloom::PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLAGS FeatureFlags)
 {
+    IRenderDevice* const     pDevice     = PostFX.GetDevice();
+    IRenderStateCache* const pStateCache = PostFX.GetStateCache();
+
     bool AllPSOsReady = true;
 
-    const SHADER_COMPILE_FLAGS ShaderFlags = RenderAttribs.pPostFXContext->GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
+    const SHADER_COMPILE_FLAGS ShaderFlags = PostFX.GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
     const PSO_CREATE_FLAGS     PSOFlags    = m_Settings.EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
 
     {
@@ -174,16 +176,16 @@ bool Bloom::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "Bloom_ComputePrefilteredTexture.fx", "ComputePrefilteredTexturePS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
-            const bool BorderSamplingModeSupported = RenderAttribs.pDevice->GetAdapterInfo().Sampler.BorderSamplingModeSupported;
+            const bool BorderSamplingModeSupported = pDevice->GetAdapterInfo().Sampler.BorderSamplingModeSupported;
 
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
@@ -191,8 +193,7 @@ bool Bloom::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureInput", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureInput", BorderSamplingModeSupported ? Sam_LinearBoarder : Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "Bloom::ComputePrefilteredTexture",
+            RenderTech.InitializePSO(pDevice, pStateCache, "Bloom::ComputePrefilteredTexture",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_DownsampledTextures[0]->GetDesc().Format,
@@ -209,24 +210,23 @@ bool Bloom::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "Bloom_ComputeDownsampledTexture.fx", "ComputeDownsampledTexturePS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
-            const bool BorderSamplingModeSupported = RenderAttribs.pDevice->GetAdapterInfo().Sampler.BorderSamplingModeSupported;
+            const bool BorderSamplingModeSupported = pDevice->GetAdapterInfo().Sampler.BorderSamplingModeSupported;
 
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureInput", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureInput", BorderSamplingModeSupported ? Sam_LinearBoarder : Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "Bloom::ComputeDownsampledTexture",
+            RenderTech.InitializePSO(pDevice, pStateCache, "Bloom::ComputeDownsampledTexture",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_DownsampledTextures[0]->GetDesc().Format,
@@ -243,12 +243,12 @@ bool Bloom::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_
         if (!RenderTech.IsInitializedPSO())
         {
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "FullScreenTriangleVS.fx", "FullScreenTriangleVS",
                 SHADER_TYPE_VERTEX, {}, ShaderFlags);
 
             RefCntAutoPtr<IShader> PS = PostFXRenderTechnique::CreateShader(
-                RenderAttribs.pDevice, RenderAttribs.pStateCache,
+                pDevice, pStateCache,
                 "Bloom_ComputeUpsampledTexture.fx", "ComputeUpsampledTexturePS",
                 SHADER_TYPE_PIXEL, {}, ShaderFlags);
 
@@ -260,8 +260,7 @@ bool Bloom::PrepareShadersAndPSO(const RenderAttributes& RenderAttribs, FEATURE_
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureInput", Sam_LinearClamp)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDownsampled", Sam_LinearClamp);
 
-            RenderTech.InitializePSO(RenderAttribs.pDevice,
-                                     RenderAttribs.pStateCache, "Bloom::ComputeUpsampledTexture",
+            RenderTech.InitializePSO(pDevice, pStateCache, "Bloom::ComputeUpsampledTexture",
                                      VS, PS, ResourceLayout,
                                      {
                                          m_UpsampledTextures[0]->GetDesc().Format,
@@ -406,16 +405,11 @@ void Bloom::ComputeUpsampledTextures(const RenderAttributes& RenderAttribs)
 
 void Bloom::ComputePlaceholderTexture(const RenderAttributes& RenderAttribs)
 {
-    PostFXContext::TextureOperationAttribs CopyTextureAttribs;
-    CopyTextureAttribs.pDevice        = RenderAttribs.pDevice;
-    CopyTextureAttribs.pDeviceContext = RenderAttribs.pDeviceContext;
-    CopyTextureAttribs.pStateCache    = RenderAttribs.pStateCache;
-    RenderAttribs.pPostFXContext->CopyTextureColor(CopyTextureAttribs, m_Resources[RESOURCE_IDENTIFIER_INPUT_COLOR].GetTextureSRV(), m_Resources[RESOURCE_IDENTIFIER_OUTPUT_COLOR].GetTextureRTV());
+    RenderAttribs.pPostFXContext->CopyTextureColor(RenderAttribs.pDeviceContext, m_Resources[RESOURCE_IDENTIFIER_INPUT_COLOR].GetTextureSRV(), m_Resources[RESOURCE_IDENTIFIER_OUTPUT_COLOR].GetTextureRTV());
 }
 
 POST_FX_EXECUTION_STATUS Bloom::Execute(const RenderAttributes& RenderAttribs)
 {
-    DEV_CHECK_ERR(RenderAttribs.pDevice != nullptr, "RenderAttribs.pDevice must not be null");
     DEV_CHECK_ERR(RenderAttribs.pDeviceContext != nullptr, "RenderAttribs.pDeviceContext must not be null");
     DEV_CHECK_ERR(RenderAttribs.pPostFXContext != nullptr, "RenderAttribs.pPostFXContext must not be null");
 
@@ -426,7 +420,7 @@ POST_FX_EXECUTION_STATUS Bloom::Execute(const RenderAttributes& RenderAttribs)
 
     ScopedDebugGroup DebugGroupGlobal{RenderAttribs.pDeviceContext, "Bloom"};
 
-    const bool AllPSOsReady = PrepareShadersAndPSO(RenderAttribs, m_FeatureFlags) && RenderAttribs.pPostFXContext->IsPSOsReady();
+    const bool AllPSOsReady = PrepareShadersAndPSO(*RenderAttribs.pPostFXContext, m_FeatureFlags) && RenderAttribs.pPostFXContext->IsPSOsReady();
     UpdateConstantBuffer(RenderAttribs, !AllPSOsReady);
     if (AllPSOsReady)
     {

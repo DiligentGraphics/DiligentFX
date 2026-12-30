@@ -60,10 +60,10 @@ TEST(PostFXContextTest, IntermediateTextures)
 {
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const                        pDevice = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
-    PostFXContext                               First{pDevice, {}};
-    PostFXContext                               Second{pDevice, {}};
-    First.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
-    Second.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+    PostFXContext                               First{{pDevice}};
+    PostFXContext                               Second{{pDevice}};
+    First.PrepareResources({0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+    Second.PrepareResources({0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
 
     TextureDesc Desc{"First use", RESOURCE_DIM_TEX_2D, 16, 16, 1, TEX_FORMAT_RGBA16_FLOAT};
     Desc.BindFlags                   = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
@@ -82,7 +82,7 @@ TEST(PostFXContextTest, IntermediateTextures)
     EXPECT_NE(Second.GetTextureCache().Get(Desc), pTexture);
     EXPECT_NE(Second.GetTextureCache().GetVersion(), Version);
 
-    First.PrepareResources(pDevice, {1, 16, 16}, PostFXContext::FEATURE_FLAG_REVERSED_DEPTH, PostFXContext::RESOURCE_CLOSEST_MOTION);
+    First.PrepareResources({1, 16, 16}, PostFXContext::FEATURE_FLAG_REVERSED_DEPTH, PostFXContext::RESOURCE_CLOSEST_MOTION);
     EXPECT_EQ(Cache.GetVersion(), Version);
     EXPECT_EQ(Cache.Get(Desc), pTexture);
 
@@ -107,7 +107,7 @@ TEST(PostFXContextTest, IntermediateTextures)
     EXPECT_EQ(Cache.GetVersion(), Version);
 
     // A resize invalidates the lookup even if a caller still owns the old texture.
-    First.PrepareResources(pDevice, {2, 8, 8}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+    First.PrepareResources({2, 8, 8}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
     EXPECT_NE(Cache.GetVersion(), Version);
     EXPECT_NE(Cache.Get(Desc), pTexture);
 }
@@ -118,8 +118,8 @@ TEST(PostFXContextTest, ReleasesColorCopySource)
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
     IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
+    PostFXContext                               PostFX{{pDevice}};
+    PostFX.PrepareResources({0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, PostFXContext::RESOURCE_NONE);
 
     TextureDesc Desc{"Shared HDR", RESOURCE_DIM_TEX_2D, 16, 16, 1, TEX_FORMAT_RGBA16_FLOAT};
     Desc.BindFlags                        = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
@@ -128,8 +128,7 @@ TEST(PostFXContextTest, ReleasesColorCopySource)
     ASSERT_NE(pSource, nullptr);
     ASSERT_NE(pDest, nullptr);
 
-    const PostFXContext::TextureOperationAttribs Attribs{pDevice, nullptr, pContext};
-    PostFX.CopyTextureColor(Attribs, pSource->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE), pDest->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET));
+    PostFX.CopyTextureColor(pContext, pSource->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE), pDest->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET));
 
     const RefCntWeakPtr<ITexture> Source{pSource};
     pSource.Release();
@@ -187,7 +186,7 @@ TEST(PostFXContextTest, IndependentTextureAndMipChainCaches)
 {
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const                        pDevice = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
-    PostFXContext                               PostFX{pDevice, {}};
+    PostFXContext                               PostFX{{pDevice}};
     PostFXTextureCache&                         TextureCache  = PostFX.GetTextureCache();
     PostFXMipChainCache&                        MipChainCache = PostFX.GetMipChainCache();
     TextureDesc                                 Desc{"HDR", RESOURCE_DIM_TEX_2D, 64, 64, 1, TEX_FORMAT_RGBA16_FLOAT, 0};
@@ -229,11 +228,11 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
     IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, 128, 128}, PostFXContext::FEATURE_FLAG_NONE);
+    PostFXContext                               PostFX{{pDevice}};
+    PostFX.PrepareResources({0, 128, 128}, PostFXContext::FEATURE_FLAG_NONE);
     ScreenSpaceAmbientOcclusion SSAO{pDevice, {}};
     ScreenSpaceReflection       SSR{pDevice, {}};
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
 
     TextureDesc Desc{"Shared depth", RESOURCE_DIM_TEX_2D, 128, 128, 1, TEX_FORMAT_R32_FLOAT, 0};
     Desc.BindFlags                            = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
@@ -244,31 +243,31 @@ TEST(PostFXContextTest, SharedDepthPyramid)
     const RefCntWeakPtr<ITexture> Copy{Depth.lock()->pIntermediate};
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     SSAO.ReleaseBindings();
     EXPECT_FALSE(Depth.expired());
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
     SSR.ReleaseBindings();
     EXPECT_FALSE(Depth.expired());
     EXPECT_EQ(Copy.IsValid(), !PostFX.GetSupportedFeatures().TextureSubresourceViews);
 
     // After a same-size cache reset, SSAO must acquire new views even while SSR owns the old pyramid.
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     Cache.Clear();
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
     const std::weak_ptr<PostFXMipChain> Replacement = Cache.Find(Desc);
     EXPECT_FALSE(Replacement.expired());
     EXPECT_FALSE(Depth.expired());
 
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     EXPECT_TRUE(Depth.expired());
     EXPECT_FALSE(DepthTexture.IsValid());
     EXPECT_FALSE(Copy.IsValid());
 
     // At half resolution, neither the AO estimate nor its history needs the full-resolution pyramid.
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
     EXPECT_FALSE(Replacement.expired());
     SSR.ReleaseBindings();
     EXPECT_TRUE(Replacement.expired());
@@ -281,8 +280,8 @@ TEST(PostFXContextTest, SharedRoughnessAndOcclusion)
     Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
     IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
     IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, 128, 128}, PostFXContext::FEATURE_FLAG_NONE);
+    PostFXContext                               PostFX{{pDevice}};
+    PostFX.PrepareResources({0, 128, 128}, PostFXContext::FEATURE_FLAG_NONE);
     ScreenSpaceReflection       SSR{pDevice, {}};
     ScreenSpaceAmbientOcclusion SSAO{pDevice, {}};
 
@@ -292,30 +291,30 @@ TEST(PostFXContextTest, SharedRoughnessAndOcclusion)
     constexpr float ClearColor[4] = {1.f, 0.f, 0.f, 0.f};
     Desc.ClearValue.SetColor(Desc.Format, ClearColor);
 
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     const RefCntWeakPtr<ITexture> Original{Cache.Get(Desc)};
     ASSERT_TRUE(Original.IsValid());
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
     SSR.ReleaseBindings();
     EXPECT_TRUE(Original.IsValid());
 
     // Neither a depth cache reset nor a change in ray resolution affects the shared texture.
     PostFX.GetMipChainCache().Clear();
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
     EXPECT_TRUE(Original.IsValid());
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
 
     // The old texture stays alive only until both effects have switched to the new cache version.
     Cache.Clear();
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_NONE);
     const RefCntWeakPtr<ITexture> Replacement{Cache.Get(Desc)};
     ASSERT_TRUE(Replacement.IsValid());
     EXPECT_TRUE(Original.IsValid());
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
     EXPECT_FALSE(Original.IsValid());
 
     // The upsampled result must remain available independently of SSR's scratch texture.
-    SSAO.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
+    SSAO.PrepareResources(pContext, &PostFX, ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION);
     EXPECT_TRUE(Replacement.IsValid());
     SSR.ReleaseBindings();
     EXPECT_FALSE(Replacement.IsValid());
@@ -327,14 +326,14 @@ TEST(PostFXContextTest, FusedDepthReprojection)
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
     IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
+    PostFXContext                               PostFX{{pDevice}};
     if (!PostFX.GetSupportedFeatures().TextureSubresourceViews)
     {
         GTEST_SKIP() << "Fused reprojection requires per-mip views";
     }
 
     constexpr PostFXContext::RESOURCE_FLAGS Resources = PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_DEPTH_PYRAMID;
-    PostFX.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, Resources);
+    PostFX.PrepareResources({0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, Resources);
 
     TextureDesc Desc{"Opaque depth", RESOURCE_DIM_TEX_2D, 16, 16, 1, TEX_FORMAT_R32_FLOAT};
     Desc.BindFlags                               = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
@@ -372,13 +371,13 @@ TEST(PostFXContextTest, FusedDepthReprojection)
     PrevCamera.mViewProj._33 = 0.5f;
     const float Bias         = 0.5f * DeviceInfo.NDC.GetZtoDepthBias();
 
-    PostFXContext::RenderAttributes Frame{pDevice, nullptr, pContext};
+    PostFXContext::RenderAttributes Frame{pContext};
     Frame.pCurrCamera         = &Camera;
     Frame.pPrevCamera         = &PrevCamera;
     Frame.pCurrDepthBufferSRV = pDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-    const PostFXContext::TextureOperationAttribs CopyAttribs{pDevice, nullptr, pContext};
-    float                                        OpaqueDepth[4] = {0.25f};
-    PostFX.ClearRenderTarget(CopyAttribs, pDepth, OpaqueDepth);
+
+    float OpaqueDepth[4] = {0.25f};
+    PostFX.ClearRenderTarget(pContext, pDepth, OpaqueDepth);
     PostFX.BeginFrame(Frame);
     ASSERT_TRUE(PostFX.IsPSOsReady());
     const DeviceContextCommandCounters Before = pContext->GetStats().CommandCounters;
@@ -390,14 +389,13 @@ TEST(PostFXContextTest, FusedDepthReprojection)
     ExpectDepth(pChain->pTexture, 0.25f);
 
     float TransparentDepth[4] = {0.75f};
-    PostFX.ClearRenderTarget(CopyAttribs, pDepth, TransparentDepth);
+    PostFX.ClearRenderTarget(pContext, pDepth, TransparentDepth);
     PostFX.InvalidateResources(PostFXContext::RESOURCE_REPROJECTED_DEPTH);
     PostFX.EnsureResources(Frame, PostFXContext::RESOURCE_REPROJECTED_DEPTH);
     ExpectDepth(PostFX.GetReprojectedDepth()->GetTexture(), 0.375f + Bias);
     ExpectDepth(pChain->pTexture, 0.25f);
 
     // A separate pyramid request must refresh mip zero even if reprojection is already valid.
-    Frame.pDevice = nullptr; // Staged execution supplies the device at BeginFrame().
     PostFX.EnsureResources(Frame, PostFXContext::RESOURCE_DEPTH_PYRAMID);
     ExpectDepth(pChain->pTexture, 0.75f);
 
@@ -411,8 +409,7 @@ TEST(PostFXContextTest, FusedDepthReprojection)
     ExpectDepth(pReplacement->pTexture, 0.75f);
 
     // Preparing mip zero first must not suppress a later reprojection draw.
-    Frame.pDevice = pDevice;
-    PostFX.ClearRenderTarget(CopyAttribs, pDepth, OpaqueDepth);
+    PostFX.ClearRenderTarget(pContext, pDepth, OpaqueDepth);
     PostFX.BeginFrame(Frame);
     PostFX.EnsureResources(Frame, PostFXContext::RESOURCE_DEPTH_PYRAMID);
     ExpectDepth(pReplacement->pTexture, 0.25f);
@@ -454,15 +451,14 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
     Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
     IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
     IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
+    PostFXContext                               PostFX{{pDevice}};
 
-    const PostFXContext::TextureOperationAttribs CopyAttribs{pDevice, nullptr, pContext};
-    const auto                                   CreateBuffer = [&](TEXTURE_FORMAT Format, float4 Value) {
+    const auto CreateBuffer = [&](TEXTURE_FORMAT Format, float4 Value) {
         TextureDesc Desc{"Surface input", RESOURCE_DIM_TEX_2D, Size, Size, 1, Format};
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         RefCntAutoPtr<ITexture> pTexture;
         pDevice->CreateTexture(Desc, nullptr, &pTexture);
-        PostFX.ClearRenderTarget(CopyAttribs, pTexture, Value.Data());
+        PostFX.ClearRenderTarget(pContext, pTexture, Value.Data());
         return pTexture;
     };
     const RefCntAutoPtr<ITexture> pDepth      = CreateBuffer(TEX_FORMAT_R32_FLOAT, float4{0.5f});
@@ -482,7 +478,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
     Camera.mViewInv = Camera.mProjInv = Camera.mViewProjInv = float4x4::Identity();
     Camera.f4ViewportSize                                   = {Extent, Extent, 1.f / Extent, 1.f / Extent};
     Camera.fFarPlaneZ = Camera.fFarPlaneDepth = 1.f;
-    PostFXContext::RenderAttributes Frame{pDevice, nullptr, pContext};
+    PostFXContext::RenderAttributes Frame{pContext};
     Frame.pCurrCamera = Frame.pPrevCamera = &Camera;
     Frame.pCurrDepthBufferSRV             = pDepthSRV;
     Frame.pPrevDepthBufferSRV             = pDefaultDepthSRV;
@@ -490,7 +486,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
 
     ScreenSpaceReflection                   SSR{pDevice, {}};
     HLSL::ScreenSpaceReflectionAttribs      SSRSettings{};
-    ScreenSpaceReflection::RenderAttributes Reflection{pDevice, nullptr, pContext, &PostFX};
+    ScreenSpaceReflection::RenderAttributes Reflection{pContext, &PostFX};
     Reflection.pSSRAttribs       = &SSRSettings;
     Reflection.pDepthBufferSRV   = Frame.pCurrDepthBufferSRV;
     Reflection.pMotionVectorsSRV = Frame.pMotionVectorsSRV;
@@ -498,7 +494,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
 
     ScreenSpaceAmbientOcclusion                   SSAO{pDevice, {}};
     HLSL::ScreenSpaceAmbientOcclusionAttribs      SSAOSettings{};
-    ScreenSpaceAmbientOcclusion::RenderAttributes Occlusion{pDevice, nullptr, pContext, &PostFX};
+    ScreenSpaceAmbientOcclusion::RenderAttributes Occlusion{pContext, &PostFX};
     Occlusion.pSSAOAttribs     = &SSAOSettings;
     Occlusion.pNormalBufferSRV = Reflection.pNormalBufferSRV;
 
@@ -532,8 +528,8 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
                                                              ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_PRECISION_DEPTH})
     {
         const PostFXContext::RESOURCE_FLAGS Resources = ScreenSpaceAmbientOcclusion::GetRequiredResources(Flags);
-        PostFX.PrepareResources(pDevice, {0, Size, Size}, PostFXContext::FEATURE_FLAG_NONE, Resources);
-        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
+        PostFX.PrepareResources({0, Size, Size}, PostFXContext::FEATURE_FLAG_NONE, Resources);
+        SSAO.PrepareResources(pContext, &PostFX, Flags);
         PostFX.Execute(Frame);
 
         // Zero radius must skip all SSAO draws and copies, leaving the reprojected depth available for reuse.
@@ -565,7 +561,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
             continue;
         }
 
-        SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+        SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
         ASSERT_EQ(SSR.Execute(Reflection), POST_FX_EXECUTION_STATUS_READY);
         const PassCounts Shared = RunSSAO(Frame.pCurrDepthBufferSRV);
         EXPECT_EQ(AfterReprojection, Features.TextureSubresourceViews ? Shared : Standalone);
@@ -584,7 +580,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
 
         // Rewriting the same depth texture in place invalidates the shared copy.
         float ClearDepth[4] = {0.75f};
-        PostFX.ClearRenderTarget(CopyAttribs, pOtherDepth, ClearDepth);
+        PostFX.ClearRenderTarget(pContext, pOtherDepth, ClearDepth);
         PostFX.InvalidateResources(PostFXContext::RESOURCE_REPROJECTED_DEPTH | PostFXContext::RESOURCE_CLOSEST_MOTION);
         PostFX.EnsureResources(Frame, Resources);
         EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
@@ -596,7 +592,7 @@ TEST(PostFXContextTest, ReuseDepthMipZero)
 
         // Replacing the cached pyramid changes the destination even if the source is unchanged.
         PostFX.GetMipChainCache().Clear();
-        SSAO.PrepareResources(pDevice, pContext, &PostFX, Flags);
+        SSAO.PrepareResources(pContext, &PostFX, Flags);
         EXPECT_EQ(RunSSAO(pOtherDepthSRV), Standalone);
         SSR.ReleaseBindings();
     }
@@ -609,10 +605,10 @@ TEST(PostFXContextTest, SSRIndependentCacheReset)
     Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
     IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
     IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, 32, 32}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    PostFXContext                               PostFX{{pDevice}};
+    PostFX.PrepareResources({0, 32, 32}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
     ScreenSpaceReflection SSR{pDevice, {}};
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
 
     PostFXTextureCache&  TextureCache  = PostFX.GetTextureCache();
     PostFXMipChainCache& MipChainCache = PostFX.GetMipChainCache();
@@ -625,14 +621,14 @@ TEST(PostFXContextTest, SSRIndependentCacheReset)
     ASSERT_FALSE(Depth.expired());
 
     TextureCache.Clear();
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     EXPECT_FALSE(Ray.IsValid());
     EXPECT_FALSE(Depth.expired());
     const RefCntWeakPtr<ITexture> NewRay{TextureCache.Get(RayDesc)};
     ASSERT_TRUE(NewRay.IsValid());
 
     MipChainCache.Clear();
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     EXPECT_TRUE(NewRay.IsValid());
     EXPECT_TRUE(Depth.expired());
     const std::weak_ptr<PostFXMipChain> NewDepth = MipChainCache.Get(DepthDesc, 1);
@@ -646,28 +642,28 @@ TEST(PostFXContextTest, SSRResolutionChange)
     Testing::GPUTestingEnvironment* const       pEnvironment = Testing::GPUTestingEnvironment::GetInstance();
     IRenderDevice* const                        pDevice      = pEnvironment->GetDevice();
     IDeviceContext* const                       pContext     = pEnvironment->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
-    PostFX.PrepareResources(pDevice, {0, 32, 32}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
+    PostFXContext                               PostFX{{pDevice}};
+    PostFX.PrepareResources({0, 32, 32}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
     ScreenSpaceReflection SSR{pDevice, {}};
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
 
     TextureDesc Desc{"Shared HDR", RESOURCE_DIM_TEX_2D, 32, 32, 1, TEX_FORMAT_RGBA16_FLOAT};
     Desc.BindFlags                = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
     PostFXTextureCache&     Cache = PostFX.GetTextureCache();
     RefCntAutoPtr<ITexture> pFull{Cache.Get(Desc)};
     ASSERT_NE(pFull, nullptr);
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
     EXPECT_EQ(Cache.Get(Desc), pFull);
 
     Desc.Width = Desc.Height = 16;
     const RefCntWeakPtr<ITexture> Half{Cache.Get(Desc)};
     ASSERT_TRUE(Half.IsValid());
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     EXPECT_FALSE(Half.IsValid());
 
     const RefCntWeakPtr<ITexture> Full{pFull};
     pFull.Release();
-    SSR.PrepareResources(pDevice, pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
+    SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION);
     EXPECT_FALSE(Full.IsValid());
 }
 
@@ -678,13 +674,12 @@ TEST(PostFXContextTest, DemandDrivenResources)
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
     IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
+    PostFXContext                               PostFX{{pDevice}};
 
     HLSL::CameraAttribs Camera{};
     Camera.mViewProj = Camera.mViewProjInv = float4x4::Identity();
     Camera.f4ViewportSize                  = {16.f, 16.f, 1.f / 16.f, 1.f / 16.f};
     PostFXContext::RenderAttributes Attribs;
-    Attribs.pDevice        = pDevice;
     Attribs.pDeviceContext = pContext;
     Attribs.pCurrCamera = Attribs.pPrevCamera = &Camera;
 
@@ -695,7 +690,7 @@ TEST(PostFXContextTest, DemandDrivenResources)
     };
 
     const Uint32 Before = DrawCount();
-    PostFX.PrepareResources(pDevice, {0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, Bloom::GetRequiredResources());
+    PostFX.PrepareResources({0, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, Bloom::GetRequiredResources());
     PostFX.Execute(Attribs);
     EXPECT_TRUE(PostFX.IsPSOsReady());
     EXPECT_EQ(DrawCount(), Before);
@@ -721,7 +716,7 @@ TEST(PostFXContextTest, DemandDrivenResources)
     Attribs.pCurrDepthBufferSRV = pDepth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
     Attribs.pPrevDepthBufferSRV = Attribs.pCurrDepthBufferSRV;
     Attribs.pMotionVectorsSRV   = pMotion->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-    PostFX.PrepareResources(pDevice, {1, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, SSR);
+    PostFX.PrepareResources({1, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, SSR);
     // The bloom-only frame did not prepare a depth history pipeline.
     ASSERT_FALSE(PostFX.IsPSOsReady());
     PostFX.StoreDepthHistory(pContext, Attribs.pPrevDepthBufferSRV);
@@ -733,7 +728,7 @@ TEST(PostFXContextTest, DemandDrivenResources)
     ASSERT_NE(pHistory, nullptr);
 
     Attribs.pPrevDepthBufferSRV = nullptr;
-    PostFX.PrepareResources(pDevice, {2, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, SSR | TAA);
+    PostFX.PrepareResources({2, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, SSR | TAA);
     EXPECT_EQ(PostFX.GetPreviousDepth(), pHistory.RawPtr());
     ASSERT_NE(PostFX.GetClosestMotionVectors(), nullptr);
     const Uint32 FrameStart = DrawCount();
@@ -752,23 +747,23 @@ TEST(PostFXContextTest, DemandDrivenResources)
     EXPECT_EQ(DrawCount(), FrameStart + 5u);
 
     // TAA supplies its own previous depth and does not need blue noise.
-    PostFX.PrepareResources(pDevice, {3, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, TAA);
+    PostFX.PrepareResources({3, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, TAA);
     EXPECT_EQ(PostFX.GetPreviousDepth(), nullptr);
     EXPECT_EQ(PostFX.Get2DBlueNoiseSRV(PostFXContext::BLUE_NOISE_DIMENSION_XY), nullptr);
     PostFX.Execute(Attribs);
     EXPECT_EQ(DrawCount(), FrameStart + 7u);
 
     // The closest-motion shader also depends on the depth convention.
-    PostFX.PrepareResources(pDevice, {3, 16, 16}, PostFXContext::FEATURE_FLAG_REVERSED_DEPTH, TAA);
+    PostFX.PrepareResources({3, 16, 16}, PostFXContext::FEATURE_FLAG_REVERSED_DEPTH, TAA);
     EXPECT_FALSE(PostFX.IsPSOsReady());
 
     // Only temporal DoF needs motion. Neither variant needs reprojection.
-    PostFX.PrepareResources(pDevice, {4, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, DepthOfField::GetRequiredResources(DepthOfField::FEATURE_FLAG_ENABLE_TEMPORAL_SMOOTHING));
+    PostFX.PrepareResources({4, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, DepthOfField::GetRequiredResources(DepthOfField::FEATURE_FLAG_ENABLE_TEMPORAL_SMOOTHING));
     PostFX.Execute(Attribs);
     EXPECT_EQ(PostFX.GetReprojectedDepth(), nullptr);
     EXPECT_NE(PostFX.GetClosestMotionVectors(), nullptr);
     EXPECT_EQ(DrawCount(), FrameStart + 8u);
-    PostFX.PrepareResources(pDevice, {5, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, DepthOfField::GetRequiredResources(DepthOfField::FEATURE_FLAG_NONE));
+    PostFX.PrepareResources({5, 16, 16}, PostFXContext::FEATURE_FLAG_NONE, DepthOfField::GetRequiredResources(DepthOfField::FEATURE_FLAG_NONE));
     PostFX.Execute(Attribs);
     EXPECT_EQ(PostFX.GetClosestMotionVectors(), nullptr);
     EXPECT_EQ(DrawCount(), FrameStart + 8u);
@@ -781,12 +776,11 @@ TEST(PostFXContextTest, ReleasesSkippedPassInputsOnResize)
     Testing::GPUTestingEnvironment::ScopedReset AutoReset;
     IRenderDevice* const                        pDevice  = Testing::GPUTestingEnvironment::GetInstance()->GetDevice();
     IDeviceContext* const                       pContext = Testing::GPUTestingEnvironment::GetInstance()->GetDeviceContext();
-    PostFXContext                               PostFX{pDevice, {}};
+    PostFXContext                               PostFX{{pDevice}};
 
     HLSL::CameraAttribs Camera{};
     Camera.mViewProj = Camera.mViewProjInv = float4x4::Identity();
     PostFXContext::RenderAttributes Attribs;
-    Attribs.pDevice        = pDevice;
     Attribs.pDeviceContext = pContext;
     Attribs.pCurrCamera = Attribs.pPrevCamera = &Camera;
 
@@ -794,7 +788,7 @@ TEST(PostFXContextTest, ReleasesSkippedPassInputsOnResize)
     const auto RenderFrame = [&](Uint32 Size, PostFXContext::FEATURE_FLAGS Flags = PostFXContext::FEATURE_FLAG_NONE) {
         const float Extent    = static_cast<float>(Size);
         Camera.f4ViewportSize = {Extent, Extent, 1.f / Extent, 1.f / Extent};
-        PostFX.PrepareResources(pDevice, {FrameIndex++, Size, Size}, Flags);
+        PostFX.PrepareResources({FrameIndex++, Size, Size}, Flags);
         const Uint32 Before = pContext->GetStats().CommandCounters.Draw;
         PostFX.Execute(Attribs);
         EXPECT_TRUE(PostFX.IsPSOsReady());

@@ -59,8 +59,7 @@ PostFXContext::RESOURCE_FLAGS RadientTesseraSurfaceFXPipeline::GetRequiredResour
     return Resources;
 }
 
-RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*                   pDevice,
-                                                        IDeviceContext*                  pContext,
+RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IDeviceContext*                  pContext,
                                                         PostFXContext*                   pPostFXContext,
                                                         const RadientFrameRenderTargets& Targets,
                                                         const RadientViewDesc&           View)
@@ -79,10 +78,10 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
     {
         if (m_pSSAO == nullptr)
         {
-            m_pSSAO = std::make_unique<ScreenSpaceAmbientOcclusion>(pDevice, ScreenSpaceAmbientOcclusion::CreateInfo{});
+            m_pSSAO = std::make_unique<ScreenSpaceAmbientOcclusion>(pPostFXContext->GetDevice(), ScreenSpaceAmbientOcclusion::CreateInfo{});
         }
 
-        m_pSSAO->PrepareResources(pDevice, pContext, pPostFXContext, GetSSAOFeatureFlags(View.SSAO));
+        m_pSSAO->PrepareResources(pContext, pPostFXContext, GetSSAOFeatureFlags(View.SSAO));
         if (m_pSSAO->GetAmbientOcclusionSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
 
@@ -103,10 +102,10 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
 
         if (m_pSSR == nullptr)
         {
-            m_pSSR = std::make_unique<ScreenSpaceReflection>(pDevice, ScreenSpaceReflection::CreateInfo{});
+            m_pSSR = std::make_unique<ScreenSpaceReflection>(pPostFXContext->GetDevice(), ScreenSpaceReflection::CreateInfo{});
         }
 
-        m_pSSR->PrepareResources(pDevice, pContext, pPostFXContext, ScreenSpaceReflection::FEATURE_FLAG_OCTAHEDRAL_NORMALS);
+        m_pSSR->PrepareResources(pContext, pPostFXContext, ScreenSpaceReflection::FEATURE_FLAG_OCTAHEDRAL_NORMALS);
         if (m_pSSR->GetSSRRadianceSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
     }
@@ -123,8 +122,7 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Prepare(IRenderDevice*          
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Execute(IRenderDevice*                   pDevice,
-                                                        IDeviceContext*                  pContext,
+RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Execute(IDeviceContext*                  pContext,
                                                         PostFXContext*                   pPostFXContext,
                                                         const RadientFrameRenderTargets& Targets,
                                                         bool                             ResetTemporalHistory)
@@ -144,7 +142,6 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Execute(IRenderDevice*          
         HLSL::ScreenSpaceReflectionAttribs SSRAttribs = RadientPostFX::MakeSSRAttribs(m_SSR);
 
         ScreenSpaceReflection::RenderAttributes SSRRenderAttribs;
-        SSRRenderAttribs.pDevice            = pDevice;
         SSRRenderAttribs.pDeviceContext     = pContext;
         SSRRenderAttribs.pPostFXContext     = pPostFXContext;
         SSRRenderAttribs.pColorBufferSRV    = Targets.GetSceneColorSRV();
@@ -162,7 +159,6 @@ RADIENT_STATUS RadientTesseraSurfaceFXPipeline::Execute(IRenderDevice*          
         SSAOAttribs.ResetAccumulation                        = ResetTemporalHistory || m_ResetSSAO;
 
         ScreenSpaceAmbientOcclusion::RenderAttributes SSAORenderAttribs;
-        SSAORenderAttribs.pDevice                 = pDevice;
         SSAORenderAttribs.pDeviceContext          = pContext;
         SSAORenderAttribs.pPostFXContext          = pPostFXContext;
         SSAORenderAttribs.pDepthBufferSRV         = pDepthSRV;

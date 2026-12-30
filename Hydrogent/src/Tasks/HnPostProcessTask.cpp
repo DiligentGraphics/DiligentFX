@@ -591,10 +591,12 @@ void HnPostProcessTask::Prepare(pxr::HdTaskContext* TaskCtx,
     if (!m_PostFXContext)
     {
         PostFXContext::CreateInfo PostFXCI;
+        PostFXCI.pDevice             = pDevice;
+        PostFXCI.pStateCache         = RenderDelegate->GetRenderStateCache();
         PostFXCI.EnableAsyncCreation = AsyncShaderCompilation;
         PostFXCI.PackMatrixRowMajor  = RenderDelegate->GetUSDRenderer()->GetSettings().PackMatrixRowMajor;
 
-        m_PostFXContext = std::make_unique<PostFXContext>(pDevice, PostFXCI);
+        m_PostFXContext = std::make_unique<PostFXContext>(PostFXCI);
     }
 
     if (!m_SSR)
@@ -674,20 +676,20 @@ void HnPostProcessTask::Prepare(pxr::HdTaskContext* TaskCtx,
         (m_UseTAA ? TemporalAntiAliasing::GetRequiredResources() : PostFXContext::RESOURCE_NONE) |
         (m_UseDOF ? DepthOfField::GetRequiredResources(m_Params.DOFFeatureFlags) : PostFXContext::RESOURCE_NONE) |
         (m_UseBloom ? Bloom::GetRequiredResources() : PostFXContext::RESOURCE_NONE);
-    m_PostFXContext->PrepareResources(pDevice, {pRenderParam->GetFrameNumber(), FinalColorDesc.Width, FinalColorDesc.Height}, PostFXFlags, RequiredResources);
+    m_PostFXContext->PrepareResources({pRenderParam->GetFrameNumber(), FinalColorDesc.Width, FinalColorDesc.Height}, PostFXFlags, RequiredResources);
 
     // Composition binds both output views even when SSR or SSAO is disabled.
-    m_SSAO->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.SSAOFeatureFlags);
-    m_SSR->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.SSRFeatureFlags);
-    m_TAA->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.TAAFeatureFlags);
+    m_SSAO->PrepareResources(pCtx, m_PostFXContext.get(), m_Params.SSAOFeatureFlags);
+    m_SSR->PrepareResources(pCtx, m_PostFXContext.get(), m_Params.SSRFeatureFlags);
+    m_TAA->PrepareResources(pCtx, m_PostFXContext.get(), m_Params.TAAFeatureFlags);
     if (m_UseBloom)
     {
-        m_Bloom->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.BloomFeatureFlags);
+        m_Bloom->PrepareResources(pCtx, m_PostFXContext.get(), m_Params.BloomFeatureFlags);
     }
 
     if (m_UseDOF)
     {
-        m_DOF->PrepareResources(pDevice, pCtx, m_PostFXContext.get(), m_Params.DOFFeatureFlags);
+        m_DOF->PrepareResources(pCtx, m_PostFXContext.get(), m_Params.DOFFeatureFlags);
     }
 
     m_PostProcessTech.PrepareSRB(ClosestSelectedLocationSRV, pRenderParam->GetFrameNumber());
@@ -775,9 +777,7 @@ void HnPostProcessTask::Execute(pxr::HdTaskContext* TaskCtx)
     }
 
     HnRenderDelegate*    RenderDelegate = static_cast<HnRenderDelegate*>(m_RenderIndex->GetRenderDelegate());
-    IRenderDevice*       pDevice        = RenderDelegate->GetDevice();
     IDeviceContext*      pCtx           = RenderDelegate->GetDeviceContext();
-    IRenderStateCache*   pStateCache    = RenderDelegate->GetRenderStateCache();
     const HnRenderParam* pRenderParam   = static_cast<const HnRenderParam*>(RenderDelegate->GetRenderParam());
     VERIFY_EXPR(pRenderParam != nullptr);
 
@@ -795,7 +795,7 @@ void HnPostProcessTask::Execute(pxr::HdTaskContext* TaskCtx)
 
     if (m_UseSSR || m_UseSSAO || m_UseTAA)
     {
-        PostFXContext::RenderAttributes PostFXAttribs{pDevice, pStateCache, pCtx};
+        PostFXContext::RenderAttributes PostFXAttribs{pCtx};
 
         PostFXAttribs.pCurrDepthBufferSRV = m_FrameTargets->DepthDSV->GetTexture()->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         PostFXAttribs.pPrevDepthBufferSRV = m_FrameTargets->PrevDepthDSV->GetTexture()->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
@@ -818,8 +818,7 @@ void HnPostProcessTask::Execute(pxr::HdTaskContext* TaskCtx)
 
     if (m_UseSSR)
     {
-        ScreenSpaceReflection::RenderAttributes SSRRenderAttribs{pDevice, pStateCache, pCtx};
-        SSRRenderAttribs.pPostFXContext     = m_PostFXContext.get();
+        ScreenSpaceReflection::RenderAttributes SSRRenderAttribs{pCtx, m_PostFXContext.get()};
         SSRRenderAttribs.pColorBufferSRV    = m_FrameTargets->GBufferSRVs[HnFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR];
         SSRRenderAttribs.pDepthBufferSRV    = m_FrameTargets->DepthDSV->GetTexture()->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         SSRRenderAttribs.pNormalBufferSRV   = m_FrameTargets->GBufferSRVs[HnFrameRenderTargets::GBUFFER_TARGET_NORMAL];
@@ -831,8 +830,7 @@ void HnPostProcessTask::Execute(pxr::HdTaskContext* TaskCtx)
 
     if (m_UseSSAO)
     {
-        ScreenSpaceAmbientOcclusion::RenderAttributes SSAORenderAttribs{pDevice, pStateCache, pCtx};
-        SSAORenderAttribs.pPostFXContext   = m_PostFXContext.get();
+        ScreenSpaceAmbientOcclusion::RenderAttributes SSAORenderAttribs{pCtx, m_PostFXContext.get()};
         SSAORenderAttribs.pDepthBufferSRV  = m_FrameTargets->DepthDSV->GetTexture()->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         SSAORenderAttribs.pNormalBufferSRV = m_FrameTargets->GBufferSRVs[HnFrameRenderTargets::GBUFFER_TARGET_NORMAL];
         SSAORenderAttribs.pSSAOAttribs     = &m_Params.SSAO;
@@ -896,8 +894,7 @@ void HnPostProcessTask::Execute(pxr::HdTaskContext* TaskCtx)
         if (m_SuperSamplingSuspensionFrame > 0)
             --m_SuperSamplingSuspensionFrame;
 
-        TemporalAntiAliasing::RenderAttributes TAARenderAttribs{pDevice, pStateCache, pCtx};
-        TAARenderAttribs.pPostFXContext  = m_PostFXContext.get();
+        TemporalAntiAliasing::RenderAttributes TAARenderAttribs{pCtx, m_PostFXContext.get()};
         TAARenderAttribs.pColorBufferSRV = m_FrameTargets->JitteredFinalColorRTV->GetTexture()->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         TAARenderAttribs.pTAAAttribs     = &TAASettings;
         m_TAA->Execute(TAARenderAttribs);
@@ -906,8 +903,7 @@ void HnPostProcessTask::Execute(pxr::HdTaskContext* TaskCtx)
 
         if (m_UseDOF)
         {
-            DepthOfField::RenderAttributes DOFRenderAttribs{pDevice, pStateCache, pCtx};
-            DOFRenderAttribs.pPostFXContext  = m_PostFXContext.get();
+            DepthOfField::RenderAttributes DOFRenderAttribs{pCtx, m_PostFXContext.get()};
             DOFRenderAttribs.pColorBufferSRV = pFrameSRV;
             DOFRenderAttribs.pDepthBufferSRV = m_FrameTargets->DepthDSV->GetTexture()->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
             DOFRenderAttribs.pDOFAttribs     = &m_Params.DOF;
@@ -918,8 +914,7 @@ void HnPostProcessTask::Execute(pxr::HdTaskContext* TaskCtx)
 
         if (m_UseBloom)
         {
-            Bloom::RenderAttributes BloomRenderAttribs{pDevice, pStateCache, pCtx};
-            BloomRenderAttribs.pPostFXContext  = m_PostFXContext.get();
+            Bloom::RenderAttributes BloomRenderAttribs{pCtx, m_PostFXContext.get()};
             BloomRenderAttribs.pColorBufferSRV = pFrameSRV;
             BloomRenderAttribs.pBloomAttribs   = &m_Params.Bloom;
             m_Bloom->Execute(BloomRenderAttribs);

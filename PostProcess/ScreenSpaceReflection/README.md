@@ -99,10 +99,16 @@ namespace HLSL
 } // namespace HLSL
 ```
 
-Now, create the necessary objects:
+Set the render device and optional render state cache when creating `PostFXContext`.
+The effect uses this context to prepare resources and create its shaders and pipelines.
+
 ```cpp
-m_PostFXContext = std::make_unique<PostFXContext>(m_pDevice);
-m_SSR           = std::make_unique<ScreenSpaceReflection>(m_pDevice);
+PostFXContext::CreateInfo PostFXCI;
+PostFXCI.pDevice     = m_pDevice;
+PostFXCI.pStateCache = m_pStateCache; // Optional
+
+m_PostFXContext = std::make_unique<PostFXContext>(PostFXCI);
+m_SSR           = std::make_unique<ScreenSpaceReflection>(m_pDevice, ScreenSpaceReflection::CreateInfo{});
 ```
 
 Next, call the methods to prepare resources for the `PostFXContext` and `ScreenSpaceReflection` objects.
@@ -113,10 +119,10 @@ This needs to be done every frame before starting the rendering process.
     FrameDesc.Index  = m_CurrentFrameNumber; // Current frame number.
     FrameDesc.Width  = SCDesc.Width;         // Current screen width.
     FrameDesc.Height = SCDesc.Height;        // Current screen height.
-    m_PostFXContext->PrepareResources(m_pDevice, FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
+    m_PostFXContext->PrepareResources(FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
 
     ScreenSpaceReflection::FEATURE_FLAGS ActiveFeatures = ...;
-    m_SSR->PrepareResources(m_pDevice, m_pImmediateContext, m_PostFXContext.get(), ActiveFeatures);
+    m_SSR->PrepareResources(m_pImmediateContext, m_PostFXContext.get(), ActiveFeatures);
 }
 ```
 
@@ -128,14 +134,13 @@ and previous cameras, respectively. You also need to pass the depth of the curre
 
 ```cpp
 {
-    PostFXContext::RenderAttributes PostFXAttibs;
-    PostFXAttibs.pDevice             = m_pDevice;
-    PostFXAttibs.pDeviceContext      = m_pImmediateContext;
-    PostFXAttibs.pCameraAttribsCB    = m_FrameAttribsCB;  // m_Resources[RESOURCE_IDENTIFIER_CAMERA_CONSTANT_BUFFER].AsBuffer();
-    PostFXAttibs.pCurrDepthBufferSRV = m_CurrDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + CurrFrameIdx].GetTextureSRV();
-    PostFXAttibs.pPrevDepthBufferSRV = m_PrevDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + PrevFrameIdx].GetTextureSRV();
-    PostFXAttibs.pMotionVectorsSRV   = m_MotionBuffer;    // m_GBuffer->GetBuffer(GBUFFER_RT_MOTION_VECTORS)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-    m_PostFXContext->Execute(PostFXAttibs);
+    PostFXContext::RenderAttributes PostFXAttribs;
+    PostFXAttribs.pDeviceContext      = m_pImmediateContext;
+    PostFXAttribs.pCameraAttribsCB    = m_FrameAttribsCB;  // m_Resources[RESOURCE_IDENTIFIER_CAMERA_CONSTANT_BUFFER].AsBuffer();
+    PostFXAttribs.pCurrDepthBufferSRV = m_CurrDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + CurrFrameIdx].GetTextureSRV();
+    PostFXAttribs.pPrevDepthBufferSRV = m_PrevDepthBuffer; // m_Resources[RESOURCE_IDENTIFIER_DEPTH0 + PrevFrameIdx].GetTextureSRV();
+    PostFXAttribs.pMotionVectorsSRV   = m_MotionBuffer;    // m_GBuffer->GetBuffer(GBUFFER_RT_MOTION_VECTORS)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+    m_PostFXContext->Execute(PostFXAttribs);
 }
 ```
 
@@ -147,11 +152,10 @@ Now we need to directly invoke the ray tracing stage. To do this, we call the `S
     SSRAttribs.IsRoughnessPerceptual = true;
 
     ScreenSpaceReflection::RenderAttributes SSRRenderAttribs{};
-    SSRRenderAttribs.pDevice            = m_pDevice;
     SSRRenderAttribs.pDeviceContext     = m_pImmediateContext;
     SSRRenderAttribs.pPostFXContext     = m_PostFXContext.get();
     SSRRenderAttribs.pColorBufferSRV    = m_GBuffer->GetBuffer(GBUFFER_RT_RADIANCE)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
-    SSRRenderAttribs.pDepthBufferSRV    = m_GBuffer->GetBuffer(GBUFFER_RT_DEPTH)->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
+    SSRRenderAttribs.pDepthBufferSRV    = m_GBuffer->GetBuffer(GBUFFER_RT_DEPTH)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
     SSRRenderAttribs.pNormalBufferSRV   = m_GBuffer->GetBuffer(GBUFFER_RT_NORMAL)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
     SSRRenderAttribs.pMaterialBufferSRV = m_GBuffer->GetBuffer(GBUFFER_RT_MATERIAL_DATA)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
     SSRRenderAttribs.pMotionVectorsSRV  = m_GBuffer->GetBuffer(GBUFFER_RT_MOTION_VECTORS)->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
