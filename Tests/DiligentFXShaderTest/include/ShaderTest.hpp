@@ -28,6 +28,7 @@
 
 #include <cstring>
 #include <vector>
+#include "BasicMath.hpp"
 #include "gtest/gtest.h"
 
 // Share Slang's vector and resource types across all shader variants.
@@ -47,6 +48,19 @@
 
 namespace ShaderTest
 {
+
+inline Matrix<float, 4, 4> ToShaderMatrix(const Diligent::float4x4& Src)
+{
+    Matrix<float, 4, 4> Result;
+    for (size_t Row = 0; Row < 4; ++Row)
+    {
+        for (size_t Col = 0; Col < 4; ++Col)
+        {
+            Result[Row][Col] = Src[Row][Col];
+        }
+    }
+    return Result;
+}
 
 struct WhiteFurnaceSample
 {

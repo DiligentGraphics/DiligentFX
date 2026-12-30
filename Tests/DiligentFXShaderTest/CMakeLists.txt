@@ -21,6 +21,8 @@ set(TEST_SOURCES
     src/PBRShadingTest.cpp
     src/PBRTexturesTest.cpp
     src/PostFXCommonTest.cpp
+    src/SSAOTest.cpp
+    src/SSRTest.cpp
     include/ShaderTest.hpp
     shaders/RenderPBR/LightingContext.fxh
     shaders/RenderPBR/VertexContext.fxh

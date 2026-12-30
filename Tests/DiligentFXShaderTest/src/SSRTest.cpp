@@ -1,0 +1,215 @@
+/*
+ *  Copyright 2026 Diligent Graphics LLC
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ *  In no event and under no legal theory, whether in tort (including negligence),
+ *  contract, or otherwise, unless required by applicable law (such as deliberate
+ *  and grossly negligent acts) or agreed to in writing, shall any Contributor be
+ *  liable for any damages, including any direct, indirect, special, incidental,
+ *  or consequential damages of any character arising as a result of this License or
+ *  out of the use or inability to use the software (including but not limited to damages
+ *  for loss of goodwill, work stoppage, computer failure or malfunction, or any and
+ *  all other commercial damages or losses), even if such Contributor has been advised
+ *  of the possibility of such damages.
+ */
+
+#include <cmath>
+
+#include "BasicMath.hpp"
+#include "ShaderTest.hpp"
+
+namespace
+{
+
+using namespace ShaderTest;
+
+namespace SSR
+{
+#include <SSRIntersection.inc>
+}
+
+namespace SSRReversedDepth
+{
+#include <SSRIntersectionReversedDepth.inc>
+}
+
+namespace SSRReprojection
+{
+#include <SSRReprojection.inc>
+}
+
+// A 2-degree camera rotation makes an incorrect virtual depth visible as a horizontal pixel shift.
+TEST(SSRReprojection, OrthographicCameraRotation)
+{
+    const float              Angle    = 2 * Diligent::PI_F / 180;
+    const Diligent::float4x4 PrevView = Diligent::float4x4::RotationY(Angle);
+    for (bool Reversed : {false, true})
+    {
+        const Diligent::float4x4 Proj         = Diligent::float4x4::Ortho(4, 2.25f, Reversed ? 8.25f : 0.25f, Reversed ? 0.25f : 8.25f, false);
+        const Diligent::float4x4 PrevViewProj = PrevView * Proj;
+        const float              Depth        = Reversed ? 0.9375f : 0.0625f;
+        const float3             Result       = SSRReprojection::ReprojectReflection(
+            {1439, 180}, Depth, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj));
+
+        // The virtual point keeps its X and moves from Z = 0.75 to 1.25 before rotation.
+        const float PixelsPerUnit = 1920.f / 4;
+        const float X             = (1439.5f - 960) / PixelsPerUnit;
+        const float PrevX         = X * std::cos(Angle) + 1.25f * std::sin(Angle);
+        EXPECT_NEAR(Result.x, 960 + PrevX * PixelsPerUnit, 1e-3f);
+        EXPECT_NEAR(Result.y, 180.5f, 1e-3f);
+        EXPECT_NEAR(Result.z, Reversed ? 0.875f : 0.125f, 1e-6f);
+    }
+}
+
+// A horizontal camera translation exposes an incorrect virtual depth through off-axis parallax.
+TEST(SSRReprojection, PerspectiveCameraTranslation)
+{
+    const float              Translation = 0.1f;
+    const Diligent::float4x4 PrevView    = Diligent::float4x4::Translation(Translation, 0, 0);
+    for (bool Reversed : {false, true})
+    {
+        const Diligent::float4x4 Proj         = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, Reversed ? 9.f : 1.f, Reversed ? 1.f : 9.f, false);
+        const Diligent::float4x4 PrevViewProj = PrevView * Proj;
+        const float              Depth        = Reversed ? 0.25f : 0.75f;
+
+        // The surface is at Z = 3. Only the axial component of the ray length increases Z.
+        const float X    = (1439.5f / 960 - 1) / Proj.m00;
+        const float Y    = (1 - 180.5f / 540) / Proj.m11;
+        const float RayZ = 1 / std::sqrt(X * X + Y * Y + 1);
+        for (float HitDistance : {0.f, 0.5f})
+        {
+            const float3 Result = SSRReprojection::ReprojectReflection(
+                {1439, 180}, Depth, HitDistance, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj));
+            const float HitZ = 3 + HitDistance * RayZ;
+            EXPECT_NEAR(Result.x, 1439.5f + 960 * Proj.m00 * Translation / HitZ, 1e-3f);
+            EXPECT_NEAR(Result.y, 180.5f, 1e-3f);
+            EXPECT_NEAR(Result.z, Proj.m22 + Proj.m32 / HitZ, 1e-6f);
+        }
+    }
+}
+
+using MirrorShader = decltype(&SSR::TraceMirror);
+
+void CheckMirrorMiss(MirrorShader Trace, const Diligent::float4x4& Proj, float Tilt = 0)
+{
+    float4   Specular{};
+    float4   DirectionPDF{};
+    uint32_t DepthReads = 0;
+    Trace(ToShaderMatrix(Proj), {Tilt, 0, -1}, {55.5f, 216.5f}, 0.5f, &Specular, &DirectionPDF, &DepthReads);
+
+    EXPECT_EQ(DepthReads, 1u); // Only the ray origin.
+    for (size_t i = 0; i < 4; ++i)
+    {
+        EXPECT_EQ(Specular[i], 0);
+        EXPECT_EQ(DirectionPDF[i], 0);
+    }
+}
+
+// Reject stationary and subpixel reflections before traversal for both depth conventions.
+TEST(SSRIntersection, OrthographicMirror)
+{
+    for (float Tilt : {0.f, 1e-7f})
+    {
+        CheckMirrorMiss(SSR::TraceMirror, Diligent::float4x4::Ortho(4, 2, 0, 100, false), Tilt);
+        CheckMirrorMiss(SSRReversedDepth::TraceMirror, Diligent::float4x4::Ortho(4, 2, 100, 0, false), Tilt);
+    }
+}
+
+// A long depth range magnifies any spurious XY motion from reprojecting a jittered position.
+TEST(SSRIntersection, JitteredOrthographicMirror)
+{
+    Diligent::float4x4 Proj = Diligent::float4x4::Ortho(4, 2, 0, 1e6f, false);
+    Proj.m30                = 0.00037f;
+    Proj.m31                = -0.000213f;
+    CheckMirrorMiss(SSR::TraceMirror, Proj);
+}
+
+// Slightly tilted mirrors can pass the initial motion test but reach the near plane
+// in less than five pixels. Keep the miss distance within the 50 units to that plane.
+TEST(SSRIntersection, NearPlaneExit)
+{
+    for (bool Reversed : {false, true})
+    {
+        const MirrorShader        Trace = Reversed ? SSRReversedDepth::TraceMirror : SSR::TraceMirror;
+        const Matrix<float, 4, 4> Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, Reversed ? 100.f : 0.f, Reversed ? 0.f : 100.f, false));
+        for (float Tilt : {0.000061f, 0.0001f})
+        {
+            float4   Specular{};
+            float4   DirectionPDF{};
+            uint32_t DepthReads = 0;
+            Trace(Proj, {Tilt, 0, -1}, {55.5f, 216.5f}, 0.5f, &Specular, &DirectionPDF, &DepthReads);
+            EXPECT_GT(DepthReads, 1u);
+            EXPECT_LE(DepthReads, 6u);
+            EXPECT_EQ(Specular.w, 0);
+            EXPECT_GE(DirectionPDF.z, -50);
+            EXPECT_LT(DirectionPDF.z, 0);
+            EXPECT_GT(DirectionPDF.w, 0);
+        }
+    }
+}
+
+// From the last pixel, the ray reaches the screen edge after about 5 units.
+// Starting 1 unit from the near plane crosses that plane first. Both misses need a direction for reconstruction.
+TEST(SSRIntersection, ImmediateExit)
+{
+    for (bool Reversed : {false, true})
+    {
+        const MirrorShader        Trace = Reversed ? SSRReversedDepth::TraceMirror : SSR::TraceMirror;
+        const Matrix<float, 4, 4> Proj  = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, Reversed ? 100.f : 0.f, Reversed ? 0.f : 100.f, false));
+        for (float ViewZ : {50.f, 1.f})
+        {
+            const float Depth = Reversed ? 1 - ViewZ / 100 : ViewZ / 100;
+            float4      Specular{};
+            float4      DirectionPDF{};
+            uint32_t    DepthReads = 0;
+            Trace(Proj, {0.0001f, 0, -1}, {1919.5f, 216.5f}, Depth, &Specular, &DirectionPDF, &DepthReads);
+
+            EXPECT_EQ(DepthReads, 1u);
+            EXPECT_EQ(Specular.w, 0);
+            EXPECT_GT(DirectionPDF.x, 0);
+            EXPECT_LE(DirectionPDF.x, 0.5f * 4 / 1920);
+            EXPECT_GE(DirectionPDF.z, -ViewZ);
+            EXPECT_LT(DirectionPDF.z, -1e-6f);
+            EXPECT_GT(DirectionPDF.w, 0);
+        }
+    }
+}
+
+// This ray reaches the depth plane at mip 1 and confirms the hit at mip 0 on the third step.
+TEST(SSRIntersection, TraversalLimit)
+{
+    const float3 Origin    = {0.25f, 0.5f, 0.25f};
+    const float3 Direction = {0.5f, 0, 0.5f};
+    EXPECT_FALSE(SSR::TraceDepthPlane(Origin, Direction, 2));
+    EXPECT_TRUE(SSR::TraceDepthPlane(Origin, Direction, 3));
+}
+
+// Each ray moves along one axis and leaves the screen after 4.5 pixels.
+TEST(SSRIntersection, SingleAxisMotion)
+{
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 2, 0, 100, false));
+    for (const float3& Normal : {float3{0.6f, 0, -0.8f}, float3{0, 0.6f, -0.8f}})
+    {
+        float4   Specular{};
+        float4   DirectionPDF{};
+        uint32_t DepthReads = 0;
+        SSR::TraceMirror(Proj, Normal, {1915.5f, 4.5f}, 0.5f, &Specular, &DirectionPDF, &DepthReads);
+        EXPECT_GT(DepthReads, 1u);
+        EXPECT_LE(DepthReads, 6u);
+        EXPECT_EQ(Specular.w, 0);
+        EXPECT_GT(DirectionPDF.w, 0);
+    }
+}
+
+} // namespace
