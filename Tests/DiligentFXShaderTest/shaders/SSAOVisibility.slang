@@ -114,11 +114,17 @@ export __extern_cpp float ConeVisibility(float4x4 Proj, float Slope)
 }
 
 // Sample a depth step to the right of the receiver.
-export __extern_cpp float StepVisibility(float4x4 Proj, float ReceiverX, float StepZ, float Falloff)
+float EvaluateStep(float4x4 Proj, float ReceiverX, float StepZ, float Falloff, float2 Noise)
 {
     OcclusionContext Context = MakeOcclusionContext(ViewportSize, Proj, CameraZToDepth(2.0, Proj));
+    Context.g_TextureBlueNoise.Value = Noise;
     Context.g_SSAOAttribs.EffectFalloffRange = Falloff;
     Context.g_TexturePrefilteredDepth.StepU = ReceiverX / 513.0 + 0.01;
     Context.g_TexturePrefilteredDepth.StepDepth = CameraZToDepth(StepZ, Proj);
     return EvaluateVisibility(Context, float2(ReceiverX, 256.5));
+}
+
+export __extern_cpp float StepVisibility(float4x4 Proj, float ReceiverX, float StepZ, float Falloff)
+{
+    return EvaluateStep(Proj, ReceiverX, StepZ, Falloff, float2(0.25, 0.5));
 }

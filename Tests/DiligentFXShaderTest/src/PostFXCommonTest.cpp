@@ -57,6 +57,51 @@ namespace GTAO
 #include <GTAO.inc>
 }
 
+namespace GTAO2x2
+{
+#include <GTAO2x2.inc>
+}
+
+namespace GTAO2x3
+{
+#include <GTAO2x3.inc>
+}
+
+namespace GTAO2x4
+{
+#include <GTAO2x4.inc>
+}
+
+namespace GTAO3x2
+{
+#include <GTAO3x2.inc>
+}
+
+namespace GTAO3x3
+{
+#include <GTAO3x3.inc>
+}
+
+namespace GTAO3x4
+{
+#include <GTAO3x4.inc>
+}
+
+namespace GTAO4x2
+{
+#include <GTAO4x2.inc>
+}
+
+namespace GTAO4x3
+{
+#include <GTAO4x3.inc>
+}
+
+namespace GTAO4x4
+{
+#include <GTAO4x4.inc>
+}
+
 namespace HBAO
 {
 #include <HBAO.inc>
@@ -387,7 +432,7 @@ TEST(SSAOVisibility, GTAO)
 {
     CheckVisibility({GTAO::SlopeVisibility, GTAO::ConeVisibility, GTAO::StepVisibility},
                     {GTAOFullRes::SlopeVisibility, GTAOFullRes::ConeVisibility, GTAOFullRes::StepVisibility},
-                    {0.75f, 0.56992f, 0.83786f, 0.96474f, 0.51347f});
+                    {0.75f, 0.56768f, 0.83807f, 0.96479f, 0.51329f});
 }
 
 // Uniform integration gives 1 - cos(60 degrees) for the cone.
@@ -395,7 +440,7 @@ TEST(SSAOVisibility, HBAO)
 {
     CheckVisibility({HBAO::SlopeVisibility, HBAO::ConeVisibility, HBAO::StepVisibility},
                     {HBAOFullRes::SlopeVisibility, HBAOFullRes::ConeVisibility, HBAOFullRes::StepVisibility},
-                    {0.5f, 0.53786f, 0.74392f, 0.86770f, 0.50683f});
+                    {0.5f, 0.53559f, 0.74452f, 0.86749f, 0.50671f});
 }
 
 // The cone masks six sectors on each side. VBAO uses a binary distance cutoff.
@@ -403,7 +448,97 @@ TEST(SSAOVisibility, VBAO)
 {
     CheckVisibility({VBAO::SlopeVisibility, VBAO::ConeVisibility, VBAO::StepVisibility},
                     {VBAOFullRes::SlopeVisibility, VBAOFullRes::ConeVisibility, VBAOFullRes::StepVisibility},
-                    {20.f / 32, 55.f / 96, 71.f / 96, 78.f / 96, 78.f / 96});
+                    {20.f / 32, 58.f / 96, 71.f / 96, 81.f / 96, 81.f / 96});
+}
+
+using SampleStepFn = decltype(&GTAO2x2::SampleStep);
+
+// Rows select the number of slices, columns the number of radial samples.
+constexpr SampleStepFn SamplingShaders[3][3] = {
+    {GTAO2x2::SampleStep, GTAO2x3::SampleStep, GTAO2x4::SampleStep},
+    {GTAO3x2::SampleStep, GTAO3x3::SampleStep, GTAO3x4::SampleStep},
+    {GTAO4x2::SampleStep, GTAO4x3::SampleStep, GTAO4x4::SampleStep},
+};
+
+struct VisibilityStats
+{
+    float Mean;
+    float StdDev;
+};
+
+// Average each noise coordinate over time, then measure spatial variation in R8 levels.
+// Use an arithmetic mean to isolate the sampler from temporal clipping and denoising.
+VisibilityStats MeasureVisibility(SampleStepFn SampleStep, uint32_t FirstFrame, uint32_t FrameCount)
+{
+    constexpr uint32_t        Size = 16;
+    const Matrix<float, 4, 4> Proj = ToShaderMatrix(Diligent::float4x4::Ortho(4, 4, 0.125f, 4.125f, false));
+
+    float Sum   = 0;
+    float SumSq = 0;
+    for (uint32_t y = 0; y < Size; ++y)
+    {
+        for (uint32_t x = 0; x < Size; ++x)
+        {
+            float Visibility = 0;
+            for (uint32_t Frame = 0; Frame < FrameCount; ++Frame)
+            {
+                Visibility += SampleStep(Proj, {x, y}, FirstFrame + Frame);
+            }
+            Visibility /= static_cast<float>(FrameCount);
+            Sum += Visibility;
+            SumSq += Visibility * Visibility;
+        }
+    }
+    const float Mean = Sum / (Size * Size);
+    return {Mean, std::sqrt(std::max(0.f, SumSq / (Size * Size) - Mean * Mean))};
+}
+
+// Correlated angular and radial offsets used to leave stationary speckles at 4x4.
+TEST(SSAOSampling, TemporalConvergence)
+{
+    for (int Slices = 2; Slices <= 4; ++Slices)
+    {
+        for (int Samples = 2; Samples <= 4; ++Samples)
+        {
+            SCOPED_TRACE(::testing::Message() << Slices << "x" << Samples);
+            const SampleStepFn    Shader      = SamplingShaders[Slices - 2][Samples - 2];
+            const VisibilityStats Initial     = MeasureVisibility(Shader, 0, 1);
+            const VisibilityStats Accumulated = MeasureVisibility(Shader, 0, 32);
+            // A one-sided step leaves at least half the hemisphere visible.
+            EXPECT_GT(Accumulated.Mean, 0.5f * 255.f);
+            EXPECT_LT(Accumulated.Mean, 0.75f * 255.f);
+            EXPECT_GT(Initial.StdDev, 1.f);
+            EXPECT_LT(Accumulated.StdDev, Initial.StdDev / 8.f);
+        }
+    }
+}
+
+// Changing angular resolution should preserve the average visibility of the step.
+TEST(SSAOSampling, SliceCountConsistency)
+{
+    for (int Samples = 2; Samples <= 4; ++Samples)
+    {
+        SCOPED_TRACE(Samples);
+        const float Two   = MeasureVisibility(SamplingShaders[0][Samples - 2], 0, 32).Mean;
+        const float Three = MeasureVisibility(SamplingShaders[1][Samples - 2], 0, 32).Mean;
+        const float Four  = MeasureVisibility(SamplingShaders[2][Samples - 2], 0, 32).Mean;
+        EXPECT_LT(std::max({Two, Three, Four}) - std::min({Two, Three, Four}), 0.5f);
+    }
+}
+
+// Exercise the former 128-frame wrap and frame indices beyond consecutive float integers.
+TEST(SSAOSampling, TemporalSequenceStability)
+{
+    const VisibilityStats Baseline = MeasureVisibility(GTAO4x4::SampleStep, 0, 32);
+    EXPECT_LT(Baseline.StdDev, 1.f);
+    for (uint32_t FirstFrame : {112u, 1u << 24})
+    {
+        SCOPED_TRACE(FirstFrame);
+        const VisibilityStats Stats = MeasureVisibility(GTAO4x4::SampleStep, FirstFrame, 32);
+        EXPECT_GT(MeasureVisibility(GTAO4x4::SampleStep, FirstFrame, 1).StdDev, 1.f);
+        EXPECT_NEAR(Stats.Mean, Baseline.Mean, 0.5f);
+        EXPECT_LT(Stats.StdDev, 1.f);
+    }
 }
 
 // A coplanar sample must never mask a sector, even at oblique view angles.

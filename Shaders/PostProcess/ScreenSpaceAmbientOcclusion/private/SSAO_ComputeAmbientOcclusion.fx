@@ -43,8 +43,8 @@ float SamplePrefilteredDepth(float2 ScreenCoordUV, float MipLevel)
 
 float2 ComputeSliceDirection(float Xi, int Index)
 {
-    float Rotation = float(Index) / float(SSAO_SLICE_COUNT);
-    float Phi = (Xi + Rotation) * M_PI;
+    // Keep each slice in its own angular sector as the pattern rotates.
+    float Phi = (float(Index) + Xi) * (M_PI / float(SSAO_SLICE_COUNT));
     return float2(cos(Phi), sin(Phi));
 }
 
@@ -212,10 +212,12 @@ float ComputeAmbientOcclusionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
         float2 DirectionInTexels = abs(SampleDirection) * float2(GetOcclusionSize(g_Camera.f4ViewportSize.xy));
         float MaxOffsetInTexels = max(DirectionInTexels.x, DirectionInTexels.y);
 
+        // Stagger the slices, but keep samples evenly spaced along each ray before
+        // squaring the distance. Changing the slice count then leaves radial spacing intact.
+        float RadialJitter = frac(Xi.y + float(SliceIdx) / float(SSAO_SLICE_COUNT));
         for (int SampleIdx = 0; SampleIdx < SSAO_SAMPLES_PER_SLICE; SampleIdx++)
         {
-            float Noise    = frac(Xi.y + float(SliceIdx + SampleIdx * SSAO_SLICE_COUNT) * 0.6180339887498948482);
-            float Sample   = (float(SampleIdx) + Noise) / float(SSAO_SAMPLES_PER_SLICE);
+            float Sample   = (float(SampleIdx) + RadialJitter) / float(SSAO_SAMPLES_PER_SLICE);
             float SampleSq = Sample * Sample;
 
             float2 SampleOffset = SampleSq * SampleDirection;

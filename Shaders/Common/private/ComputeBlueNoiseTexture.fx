@@ -67,15 +67,18 @@ float2 SampleRandomVector2D(uint2 PixelCoord, uint FrameIndex)
     );
 }
 
- // R2 sequence - see http://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/
+// R2 sequence - see http://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/
 float2 SampleRandomVector1D1D(uint2 PixelCoord, uint FrameIndex)
 {
-    uint Index = (HilbertIndex(PixelCoord) + FrameIndex);
-    Index += 288u * (FrameIndex & (HILBERT_WIDTH - 1u));
+    // Advance the angular and radial offsets in opposite directions so the temporal
+    // sequence does not retrace the spatial sequence along the Hilbert curve.
+    uint Index = HilbertIndex(PixelCoord);
 
-    float G = 1.32471795724474602596;
-    float2 Alpha = float2(rcp(G), rcp(G * G));
-    return frac(float2(0.5, 0.5) + float(Index) * Alpha);
+    // Multiply by (1/G, 1/G^2) in fixed point, where G = 1.324717957244746.
+    // Unsigned wrap preserves the fractional bits even at large frame indices.
+    uint2 Phase = uint2(Index + FrameIndex, Index - FrameIndex) * uint2(0xC13FA9A9u, 0x91E10DA6u);
+    // Add half a turn and keep the 24 bits that fit exactly in a float.
+    return float2((Phase + 0x80000000u) >> 8u) * (1.0 / 16777216.0);
 }
 
 PSOutput ComputeBlueNoiseTexturePS(in FullScreenTriangleVSOutput VSOut)
