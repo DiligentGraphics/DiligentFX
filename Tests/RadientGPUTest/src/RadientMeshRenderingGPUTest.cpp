@@ -636,8 +636,8 @@ TEST(RadientMeshRenderingGPUTest, WaitsForMorphPreparationWhenMaterialBecomesRea
     Frame.DeltaTime      = 1.0 / 60.0;
     const RadientRenderAttribs FirstView{pFirstView};
     const RadientRenderAttribs SecondView{pSecondView};
-    RadientRenderContext       FirstContext{Frame, FirstView, 1, Scene.pDevice, Scene.pContext};
-    RadientRenderContext       SecondContext{Frame, SecondView, 1, Scene.pDevice, Scene.pContext};
+    RadientRenderContext       FirstContext{Frame, FirstView, 1, Scene.pDevice, nullptr, Scene.pContext};
+    RadientRenderContext       SecondContext{Frame, SecondView, 1, Scene.pDevice, nullptr, Scene.pContext};
 
     const auto RenderView = [&](const RadientRenderContext& Context, RADIENT_STATUS ExpectedStatus) {
         ASSERT_FALSE(RADIENT_FAILED(Technique.PrepareFrame(Context)));
@@ -655,7 +655,7 @@ TEST(RadientMeshRenderingGPUTest, WaitsForMorphPreparationWhenMaterialBecomesRea
         }
     };
 
-    ASSERT_EQ(Technique.BeginFrame({Frame, 1, Scene.pDevice, Scene.pContext}), RADIENT_STATUS_OK);
+    ASSERT_EQ(Technique.BeginFrame({Frame, 1, Scene.pDevice, nullptr, Scene.pContext}), RADIENT_STATUS_OK);
     ASSERT_EQ(Technique.SyncScene(*pScene), RADIENT_STATUS_PENDING);
     ASSERT_GT(pThreadPool->GetQueueSize(), 0u);
     for (Uint32 Attempt = 0; Attempt < 16 && pThreadPool->GetQueueSize() != 0; ++Attempt)
@@ -678,7 +678,7 @@ TEST(RadientMeshRenderingGPUTest, WaitsForMorphPreparationWhenMaterialBecomesRea
     // small quad verifies the target expansion, not merely eventual visibility.
     Frame.Time                 = Frame.DeltaTime;
     FirstContext.RenderFrameID = 2;
-    ASSERT_EQ(Technique.BeginFrame({Frame, 2, Scene.pDevice, Scene.pContext}), RADIENT_STATUS_OK);
+    ASSERT_EQ(Technique.BeginFrame({Frame, 2, Scene.pDevice, nullptr, Scene.pContext}), RADIENT_STATUS_OK);
     ASSERT_FALSE(RADIENT_FAILED(Technique.SyncScene(*pScene)));
     ASSERT_NO_FATAL_FAILURE(RenderView(FirstContext, RADIENT_STATUS_OK));
     SampledColors Colors;

@@ -28,13 +28,15 @@
 
 void RadientBackend_C_TestMacros(IRadientBackend* pBackend)
 {
-    const RadientBackendDesc* pDesc      = IRadientBackend_GetDesc(pBackend);
-    IRenderDevice*            pDevice    = IRadientBackend_GetNativeDevice(pBackend);
-    IDeviceContext*           pContext   = IRadientBackend_GetNativeImmediateContext(pBackend);
-    ISwapChain*               pSwapChain = IRadientBackend_GetNativeSwapChain(pBackend);
+    const RadientBackendDesc* pDesc       = IRadientBackend_GetDesc(pBackend);
+    IRenderDevice*            pDevice     = IRadientBackend_GetNativeDevice(pBackend);
+    IDeviceContext*           pContext    = IRadientBackend_GetNativeImmediateContext(pBackend);
+    ISwapChain*               pSwapChain  = IRadientBackend_GetNativeSwapChain(pBackend);
+    IRenderStateCache*        pStateCache = IRadientBackend_GetNativeRenderStateCache(pBackend);
 
     (void)pDesc;
     (void)pDevice;
     (void)pContext;
     (void)pSwapChain;
+    (void)pStateCache;
 }

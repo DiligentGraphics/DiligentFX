@@ -38,6 +38,8 @@
 
 DILIGENT_BEGIN_NAMESPACE(Diligent)
 
+typedef struct IRenderStateCache IRenderStateCache;
+
 /// Backend description.
 struct RadientBackendDesc
 {
@@ -67,6 +69,11 @@ struct RadientBackendCreateInfo
 
     /// Optional native swap chain for local backends.
     ISwapChain* pSwapChain DEFAULT_INITIALIZER(nullptr);
+
+    /// Optional shader and pipeline state cache created for pDevice.
+    /// The backend retains the cache and makes it available to all renderers.
+    /// The caller is responsible for loading and saving cache data.
+    IRenderStateCache* pStateCache DEFAULT_INITIALIZER(nullptr);
 };
 typedef struct RadientBackendCreateInfo RadientBackendCreateInfo;
 
@@ -99,6 +106,10 @@ DILIGENT_BEGIN_INTERFACE(IRadientBackend, IObject)
 
     /// Returns a native swap chain when one exists.
     VIRTUAL ISwapChain* METHOD(GetNativeSwapChain)(THIS) PURE;
+
+    /// Returns a borrowed pointer to the native render state cache, or null if none was supplied.
+    /// The pointer remains valid for the lifetime of the backend.
+    VIRTUAL IRenderStateCache* METHOD(GetNativeRenderStateCache)(THIS) PURE;
 };
 DILIGENT_END_INTERFACE
 
@@ -110,6 +121,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientBackend_GetNativeDevice(This)           CALL_IFACE_METHOD(RadientBackend, GetNativeDevice,           This)
 #    define IRadientBackend_GetNativeImmediateContext(This) CALL_IFACE_METHOD(RadientBackend, GetNativeImmediateContext, This)
 #    define IRadientBackend_GetNativeSwapChain(This)        CALL_IFACE_METHOD(RadientBackend, GetNativeSwapChain,        This)
+#    define IRadientBackend_GetNativeRenderStateCache(This) CALL_IFACE_METHOD(RadientBackend, GetNativeRenderStateCache, This)
 
 #endif
 

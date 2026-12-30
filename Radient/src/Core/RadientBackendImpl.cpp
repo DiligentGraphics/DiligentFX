@@ -26,6 +26,8 @@
 
 #include "Core/RadientBackendImpl.hpp"
 
+#include "RenderStateCache.h"
+
 namespace Diligent
 {
 
@@ -36,7 +38,8 @@ RadientBackendImpl::RadientBackendImpl(IReferenceCounters* pRefCounters, const R
     m_Desc{CreateInfo.Desc},
     m_pDevice{CreateInfo.pDevice},
     m_pImmediateContext{CreateInfo.pImmediateContext},
-    m_pSwapChain{CreateInfo.pSwapChain}
+    m_pSwapChain{CreateInfo.pSwapChain},
+    m_pStateCache{CreateInfo.pStateCache}
 {
     m_Desc.Name           = m_Name.c_str();
     m_Desc.RemoteEndpoint = m_RemoteEndpoint.c_str();
@@ -69,6 +72,11 @@ IDeviceContext* RadientBackendImpl::GetNativeImmediateContext()
 ISwapChain* RadientBackendImpl::GetNativeSwapChain()
 {
     return m_pSwapChain;
+}
+
+IRenderStateCache* RadientBackendImpl::GetNativeRenderStateCache()
+{
+    return m_pStateCache;
 }
 
 } // namespace Diligent

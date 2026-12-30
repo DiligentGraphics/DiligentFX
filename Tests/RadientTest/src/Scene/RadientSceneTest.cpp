@@ -1140,13 +1140,14 @@ TEST(RadientSceneTest, GetLight)
 
 TEST(RadientEngineTest, CreateBackend)
 {
-    // The default engine should expose a local backend instance.
+    // The default engine exposes a local backend without a render state cache.
     RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
     ASSERT_NE(pEngine, nullptr);
 
     RefCntAutoPtr<IRadientBackend> pBackend = GetTestBackend(*pEngine);
     ASSERT_NE(pBackend, nullptr);
     EXPECT_EQ(pBackend->GetDesc().Type, RADIENT_BACKEND_TYPE_LOCAL);
+    EXPECT_EQ(pBackend->GetNativeRenderStateCache(), nullptr);
 }
 
 TEST(RadientEngineTest, CreateAssetManager)

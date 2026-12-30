@@ -55,15 +55,18 @@ public:
 
     virtual ISwapChain* DILIGENT_CALL_TYPE GetNativeSwapChain() override final;
 
+    virtual IRenderStateCache* DILIGENT_CALL_TYPE GetNativeRenderStateCache() override final;
+
 private:
     std::string m_Name;
     std::string m_RemoteEndpoint;
 
     RadientBackendDesc m_Desc;
 
-    RefCntAutoPtr<IRenderDevice>  m_pDevice;
-    RefCntAutoPtr<IDeviceContext> m_pImmediateContext;
-    RefCntAutoPtr<ISwapChain>     m_pSwapChain;
+    RefCntAutoPtr<IRenderDevice>     m_pDevice;
+    RefCntAutoPtr<IDeviceContext>    m_pImmediateContext;
+    RefCntAutoPtr<ISwapChain>        m_pSwapChain;
+    RefCntAutoPtr<IRenderStateCache> m_pStateCache;
 };
 
 } // namespace Diligent

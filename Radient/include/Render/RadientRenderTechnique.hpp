@@ -32,6 +32,8 @@
 namespace Diligent
 {
 
+struct IRenderStateCache;
+
 /// Resolved renderer-global inputs passed to a render technique at the start
 /// of a frame.
 struct RadientFrameContext
@@ -39,6 +41,7 @@ struct RadientFrameContext
     const RadientFrameAttribs& FrameAttribs;
     RadientFrameID             RenderFrameID = InvalidRadientFrameID;
     IRenderDevice*             pDevice       = nullptr;
+    IRenderStateCache*         pStateCache   = nullptr;
     IDeviceContext*            pContext      = nullptr;
 };
 
@@ -49,6 +52,7 @@ struct RadientRenderContext
     const RadientRenderAttribs& Attribs;
     RadientFrameID              RenderFrameID = InvalidRadientFrameID;
     IRenderDevice*              pDevice       = nullptr;
+    IRenderStateCache*          pStateCache   = nullptr;
     IDeviceContext*             pContext      = nullptr;
 };
 

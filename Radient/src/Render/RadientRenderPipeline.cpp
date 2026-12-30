@@ -72,7 +72,7 @@ RADIENT_STATUS RadientRenderPipeline::BeginFrame(const RadientFrameAttribs& Fram
     }
 
     const RADIENT_STATUS TechniqueStatus =
-        m_pTechnique->BeginFrame(RadientFrameContext{FrameAttribs, RenderFrameID, pDevice, pContext});
+        m_pTechnique->BeginFrame(RadientFrameContext{FrameAttribs, RenderFrameID, pDevice, m_pBackend->GetNativeRenderStateCache(), pContext});
     return CombineDependencyStatus(AssetStatus, TechniqueStatus);
 }
 
@@ -95,7 +95,7 @@ RADIENT_STATUS RadientRenderPipeline::Update(const RadientFrameAttribs&  FrameAt
     IRenderDevice*  pDevice  = m_pBackend->GetNativeDevice();
     IDeviceContext* pContext = FrameAttribs.pDeviceContext;
 
-    const RadientRenderContext Context{FrameAttribs, RenderAttribs, RenderFrameID, pDevice, pContext};
+    const RadientRenderContext Context{FrameAttribs, RenderAttribs, RenderFrameID, pDevice, m_pBackend->GetNativeRenderStateCache(), pContext};
 
     // Remote execution and headless local tests use the same public renderer object.
     // The concrete command serialization/GPU execution will be plugged in behind this pipeline.
@@ -134,7 +134,7 @@ RADIENT_STATUS RadientRenderPipeline::Render(const RadientFrameAttribs&  FrameAt
     if (pDevice == nullptr || pContext == nullptr)
         return RADIENT_STATUS_OK;
 
-    const RadientRenderContext Context{FrameAttribs, RenderAttribs, RenderFrameID, pDevice, pContext};
+    const RadientRenderContext Context{FrameAttribs, RenderAttribs, RenderFrameID, pDevice, m_pBackend->GetNativeRenderStateCache(), pContext};
 
     RADIENT_STATUS Status = m_pTechnique->BeginView(Context);
     if (RADIENT_FAILED(Status))

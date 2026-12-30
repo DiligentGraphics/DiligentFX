@@ -22,6 +22,17 @@ The [imported document types](interface/RadientImportedDocument.hpp) in
 animations using Radient types. Their C++ containers own the metadata and
 retain referenced assets. Include this header explicitly from C++ code.
 
+## Render state cache
+
+Native applications can pass an optional `IRenderStateCache` in
+`RadientEngineCreateInfo::Backend.pStateCache` when calling `CreateRadientEngine`.
+Create the cache for the same device as `Backend.pDevice`. The backend retains the
+cache and makes it available to all renderers created by the engine.
+
+`IRadientBackend::GetNativeRenderStateCache()` returns a borrowed pointer to that
+cache, or `nullptr` if none was supplied. The application controls loading, saving,
+and versioning the cache data.
+
 ## Animation property names
 
 Animation channels and destination bindings identify properties with nonempty,
