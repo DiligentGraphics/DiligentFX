@@ -28,7 +28,7 @@
 
 #include <algorithm>
 #include <unordered_map>
-#include <unordered_set>
+#include <initializer_list>
 #include <functional>
 #include <array>
 
@@ -48,6 +48,8 @@ namespace HLSL
 {
 struct PBRRendererShaderParameters;
 } // namespace HLSL
+
+struct MemoryShaderSourceFileInfo;
 
 class PBR_Renderer
 {
@@ -248,11 +250,9 @@ public:
         /// A pipeline state can use shadows only if this flag is set to true.
         bool EnableShadows = false;
 
-        /// Whether to allow hot shader reload.
-        ///
-        /// \remarks    When hot shader reload is enabled, the renderer will need
-        ///             to keep copies of generated shaders in the shader source factory.
-        ///             This adds some overhead and should only be used in development mode.
+        /// Keep generated shader includes available for hot reload.
+        /// Asynchronous compilation and render state caching always retain these
+        /// includes, regardless of this setting.
         bool AllowHotShaderReload = false;
 
         /// Whether shader matrices are laid out in row-major order in GPU memory.
@@ -1124,6 +1124,12 @@ private:
     /// Generate the environment-independent sampling distribution for sheen IBL during construction.
     void PrecomputeSheenSampling(IDeviceContext* pCtx);
 
+    using GeneratedIncludeList = std::initializer_list<MemoryShaderSourceFileInfo>;
+
+    RefCntAutoPtr<IShaderSourceInputStreamFactory> CreateShaderSourceFactory(
+        const GeneratedIncludeList& Includes,
+        bool                        AsyncCompile) const;
+
     void CreatePSO(PsoHashMapType&             PsoHashMap,
                    const GraphicsPipelineDesc& GraphicsDesc,
                    const PSOKey&               Key,
@@ -1224,8 +1230,6 @@ protected:
     RefCntAutoPtr<IBuffer> m_PBRMaterialAttribsCB;
     RefCntAutoPtr<IBuffer> m_JointsBuffer;
     RefCntAutoPtr<IBuffer> m_MorphTargetBuffer;
-
-    std::unordered_set<std::string> m_GeneratedIncludes;
 
     std::vector<RefCntAutoPtr<IPipelineResourceSignature>> m_ResourceSignatures;
 

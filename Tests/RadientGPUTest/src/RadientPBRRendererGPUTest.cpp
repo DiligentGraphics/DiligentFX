@@ -30,6 +30,7 @@
 
 #include "Cast.hpp"
 #include "GPUTestingEnvironment.hpp"
+#include "RenderStateCache.h"
 
 #include "gtest/gtest.h"
 
@@ -105,6 +106,67 @@ TEST(RadientPBRRendererGPUTest, ValidatesActiveMorphTargetLimit)
                   Renderer.GetPBRPrimitiveAttribsSize(PBR_Renderer::PSO_FLAG_COMPUTE_MOTION_VECTORS) + MotionPaletteSize);
     }
 }
+
+#if ARCHIVER_SUPPORTED && DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+// Keep the pipeline alive past renderer teardown. Both pending compilation and
+// cache reload must still be able to read the generated vertex and pixel includes.
+TEST(RadientPBRRendererGPUTest, CachedShaderSourcesSurviveRenderer)
+{
+    GPUTestingEnvironment::ScopedReset AutoReset;
+
+    GPUTestingEnvironment* const pEnv    = GPUTestingEnvironment::GetInstance();
+    IRenderDevice* const         pDevice = pEnv->GetDevice();
+
+    for (bool AsyncCompile : {false, true})
+    {
+        SCOPED_TRACE(AsyncCompile);
+        if (AsyncCompile && !pDevice->GetDeviceInfo().Features.AsyncShaderCompilation)
+        {
+            continue;
+        }
+
+        RenderStateCacheCreateInfo CacheCI{pDevice, pEnv->GetArchiverFactory()};
+        CacheCI.EnableHotReload = !AsyncCompile;
+        RefCntAutoPtr<IRenderStateCache> pCache;
+        CreateRenderStateCache(CacheCI, &pCache);
+        ASSERT_NE(pCache, nullptr);
+
+        RefCntAutoPtr<IPipelineState> pPSO;
+        {
+            const LayoutElement      Position{0, 0, 3, VT_FLOAT32, False};
+            PBR_Renderer::CreateInfo RendererCI;
+            RendererCI.InputLayout           = {&Position, 1};
+            RendererCI.EnableIBL             = false;
+            RendererCI.CreateDefaultTextures = false;
+            RadientPBRRenderer Renderer{pDevice, pCache, pEnv->GetDeviceContext(), RendererCI};
+
+            GraphicsPipelineDesc GraphicsDesc;
+            GraphicsDesc.NumRenderTargets             = 1;
+            GraphicsDesc.RTVFormats[0]                = TEX_FORMAT_RGBA8_UNORM;
+            GraphicsDesc.DepthStencilDesc.DepthEnable = False;
+
+            using Accessor = PBR_Renderer::PsoCacheAccessor;
+            const PBR_Renderer::PSOKey Key{PBR_Renderer::RenderPassType::Main, PBR_Renderer::PSO_FLAG_NONE, CULL_MODE_BACK};
+            const Accessor::GET_FLAGS  Flags = Accessor::GET_FLAG_CREATE_IF_NULL |
+                (AsyncCompile ? Accessor::GET_FLAG_ASYNC_COMPILE : Accessor::GET_FLAG_NONE);
+            pPSO = Renderer.GetPsoCacheAccessor(GraphicsDesc).Get(Key, Flags);
+        }
+        ASSERT_NE(pPSO, nullptr);
+        ASSERT_EQ(pPSO->GetStatus(true), PIPELINE_STATE_STATUS_READY);
+
+        if (CacheCI.EnableHotReload)
+        {
+            const ReloadGraphicsPipelineCallbackType Visit = [](const char*, GraphicsPipelineDesc&, void* pData) {
+                *static_cast<bool*>(pData) = true;
+            };
+            bool Visited = false;
+            EXPECT_EQ(pCache->Reload(Visit, &Visited), 0u);
+            EXPECT_TRUE(Visited);
+            EXPECT_EQ(pPSO->GetStatus(true), PIPELINE_STATE_STATUS_READY);
+        }
+    }
+}
+#endif
 
 TEST(RadientPBRRendererGPUTest, SeparatesFrameAndMaterialResources)
 {

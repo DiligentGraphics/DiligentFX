@@ -28,6 +28,7 @@
 
 #include <array>
 #include <cmath>
+#include <unordered_set>
 #include <vector>
 #include <limits.h>
 
@@ -2140,6 +2141,18 @@ static constexpr BlendStateDesc BS_UpdateOITTail{
     },
 };
 
+RefCntAutoPtr<IShaderSourceInputStreamFactory> PBR_Renderer::CreateShaderSourceFactory(
+    const GeneratedIncludeList& Includes,
+    bool                        AsyncCompile) const
+{
+    // Cached shaders can outlive the renderer, even when hot reload is disabled.
+    // Let the factory own the includes until the last compiler or cache releases it.
+    const bool CopySources = AsyncCompile || m_Device.GetCache() != nullptr || m_Settings.AllowHotShaderReload;
+
+    RefCntAutoPtr<IShaderSourceInputStreamFactory> pIncludes = CreateMemoryShaderSourceFactory(Includes, CopySources);
+    return CreateCompoundShaderSourceFactory({&DiligentFXShaderSourceStreamFactory::GetInstance(), pIncludes});
+}
+
 void PBR_Renderer::CreatePSO(PsoHashMapType&             PsoHashMap,
                              const GraphicsPipelineDesc& GraphicsDesc,
                              const PSOKey&               Key,
@@ -2198,19 +2211,14 @@ void PBR_Renderer::CreatePSO(PsoHashMapType&             PsoHashMap,
         PSMainSource.Footer       = DefaultPSMainFooter;
     }
 
-    // Keep copies of generated strings in the factory when hot shader reload is allowed.
-    const bool CopyGeneratedStrings = m_Settings.AllowHotShaderReload;
-
-    RefCntAutoPtr<IShaderSourceInputStreamFactory> pMemorySourceFactory =
-        CreateMemoryShaderSourceFactory({
-                                            MemoryShaderSourceFileInfo{"VSInputStruct.generated", AsyncCompile ? *m_GeneratedIncludes.emplace(VSInputStruct).first : VSInputStruct},
-                                            MemoryShaderSourceFileInfo{"VSOutputStruct.generated", AsyncCompile ? *m_GeneratedIncludes.emplace(VSOutputStruct).first : VSOutputStruct},
-                                            MemoryShaderSourceFileInfo{"PSOutputStruct.generated", AsyncCompile ? *m_GeneratedIncludes.emplace(PSMainSource.OutputStruct).first : PSMainSource.OutputStruct},
-                                            MemoryShaderSourceFileInfo{"PSMainFooter.generated", AsyncCompile ? *m_GeneratedIncludes.emplace(PSMainSource.Footer).first : PSMainSource.Footer},
-                                        },
-                                        CopyGeneratedStrings);
     RefCntAutoPtr<IShaderSourceInputStreamFactory> pShaderSourceFactory =
-        CreateCompoundShaderSourceFactory({&DiligentFXShaderSourceStreamFactory::GetInstance(), pMemorySourceFactory});
+        CreateShaderSourceFactory({
+                                      {"VSInputStruct.generated", VSInputStruct},
+                                      {"VSOutputStruct.generated", VSOutputStruct},
+                                      {"PSOutputStruct.generated", PSMainSource.OutputStruct},
+                                      {"PSMainFooter.generated", PSMainSource.Footer},
+                                  },
+                                  AsyncCompile);
 
     ShaderMacroHelper Macros = DefineMacros(Key);
 
@@ -2627,17 +2635,12 @@ void PBR_Renderer::CreateApplyOITAttenuationPSO(const TEXTURE_FORMAT* RTVFormats
     const std::string PSOutputStruct = PSOutputSS.str();
     const std::string PSMainFooter   = PSMainFooterSS.str();
 
-    // Keep copies of generated strings in the factory when hot shader reload is allowed.
-    const bool CopyGeneratedStrings = m_Settings.AllowHotShaderReload;
-
-    RefCntAutoPtr<IShaderSourceInputStreamFactory> pMemorySourceFactory =
-        CreateMemoryShaderSourceFactory({
-                                            MemoryShaderSourceFileInfo{"PSOutputStruct.generated", PSOutputStruct},
-                                            MemoryShaderSourceFileInfo{"PSMainFooter.generated", PSMainFooter},
-                                        },
-                                        CopyGeneratedStrings);
     RefCntAutoPtr<IShaderSourceInputStreamFactory> pShaderSourceFactory =
-        CreateCompoundShaderSourceFactory({&DiligentFXShaderSourceStreamFactory::GetInstance(), pMemorySourceFactory});
+        CreateShaderSourceFactory({
+                                      {"PSOutputStruct.generated", PSOutputStruct},
+                                      {"PSMainFooter.generated", PSMainFooter},
+                                  },
+                                  false);
 
     ShaderMacroHelper Macros;
     Macros.Add("NUM_OIT_LAYERS", static_cast<int>(m_Settings.OITLayerCount));
@@ -2673,7 +2676,7 @@ void PBR_Renderer::CreateApplyOITAttenuationPSO(const TEXTURE_FORMAT* RTVFormats
         .SetDepthStencilDesc(DSS_DisableDepth)
         .AddShader(pScreenTriangleVS)
         .AddShader(pAttenuationPS);
-    m_Device.GetDevice()->CreateGraphicsPipelineState(PsoCI, ppPSO);
+    *ppPSO = m_Device.CreateGraphicsPipelineState(PsoCI).Detach();
 }
 
 void PBR_Renderer::CreateClearOITLayersSRB(IBuffer* pFrameAttribs, IBuffer* OITLayers, IShaderResourceBinding** ppSRB) const
