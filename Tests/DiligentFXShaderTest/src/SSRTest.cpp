@@ -171,6 +171,86 @@ TEST(SSRReconstruction, NoHits)
     ExpectNear({Result.x, Result.y, Result.z}, {0, 0, 0});
 }
 
+TEST(SSRReprojection, Disocclusion)
+{
+    const float2 Center = {0.5f, 0.5f};
+    const auto   Check  = [&](float Depth, float PrevDepth, float ExpectedRadiance, float ExpectedVariance) {
+        const float2 Result = SSRReprojection::ReprojectHistory(Center, Center, Depth, {PrevDepth, PrevDepth, PrevDepth, PrevDepth});
+        EXPECT_NEAR(Result.x, ExpectedRadiance, 1e-6f);
+        EXPECT_NEAR(Result.y, ExpectedVariance, 1e-6f);
+    };
+
+    // Both depths are in the previous projection, even after the camera's depth range changes.
+    Check(0.25f, 0.25f, 0.125f, 0.75f);
+    Check(0.25f, 0.27f, 0.125f, 0.75f);
+    Check(0.25f, 0.30f, 0, 1);
+    Check(0.25f, 0.75f, 0, 1);
+    Check(0.75f, 0.25f, 0, 1);
+    Check(0.99f, 1.f, 0, 1);
+    Check(1.f, 0.99f, 0, 1);
+    Check(0.f, 0.f, 0, 1);
+}
+
+TEST(SSRReprojection, BilinearDepthRejection)
+{
+    // The four taps have weights 15, 5, 9 and 3 out of 32. Use the same
+    // surviving taps for both radiance and variance.
+    const float2 Pos   = {0.75f, 0.875f};
+    const auto   Check = [&](float4 Depth, float ExpectedRadiance, float ExpectedVariance) {
+        const float2 Result = SSRReprojection::ReprojectHistory(Pos, Pos, 0.25f, Depth);
+        EXPECT_NEAR(Result.x, ExpectedRadiance, 1e-6f);
+        EXPECT_NEAR(Result.y, ExpectedVariance, 1e-6f);
+    };
+    Check({0.25f, 0.25f, 0.25f, 0.25f}, 0.375f, 0.5f);
+    Check({0.25f, 0.75f, 0.75f, 0.25f}, 0.25f, 0.625f);
+    Check({0.75f, 0.25f, 0.75f, 0.75f}, 0.375f, 0.5f);
+}
+
+TEST(SSRReprojection, SelectValidHistory)
+{
+    const float2 Left    = {0.5f, 0.5f};
+    const float2 Right   = {1.5f, 0.5f};
+    const float2 Outside = {2.f, 0.5f};
+    const float4 Depth   = {0.25f, 0.25f, 0.25f, 0.25f};
+    const float4 Edge    = {0.25f, 0.75f, 0.25f, 0.75f};
+
+    // The right tap is closer to the neighborhood mean but must also pass depth and bounds checks.
+    EXPECT_NEAR(SSRReprojection::ReprojectHistory(Left, Right, 0.25f, Depth).x, 0.375f, 1e-6f);
+    EXPECT_NEAR(SSRReprojection::ReprojectHistory(Left, Right, 0.25f, Edge).x, 0.125f, 1e-6f);
+    EXPECT_NEAR(SSRReprojection::ReprojectHistory(Right, Left, 0.25f, Edge).x, 0.125f, 1e-6f);
+    EXPECT_NEAR(SSRReprojection::ReprojectHistory(Left, Outside, 0.25f, Depth).x, 0.125f, 1e-6f);
+    EXPECT_NEAR(SSRReprojection::ReprojectHistory(Outside, Left, 0.25f, Depth).x, 0.125f, 1e-6f);
+    EXPECT_NEAR(SSRReprojection::ReprojectHistory(Outside, Outside, 0.25f, Depth).x, 0.f, 1e-6f);
+}
+
+TEST(SSRReprojection, NegligibleHistoryWeight)
+{
+    // Only the top row matches. Moving the virtual hit one ULP toward it must
+    // not let the top-right texel override a fully supported incident sample.
+    const float4 Depth = {0.25f, 0.25f, 0.75f, 0.75f};
+    for (float Y : {1.5f, std::nextafter(1.5f, 0.f)})
+    {
+        const float2 Result = SSRReprojection::ReprojectHistory({0.5f, 0.5f}, {1.5f, Y}, 0.25f, Depth);
+        EXPECT_NEAR(Result.x, 0.125f, 1e-6f);
+        EXPECT_NEAR(Result.y, 0.75f, 1e-6f);
+    }
+
+    // When both footprints barely overlap the top row, use the current frame.
+    const float2 Reset = SSRReprojection::ReprojectHistory({0.5f, 1.499f}, {1.5f, 1.499f}, 0.25f, Depth);
+    EXPECT_FLOAT_EQ(Reset.x, 0.f);
+    EXPECT_FLOAT_EQ(Reset.y, 1.f);
+}
+
+TEST(SSRReprojection, BehindPreviousCamera)
+{
+    // Dividing by a negative clip W would put the virtual hit back on screen.
+    const auto   Proj     = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 9, false);
+    const auto   PrevView = Diligent::float4x4::RotationY(Diligent::PI_F);
+    const float3 Result   = SSRReprojection::ReprojectReflection(
+        {960, 540}, 0.75f, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevView * Proj));
+    EXPECT_TRUE(Result.x < 0 || Result.x >= 1920 || Result.y < 0 || Result.y >= 1080);
+}
+
 // A 2-degree camera rotation makes an incorrect virtual depth visible as a horizontal pixel shift.
 TEST(SSRReprojection, OrthographicCameraRotation)
 {

@@ -4,17 +4,38 @@
 #include "PBR_Common.fxh"
 #include "SSR_Common.fxh"
 
-// Two columns of rays over a front-facing plane.
+// The second row is used for bilinear reprojection tests.
 struct TestTexture<T>
 {
     T Left;
     T Right;
+    T BottomLeft;
+    T BottomRight;
 
-    T Load(int3 Coord) { return Coord.x == 0 ? Left : Right; }
-    void GetDimensions(out int Width, out int Height) { Width = 2; Height = 1; }
+    T Load(int3 Coord)
+    {
+        if (Coord.y == 0)
+            return Coord.x == 0 ? Left : Right;
+        return Coord.x == 0 ? BottomLeft : BottomRight;
+    }
+};
 
-    // Only the uniform history textures use filtered sampling.
-    T SampleLevel(int Sampler, float2 UV, float Level) { return Left; }
+extension TestTexture<float4>
+{
+    float4 SampleLevel(int Sampler, float2 UV, float Level)
+    {
+        float2 F = saturate(2.0 * UV - 0.5);
+        return lerp(lerp(Left, Right, F.x), lerp(BottomLeft, BottomRight, F.x), F.y);
+    }
+};
+
+extension TestTexture<float>
+{
+    float SampleLevel(int Sampler, float2 UV, float Level)
+    {
+        float2 F = saturate(2.0 * UV - 0.5);
+        return lerp(lerp(Left, Right, F.x), lerp(BottomLeft, BottomRight, F.x), F.y);
+    }
 };
 
 #define cbuffer struct
@@ -90,11 +111,41 @@ export __extern_cpp float4 AccumulateReflection(float4 History, float4 Current, 
     Temporal.g_TexturePrevDepth = {0.25, 0.25};
     Temporal.g_TextureHitDepth.Left = 0.25;
     Temporal.g_TextureCurrRadiance = {Current, Neighbor};
-    Temporal.g_TexturePrevRadiance = {History, History};
+    Temporal.g_TexturePrevRadiance = {History, History, History, History};
 
     TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
     return Temporal.ComputeTemporalAccumulationPS(VSOut).Radiance;
+}
+
+// Reproject a black hit next to a white column so clipping admits all four history colors.
+export __extern_cpp float2 ReprojectHistory(float2 Incident, float2 Reflection, float ReprojectedDepth, float4 PrevDepth)
+{
+    TemporalContext Temporal = (TemporalContext)0;
+    Temporal.g_CurrCamera = PlaneCamera();
+    Temporal.g_CurrCamera.f4ViewportSize = float4(2, 2, 0.5, 0.5);
+    Temporal.g_PrevCamera = Temporal.g_CurrCamera;
+    // The current camera has twice the depth range of the previous one.
+    Temporal.g_CurrCamera.mProj[2][2] = 0.5;
+    Temporal.g_CurrCamera.mViewProjInv[2][2] = 2.0;
+    Temporal.g_PrevCamera.f2Jitter = (0.5 - Reflection) / (2.0 * F3NDC_XYZ_TO_UVD_SCALE.xy);
+    Temporal.g_TextureMotion.Left = (0.5 - Incident) / (2.0 * F3NDC_XYZ_TO_UVD_SCALE.xy);
+    Temporal.g_TextureCurrDepth.Left = ReprojectedDepth;
+    Temporal.g_TextureHitDepth.Left = 0.25;
+    Temporal.g_TexturePrevDepth = {PrevDepth.x, PrevDepth.y, PrevDepth.z, PrevDepth.w};
+    Temporal.g_SSRAttribs.TemporalRadianceStabilityFactor = 1.0;
+    Temporal.g_SSRAttribs.TemporalVarianceStabilityFactor = 1.0;
+    float4 Black = float4(0, 0, 0, 1);
+    float4 White = float4(1, 1, 1, 1);
+    Temporal.g_TextureCurrRadiance = {Black, White, Black, White};
+    Temporal.g_TexturePrevRadiance = {float4(0.125, 0.125, 0.125, 1), float4(0.375, 0.375, 0.375, 1),
+                                      float4(0.625, 0.625, 0.625, 1), float4(0.875, 0.875, 0.875, 1)};
+    Temporal.g_TexturePrevVariance = {0.75, 0.5, 0.25, 0.0};
+
+    TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
+    TemporalContext.PSOutput Output = Temporal.ComputeTemporalAccumulationPS(VSOut);
+    return float2(Output.Radiance.r, Output.Variance);
 }
 
 export __extern_cpp float4 CleanupReflection(float4 Left, float4 Right, float Variance, float Fade)

@@ -25,15 +25,14 @@ Texture2D<float>  g_TexturePrevDepth;
 Texture2D<float4> g_TexturePrevRadiance;
 Texture2D<float>  g_TexturePrevVariance;
 
-SamplerState g_TexturePrevDepth_sampler;
 SamplerState g_TexturePrevRadiance_sampler;
 SamplerState g_TexturePrevVariance_sampler;
 
 struct ProjectionDesc
 {
     float4 Color;
-    float2 PrevCoord;
-    bool IsSuccess;
+    float  Variance;
+    bool   IsSuccess;
 };
 
 struct PixelStatistic
@@ -54,7 +53,7 @@ float2 LoadMotion(int2 PixelCoord)
     return g_TextureMotion.Load(int3(PixelCoord, 0)) * F3NDC_XYZ_TO_UVD_SCALE.xy;
 }
 
-float LoadCurrDepth(int2 PixelCoord)
+float LoadReprojectedDepth(int2 PixelCoord)
 {
     return g_TextureCurrDepth.Load(int3(PixelCoord, 0));
 }
@@ -89,32 +88,34 @@ float LoadPrevVariance(int2 PixelCoord)
     return g_TexturePrevVariance.Load(int3(PixelCoord, 0));
 }
 
-float4 SamplePrevRadianceLinear(float2 PixelCoord)
-{
-    float2 Texcoord = PixelCoord * g_CurrCamera.f4ViewportSize.zw;
-    return g_TexturePrevRadiance.SampleLevel(g_TexturePrevRadiance_sampler, Texcoord, 0);
-}
-
-float SamplePrevVarianceLinear(float2 PixelCoord)
-{
-    float2 Texcoord = PixelCoord * g_CurrCamera.f4ViewportSize.zw;
-    return g_TexturePrevVariance.SampleLevel(g_TexturePrevVariance_sampler, Texcoord, 0);
-}
-
 float2 ComputeReflectionHitPosition(int2 PixelCoord, float Depth)
 {
     float2 Texcoord = (float2(PixelCoord) + 0.5) * g_CurrCamera.f4ViewportSize.zw + F3NDC_XYZ_TO_UVD_SCALE.xy * g_CurrCamera.f2Jitter;
-    float3 PositionWS = InvProjectPosition(float3(Texcoord, Depth), g_CurrCamera.mViewProjInv);
-    float3 PrevCoordUV = ProjectPosition(PositionWS, g_PrevCamera.mViewProj);
-    return (PrevCoordUV.xy - F3NDC_XYZ_TO_UVD_SCALE.xy * g_PrevCamera.f2Jitter) * g_CurrCamera.f4ViewportSize.xy;
+    // Keep the virtual hit homogeneous until it has been projected into the previous view.
+    float4 CurrClip = float4(TexUVToNormalizedDeviceXY(Texcoord), DepthToNormalizedDeviceZ(Depth), 1.0);
+    float4 PrevClip = mul(mul(CurrClip, g_CurrCamera.mViewProjInv), g_PrevCamera.mViewProj);
+    if (!(PrevClip.w > 0.0))
+        return float2(-1.0, -1.0);
+
+    float2 PrevUV = NormalizedDeviceXYToTexUV(PrevClip.xy / PrevClip.w);
+    return (PrevUV - F3NDC_XYZ_TO_UVD_SCALE.xy * g_PrevCamera.f2Jitter) * g_CurrCamera.f4ViewportSize.xy;
 }
 
-// TODO: Use normals to compute disocclusion
-float ComputeDisocclusion(float CurrCameraZ, float PrevCameraZ)
+float2 GetCompatibleDepthRange(float Depth)
 {
-    CurrCameraZ = abs(CurrCameraZ);
-    PrevCameraZ = abs(PrevCameraZ);
-    return exp(-abs(CurrCameraZ - PrevCameraZ) / max(max(CurrCameraZ, PrevCameraZ), 1e-6));
+    // exp(-abs(Z0 - Z1) / max(Z0, Z1)) > threshold is equivalent to
+    // min(Z0, Z1) > (1 + log(threshold)) * max(Z0, Z1).
+    // Project the interval once so each history tap can compare device depth directly.
+    float Ratio = 1.0 + log(SSR_DISOCCLUSION_THRESHOLD);
+    float Z     = DepthToCameraZ(Depth, g_PrevCamera.mProj);
+    float D0    = CameraZToDepth(Z * Ratio, g_PrevCamera.mProj);
+    float D1    = CameraZToDepth(Z / Ratio, g_PrevCamera.mProj);
+    return float2(min(D0, D1), max(D0, D1));
+}
+
+float IsDepthCompatible(float2 DepthRange, float PrevDepth)
+{
+    return !IsBackground(PrevDepth) && PrevDepth >= DepthRange.x && PrevDepth <= DepthRange.y ? 1.0 : 0.0;
 }
 
 PixelStatistic ComputePixelStatistic(int2 PixelCoord)
@@ -123,8 +124,10 @@ PixelStatistic ComputePixelStatistic(int2 PixelCoord)
     float4 M2 = float4(0.0, 0.0, 0.0, 0.0);
 
     const int StatisticRadius = 1;
+    [unroll]
     for (int x = -StatisticRadius; x <= StatisticRadius; x++)
     {
+        [unroll]
         for (int y = -StatisticRadius; y <= StatisticRadius; y++)
         {
             int2 Location = ClampScreenCoord(PixelCoord + int2(x, y), int2(g_CurrCamera.f4ViewportSize.xy));
@@ -158,122 +161,89 @@ float4 ClipHistory(float4 History, float3 CurrRadiance, PixelStatistic Stat)
     return float4(Clipped.rgb * Clipped.a, Clipped.a);
 }
 
-ProjectionDesc ComputeReprojection(float2 PrevPos, float CurrDepth)
+ProjectionDesc ComputeReprojection(float2 PrevPos, float2 DepthRange)
 {
-    float CurrCamZ = DepthToCameraZ(CurrDepth, g_CurrCamera.mProj);
- 
     ProjectionDesc Desc;
- 
+    Desc.Color     = float4(0.0, 0.0, 0.0, 0.0);
+    Desc.Variance  = 0.0;
+    Desc.IsSuccess = false;
+    if (!IsInsideScreen(PrevPos, g_CurrCamera.f4ViewportSize.xy))
+        return Desc;
+
+    int4   Coords;
+    float4 Weights;
+    GetBilinearSamplingInfoUC(PrevPos, int2(g_CurrCamera.f4ViewportSize.xy), Coords, Weights);
+
+    // Issue filtered history reads alongside depth reads for the common case of four valid taps.
+    float2 UV     = PrevPos * g_CurrCamera.f4ViewportSize.zw;
+    Desc.Color    = g_TexturePrevRadiance.SampleLevel(g_TexturePrevRadiance_sampler, UV, 0);
+    Desc.Variance = g_TexturePrevVariance.SampleLevel(g_TexturePrevVariance_sampler, UV, 0);
+
+    float4 Valid = float4(IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.xy)),
+                          IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.zy)),
+                          IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.xw)),
+                          IsDepthCompatible(DepthRange, LoadPrevDepth(Coords.zw)));
+    if (all(Equal(Valid, float4(1.0, 1.0, 1.0, 1.0))))
     {
-        float PrevCamZ = DepthToCameraZ(LoadPrevDepth(int2(PrevPos)), g_PrevCamera.mProj);     
-        Desc.PrevCoord = PrevPos;
-        Desc.Color     = SamplePrevRadianceLinear(Desc.PrevCoord);
-        Desc.IsSuccess = ComputeDisocclusion(CurrCamZ, PrevCamZ) > SSR_DISOCCLUSION_THRESHOLD;
-    }
-    
-    int2 DepthDim;
-    g_TextureCurrDepth.GetDimensions(DepthDim.x, DepthDim.y);
-    if (!Desc.IsSuccess)
-    {
-        float4 BestWeights     = float4(0.0, 0.0, 0.0, 0.0);
-        int4   BestFetchCoords = int4(0, 0, 0, 0);
-        float  BestTotalWeight = 0.0;
-
-        const int   SearchRadius = 1;
-        const float BestTotalWeightEarlyExitThreshold = 0.9;
-        for (int y = -SearchRadius; y <= SearchRadius; y++)
-        {
-            for (int x = -SearchRadius; x <= SearchRadius; x++)
-            {
-                float2 Location = PrevPos + float2(x, y);
-
-                int4   FetchCoords;
-                float4 Weights;
-                GetBilinearSamplingInfoUC(Location, DepthDim, FetchCoords, Weights);
- 
-                float PrevZ00 = DepthToCameraZ(LoadPrevDepth(FetchCoords.xy), g_PrevCamera.mProj);
-                float PrevZ10 = DepthToCameraZ(LoadPrevDepth(FetchCoords.zy), g_PrevCamera.mProj);
-                float PrevZ01 = DepthToCameraZ(LoadPrevDepth(FetchCoords.xw), g_PrevCamera.mProj);
-                float PrevZ11 = DepthToCameraZ(LoadPrevDepth(FetchCoords.zw), g_PrevCamera.mProj);
- 
-                Weights.x *= ComputeDisocclusion(CurrCamZ, PrevZ00) > (SSR_DISOCCLUSION_THRESHOLD / 2.0) ? 1.0 : 0.0;
-                Weights.y *= ComputeDisocclusion(CurrCamZ, PrevZ10) > (SSR_DISOCCLUSION_THRESHOLD / 2.0) ? 1.0 : 0.0;
-                Weights.z *= ComputeDisocclusion(CurrCamZ, PrevZ01) > (SSR_DISOCCLUSION_THRESHOLD / 2.0) ? 1.0 : 0.0;
-                Weights.w *= ComputeDisocclusion(CurrCamZ, PrevZ11) > (SSR_DISOCCLUSION_THRESHOLD / 2.0) ? 1.0 : 0.0;
-
-                float TotalWeight = dot(Weights, float4(1.0, 1.0, 1.0, 1.0));
-                if (TotalWeight > BestTotalWeight)
-                {
-                    BestTotalWeight = TotalWeight;
-                    BestWeights     = Weights;
-                    BestFetchCoords = FetchCoords;
-                    Desc.PrevCoord  = Location;
-                    
-                    if (BestTotalWeight > BestTotalWeightEarlyExitThreshold)
-                        break;
-                }
-            }
-            
-            if (BestTotalWeight > BestTotalWeightEarlyExitThreshold)
-                break; 
-        }
-
-        Desc.IsSuccess = BestTotalWeight > 0.1;
-        if (Desc.IsSuccess)
-        {
-            Desc.Color = (
-                LoadPrevRadiance(BestFetchCoords.xy) * BestWeights.x + 
-                LoadPrevRadiance(BestFetchCoords.zy) * BestWeights.y +
-                LoadPrevRadiance(BestFetchCoords.xw) * BestWeights.z +
-                LoadPrevRadiance(BestFetchCoords.zw) * BestWeights.w
-            ) / BestTotalWeight;
-        }
+        Desc.IsSuccess = true;
+        return Desc;
     }
 
-    Desc.IsSuccess = Desc.IsSuccess && IsInsideScreen(Desc.PrevCoord, g_CurrCamera.f4ViewportSize.xy);
+    // At depth discontinuities, filter both history values using only the surviving taps.
+    Weights *= Valid;
+    float TotalWeight = dot(Weights, float4(1.0, 1.0, 1.0, 1.0));
+    // Limit renormalization to 10x so subpixel drift cannot promote a negligible tap to full history.
+    if (TotalWeight > 0.1)
+    {
+        Weights /= TotalWeight;
+        Desc.Color = LoadPrevRadiance(Coords.xy) * Weights.x +
+                     LoadPrevRadiance(Coords.zy) * Weights.y +
+                     LoadPrevRadiance(Coords.xw) * Weights.z +
+                     LoadPrevRadiance(Coords.zw) * Weights.w;
+        Desc.Variance = dot(Weights, float4(LoadPrevVariance(Coords.xy), LoadPrevVariance(Coords.zy),
+                                            LoadPrevVariance(Coords.xw), LoadPrevVariance(Coords.zw)));
+        Desc.IsSuccess = true;
+    }
     return Desc;
 }
 
 SSR_ATTRIBUTE_EARLY_DEPTH_STENCIL
 PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
 {
-    float4 Position = VSOut.f4PixelPos;
+    int2 PixelCoord = int2(VSOut.f4PixelPos.xy);
+
+    // History and bilateral cleanup filter premultiplied radiance.
+    float4 Current = LoadCurrRadiance(PixelCoord);
+
+    PSOutput Output;
+    Output.Radiance = float4(Current.rgb * Current.a, Current.a);
+    Output.Variance = 1.0;
+
+    // PostFXContext already reprojected the receiver into the previous camera's depth range.
+    float Depth = LoadReprojectedDepth(PixelCoord);
+    if (!(Depth > 0.0 && Depth < 1.0) || IsBackground(Depth))
+        return Output;
 
     // Secondary reprojection based on ray lengths:
     // https://www.ea.com/seed/news/seed-dd18-presentation-slides-raytracing (Slide 45)
-    PixelStatistic PixelStat = ComputePixelStatistic(int2(Position.xy));
-    float Depth = LoadCurrDepth(int2(Position.xy));
-    float HitDepth = LoadHitDepth(int2(Position.xy));
-    float2 Motion = LoadMotion(int2(Position.xy));
+    float2 DepthRange        = GetCompatibleDepthRange(Depth);
+    float2 PrevIncidentPoint = VSOut.f4PixelPos.xy - LoadMotion(PixelCoord) * g_CurrCamera.f4ViewportSize.xy;
+    float2 PrevReflectionHit = ComputeReflectionHitPosition(PixelCoord, LoadHitDepth(PixelCoord));
 
-    float2 PrevIncidentPoint = Position.xy - Motion * float2(g_CurrCamera.f4ViewportSize.xy);
-    float2 PrevReflectionHit = ComputeReflectionHitPosition(int2(Position.xy), HitDepth);
+    PixelStatistic PixelStat = ComputePixelStatistic(PixelCoord);
+    ProjectionDesc Incident  = ComputeReprojection(PrevIncidentPoint, DepthRange);
+    ProjectionDesc History   = ComputeReprojection(PrevReflectionHit, DepthRange);
+    if (!Incident.IsSuccess && !History.IsSuccess)
+        return Output;
 
-    float4 PrevColorIncidentPoint = SamplePrevRadianceLinear(PrevIncidentPoint); 
-    float4 PrevColorReflectionHit = SamplePrevRadianceLinear(PrevReflectionHit);
+    // Prefer the virtual hit on a tie, but never let an invalid candidate win.
+    float IncidentDistance   = abs(Luminance(Incident.Color.rgb) - PixelStat.PremultipliedLuminance);
+    float ReflectionDistance = abs(Luminance(History.Color.rgb) - PixelStat.PremultipliedLuminance);
+    if (!History.IsSuccess || (Incident.IsSuccess && IncidentDistance < ReflectionDistance))
+        History = Incident;
 
-    float PrevDistanceIncidentPoint = abs(Luminance(PrevColorIncidentPoint.rgb) - PixelStat.PremultipliedLuminance);
-    float PrevDistanceReflectionHit = abs(Luminance(PrevColorReflectionHit.rgb) - PixelStat.PremultipliedLuminance);
-
-    float2 PrevCoord = PrevDistanceIncidentPoint < PrevDistanceReflectionHit ? PrevIncidentPoint : PrevReflectionHit;
-    ProjectionDesc Reprojection = ComputeReprojection(PrevCoord, Depth);
-
-    // History and bilateral cleanup filter premultiplied radiance.
-    float4 Current      = LoadCurrRadiance(int2(Position.xy));
-    float4 CurrRadiance = float4(Current.rgb * Current.a, Current.a);
-
-    PSOutput Output;
-    if (Reprojection.IsSuccess)
-    {
-        float4 PrevRadiance = ClipHistory(Reprojection.Color, Current.rgb, PixelStat);
-        float  PrevVariance = SamplePrevVarianceLinear(Reprojection.PrevCoord);
-        Output.Radiance = lerp(CurrRadiance, PrevRadiance, g_SSRAttribs.TemporalRadianceStabilityFactor);
-        Output.Variance = lerp(LoadCurrVariance(int2(Position.xy)), PrevVariance, g_SSRAttribs.TemporalVarianceStabilityFactor);
-    }
-    else
-    {
-        Output.Radiance = CurrRadiance;
-        Output.Variance = 1.0f;
-    }
+    float4 PrevRadiance = ClipHistory(History.Color, Current.rgb, PixelStat);
+    Output.Radiance = lerp(Output.Radiance, PrevRadiance, g_SSRAttribs.TemporalRadianceStabilityFactor);
+    Output.Variance = lerp(LoadCurrVariance(PixelCoord), History.Variance, g_SSRAttribs.TemporalVarianceStabilityFactor);
     return Output;
 }
