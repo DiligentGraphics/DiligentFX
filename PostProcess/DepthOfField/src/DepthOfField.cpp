@@ -230,7 +230,10 @@ void DepthOfField::PrepareResources(IDeviceContext* pDeviceContext, PostFXContex
         }
     }
 
-    const TEXTURE_FORMAT TextureCoCFormat = Device.GetTextureFormatInfo(TEX_FORMAT_R16_UNORM).Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R16_FLOAT;
+    // The prefilter pass samples the dilated circle of confusion with a linear sampler.
+    const TextureFormatInfoExt& Unorm16          = Device.GetTextureFormatInfoExt(TEX_FORMAT_R16_UNORM);
+    const bool                  Unorm16Supported = (Unorm16.BindFlags & BIND_RENDER_TARGET) != 0 && Unorm16.Filterable;
+    const TEXTURE_FORMAT        TextureCoCFormat = Unorm16Supported ? TEX_FORMAT_R16_UNORM : TEX_FORMAT_R16_FLOAT;
 
     for (Uint32 TextureIdx = RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_MIP0; TextureIdx <= RESOURCE_IDENTIFIER_CIRCLE_OF_CONFUSION_DILATION_TEXTURE_LAST_MIP; ++TextureIdx)
     {
