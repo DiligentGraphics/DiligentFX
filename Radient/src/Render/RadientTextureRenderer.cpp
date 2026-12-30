@@ -74,7 +74,12 @@ Uint32 PackSwizzle(const RadientTextureComponentMapping& Mapping)
 
 } // namespace
 
-RADIENT_STATUS RadientTextureRenderer::PreparePipeline(IRenderDevice* pDevice, Pipeline& Pass, bool AsyncCompile)
+RadientTextureRenderer::RadientTextureRenderer(IRenderDevice* pDevice, IRenderStateCache* pStateCache) :
+    m_Device{pDevice, pStateCache}
+{
+}
+
+RADIENT_STATUS RadientTextureRenderer::PreparePipeline(Pipeline& Pass, bool AsyncCompile)
 {
     if (Pass.Ready)
         return RADIENT_STATUS_OK;
@@ -84,20 +89,20 @@ RADIENT_STATUS RadientTextureRenderer::PreparePipeline(IRenderDevice* pDevice, P
         ShaderCreateInfo ShaderCI;
         ShaderCI.SourceLanguage             = SHADER_SOURCE_LANGUAGE_HLSL;
         ShaderCI.pShaderSourceStreamFactory = &DiligentFXShaderSourceStreamFactory::GetInstance();
-        if (AsyncCompile && pDevice->GetDeviceInfo().Features.AsyncShaderCompilation)
+        if (AsyncCompile && m_Device.GetDeviceInfo().Features.AsyncShaderCompilation)
+        {
             ShaderCI.CompileFlags |= SHADER_COMPILE_FLAG_ASYNCHRONOUS;
+        }
 
-        RefCntAutoPtr<IShader> pVS;
-        ShaderCI.Desc       = {"Radient texture preview VS", SHADER_TYPE_VERTEX, true};
-        ShaderCI.FilePath   = "FullScreenTriangleVS.fx";
-        ShaderCI.EntryPoint = "FullScreenTriangleVS";
-        pDevice->CreateShader(ShaderCI, &pVS);
+        ShaderCI.Desc                    = {"Radient texture preview VS", SHADER_TYPE_VERTEX, true};
+        ShaderCI.FilePath                = "FullScreenTriangleVS.fx";
+        ShaderCI.EntryPoint              = "FullScreenTriangleVS";
+        const RefCntAutoPtr<IShader> pVS = m_Device.CreateShader(ShaderCI);
 
-        RefCntAutoPtr<IShader> pPS;
-        ShaderCI.Desc       = {"Radient texture preview PS", SHADER_TYPE_PIXEL, true};
-        ShaderCI.FilePath   = "RenderTexture.psh";
-        ShaderCI.EntryPoint = "main";
-        pDevice->CreateShader(ShaderCI, &pPS);
+        ShaderCI.Desc                    = {"Radient texture preview PS", SHADER_TYPE_PIXEL, true};
+        ShaderCI.FilePath                = "RenderTexture.psh";
+        ShaderCI.EntryPoint              = "main";
+        const RefCntAutoPtr<IShader> pPS = m_Device.CreateShader(ShaderCI);
         if (!pVS || !pPS)
             return RADIENT_STATUS_FAILED;
 
@@ -122,8 +127,10 @@ RADIENT_STATUS RadientTextureRenderer::PreparePipeline(IRenderDevice* pDevice, P
         CI.pVS                                                = pVS;
         CI.pPS                                                = pPS;
         if (ShaderCI.CompileFlags & SHADER_COMPILE_FLAG_ASYNCHRONOUS)
+        {
             CI.Flags |= PSO_CREATE_FLAG_ASYNCHRONOUS;
-        pDevice->CreateGraphicsPipelineState(CI, &Pass.pPSO);
+        }
+        Pass.pPSO = m_Device.CreateGraphicsPipelineState(CI);
         if (!Pass.pPSO)
             return RADIENT_STATUS_FAILED;
     }
@@ -138,8 +145,7 @@ RADIENT_STATUS RadientTextureRenderer::PreparePipeline(IRenderDevice* pDevice, P
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientTextureRenderer::Render(IRenderDevice*                     pDevice,
-                                              IDeviceContext*                    pContext,
+RADIENT_STATUS RadientTextureRenderer::Render(IDeviceContext*                    pContext,
                                               const RadientRenderTextureAttribs& Attribs,
                                               bool                               AsyncCompile)
 {
@@ -172,7 +178,7 @@ RADIENT_STATUS RadientTextureRenderer::Render(IRenderDevice*                    
     const TextureViewDesc& View = pSRV->GetDesc();
     if (View.TextureDim != RESOURCE_DIM_TEX_2D_ARRAY ||
         (View.NumArraySlices > 1 && RadientTextureAssetManager::GetTextureBindingIdentity(Attribs.pTexture).StandaloneResourceId != 0) ||
-        !pDevice->GetTextureFormatInfoExt(View.Format).Filterable)
+        !m_Device.GetTextureFormatInfoExt(View.Format).Filterable)
         return RADIENT_STATUS_UNSUPPORTED;
 
     const RadientRenderTargetDesc& Desc    = Target.GetDesc();
@@ -193,7 +199,7 @@ RADIENT_STATUS RadientTextureRenderer::Render(IRenderDevice*                    
         It = m_Pipelines.end() - 1;
     }
     Pipeline&            Pass   = *It;
-    const RADIENT_STATUS Status = PreparePipeline(pDevice, Pass, AsyncCompile);
+    const RADIENT_STATUS Status = PreparePipeline(Pass, AsyncCompile);
     if (Status != RADIENT_STATUS_OK)
         return Status;
 
@@ -213,7 +219,7 @@ RADIENT_STATUS RadientTextureRenderer::Render(IRenderDevice*                    
 
         if (!m_pAttribsCB)
         {
-            CreateUniformBuffer(pDevice, sizeof(TextureAttribs), "Radient texture preview attributes",
+            CreateUniformBuffer(m_Device, sizeof(TextureAttribs), "Radient texture preview attributes",
                                 m_pAttribsCB.GetAddressOfEmpty(), USAGE_DYNAMIC);
             if (!m_pAttribsCB)
                 return RADIENT_STATUS_FAILED;

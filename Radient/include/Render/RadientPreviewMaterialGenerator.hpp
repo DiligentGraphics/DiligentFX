@@ -28,6 +28,7 @@
 
 #include "RadientRenderer.h"
 #include "RefCntAutoPtr.hpp"
+#include "RenderStateCache.hpp"
 #include "PipelineState.h"
 
 #include <memory>
@@ -48,7 +49,7 @@ class RadientPixelReadbackImpl;
 class RadientPreviewMaterialGenerator
 {
 public:
-    RadientPreviewMaterialGenerator();
+    RadientPreviewMaterialGenerator(IRenderDevice* pDevice, IRenderStateCache* pStateCache);
     ~RadientPreviewMaterialGenerator();
 
     /// PENDING leaves the output empty. Retry once inputs, pipelines or a
@@ -56,7 +57,6 @@ public:
     /// Constant-only previews are ready immediately. Textured previews have
     /// a pending load dependency until Poll() commits their averaged factors.
     RADIENT_STATUS Create(RadientAssetManagerImpl&                Manager,
-                          IRenderDevice*                          pDevice,
                           IDeviceContext*                         pContext,
                           const RadientPreviewMaterialCreateInfo& CI,
                           bool                                    AsyncCompile,
@@ -70,12 +70,14 @@ private:
     struct Request;
     struct Job;
 
-    void           CreatePipelines(IRenderDevice* pDevice, bool AsyncCompile);
-    RADIENT_STATUS Prepare(IRenderDevice* pDevice, bool AsyncCompile);
+    void           CreatePipelines(bool AsyncCompile);
+    RADIENT_STATUS Prepare(bool AsyncCompile);
     RADIENT_STATUS RenderTiles(IDeviceContext* pContext, const Request& Input);
     void           ReduceTiles(IDeviceContext* pContext, const RadientRect& Rect);
 
-    RefCntAutoPtr<RadientPixelReadbackImpl> AcquireReadback(IRenderDevice* pDevice, Uint32 Width);
+    RefCntAutoPtr<RadientPixelReadbackImpl> AcquireReadback(Uint32 Width);
+
+    const RenderDeviceWithCache_N m_Device;
 
     RefCntAutoPtr<IPipelineState>         m_pUVPass;
     RefCntAutoPtr<IPipelineState>         m_pAveragePass;

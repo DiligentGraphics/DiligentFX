@@ -26,10 +26,10 @@ retain referenced assets. Include this header explicitly from C++ code.
 
 Native applications can pass an optional `IRenderStateCache` in
 `RadientEngineCreateInfo::Backend.pStateCache` when calling `CreateRadientEngine`.
-Create the cache for the same device as `Backend.pDevice`. The backend retains the
-cache. Tessera uses it for geometry, skybox, post-processing, and composition
-shaders and pipelines across renderers created by the engine. Leave the pointer
-null to create these objects directly on the device.
+Create the cache for the same device as `Backend.pDevice`. The backend retains it
+and shares it across renderers created by the engine. Tessera, `RenderTexture()`,
+and `CreatePreviewMaterial()` use the cache for shaders and pipelines. Leave the
+pointer null to create these objects directly on the device.
 
 `IRadientBackend::GetNativeRenderStateCache()` returns a borrowed pointer to that
 cache, or `nullptr` if none was supplied. The application controls loading, saving,

@@ -29,6 +29,7 @@
 #include "RadientRenderer.h"
 #include "PipelineState.h"
 #include "RefCntAutoPtr.hpp"
+#include "RenderStateCache.hpp"
 
 #include <vector>
 
@@ -39,8 +40,9 @@ namespace Diligent
 class RadientTextureRenderer
 {
 public:
-    RADIENT_STATUS Render(IRenderDevice*                     pDevice,
-                          IDeviceContext*                    pContext,
+    RadientTextureRenderer(IRenderDevice* pDevice, IRenderStateCache* pStateCache);
+
+    RADIENT_STATUS Render(IDeviceContext*                    pContext,
                           const RadientRenderTextureAttribs& Attribs,
                           bool                               AsyncCompile);
 
@@ -53,7 +55,9 @@ private:
         RefCntAutoPtr<IPipelineState> pPSO;
     };
 
-    RADIENT_STATUS PreparePipeline(IRenderDevice* pDevice, Pipeline& Pass, bool AsyncCompile);
+    RADIENT_STATUS PreparePipeline(Pipeline& Pass, bool AsyncCompile);
+
+    const RenderDeviceWithCache_N m_Device;
 
     std::vector<Pipeline>                 m_Pipelines;
     RefCntAutoPtr<IBuffer>                m_pAttribsCB;

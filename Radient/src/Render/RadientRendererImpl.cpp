@@ -184,9 +184,11 @@ RADIENT_STATUS RadientRendererImpl::RenderTexture(const RadientRenderTextureAttr
     try
     {
         if (!m_TextureRenderer)
-            m_TextureRenderer = std::make_unique<RadientTextureRenderer>();
+        {
+            m_TextureRenderer = std::make_unique<RadientTextureRenderer>(pDevice, m_pBackend->GetNativeRenderStateCache());
+        }
 
-        return m_TextureRenderer->Render(pDevice, pContext, Attribs, m_Desc.EnableAsyncPipelineCompilation);
+        return m_TextureRenderer->Render(pContext, Attribs, m_Desc.EnableAsyncPipelineCompilation);
     }
     catch (const std::exception& e)
     {
@@ -271,9 +273,9 @@ RADIENT_STATUS RadientRendererImpl::CreatePreviewMaterial(const RadientPreviewMa
     {
         if (!m_PreviewMaterialGenerator)
         {
-            m_PreviewMaterialGenerator = std::make_unique<RadientPreviewMaterialGenerator>();
+            m_PreviewMaterialGenerator = std::make_unique<RadientPreviewMaterialGenerator>(pDevice, m_pBackend->GetNativeRenderStateCache());
         }
-        return m_PreviewMaterialGenerator->Create(*m_pAssetManager, pDevice, pContext, CI, m_Desc.EnableAsyncPipelineCompilation, ppMaterial);
+        return m_PreviewMaterialGenerator->Create(*m_pAssetManager, pContext, CI, m_Desc.EnableAsyncPipelineCompilation, ppMaterial);
     }
     catch (const std::exception& e)
     {

@@ -692,7 +692,10 @@ RADIENT_STATUS RadientPreviewMaterialGenerator::Request::CreateMaterial(RadientA
     return RADIENT_STATUS_OK;
 }
 
-RadientPreviewMaterialGenerator::RadientPreviewMaterialGenerator() = default;
+RadientPreviewMaterialGenerator::RadientPreviewMaterialGenerator(IRenderDevice* pDevice, IRenderStateCache* pStateCache) :
+    m_Device{pDevice, pStateCache}
+{
+}
 
 RadientPreviewMaterialGenerator::~RadientPreviewMaterialGenerator()
 {
@@ -725,12 +728,12 @@ void RadientPreviewMaterialGenerator::Poll()
 
 // Queue all three pipelines together. The sampling and reduction passes
 // share the full-screen vertex shader and use unfiltered texture loads.
-void RadientPreviewMaterialGenerator::CreatePipelines(IRenderDevice* pDevice, bool AsyncCompile)
+void RadientPreviewMaterialGenerator::CreatePipelines(bool AsyncCompile)
 {
     ShaderCreateInfo Shader;
     Shader.SourceLanguage             = SHADER_SOURCE_LANGUAGE_HLSL;
     Shader.pShaderSourceStreamFactory = &DiligentFXShaderSourceStreamFactory::GetInstance();
-    if (AsyncCompile && pDevice->GetDeviceInfo().Features.AsyncShaderCompilation)
+    if (AsyncCompile && m_Device.GetDeviceInfo().Features.AsyncShaderCompilation)
     {
         Shader.CompileFlags |= SHADER_COMPILE_FLAG_ASYNCHRONOUS;
     }
@@ -740,9 +743,7 @@ void RadientPreviewMaterialGenerator::CreatePipelines(IRenderDevice* pDevice, bo
         Shader.FilePath   = File;
         Shader.EntryPoint = EntryPoint;
         Shader.Macros     = Macros;
-        RefCntAutoPtr<IShader> pShader;
-        pDevice->CreateShader(Shader, &pShader);
-        return pShader;
+        return m_Device.CreateShader(Shader);
     };
 
     GraphicsPipelineStateCreateInfo CI;
@@ -765,7 +766,7 @@ void RadientPreviewMaterialGenerator::CreatePipelines(IRenderDevice* pDevice, bo
         CI.PSODesc.Name = Name;
         CI.pVS          = pVS;
         CI.pPS          = pPS;
-        pDevice->CreateGraphicsPipelineState(CI, &pPass);
+        pPass           = m_Device.CreateGraphicsPipelineState(CI);
     };
 
     if (!m_pUVPass)
@@ -806,14 +807,14 @@ void RadientPreviewMaterialGenerator::CreatePipelines(IRenderDevice* pDevice, bo
     }
 }
 
-RADIENT_STATUS RadientPreviewMaterialGenerator::Prepare(IRenderDevice* pDevice, bool AsyncCompile)
+RADIENT_STATUS RadientPreviewMaterialGenerator::Prepare(bool AsyncCompile)
 {
     if (m_pAverageSRB)
         return RADIENT_STATUS_OK;
 
     if (!m_pUVPass || !m_pAveragePass || !m_pReducePass)
     {
-        CreatePipelines(pDevice, AsyncCompile);
+        CreatePipelines(AsyncCompile);
     }
 
     // WebGPU starts native pipeline creation in GetStatus() once the shaders
@@ -840,27 +841,26 @@ RADIENT_STATUS RadientPreviewMaterialGenerator::Prepare(IRenderDevice* pDevice, 
     Desc.Width = Desc.Height = GridSize;
     // Half-precision UVs can round subpixel offsets back onto a regular
     // texel grid for high-resolution textures.
-    Desc.Format    = TEX_FORMAT_RGBA32_FLOAT;
-    Desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
-    RefCntAutoPtr<ITexture> pUVs, pPartialSums, pSums;
-    pDevice->CreateTexture(Desc, nullptr, &pUVs);
+    Desc.Format                  = TEX_FORMAT_RGBA32_FLOAT;
+    Desc.BindFlags               = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
+    RefCntAutoPtr<ITexture> pUVs = m_Device.CreateTexture(Desc);
 
-    Desc.Name   = "Radient material partial sums";
-    Desc.Width  = PartialTileSize * MaxTiles;
-    Desc.Height = PartialTileSize;
-    pDevice->CreateTexture(Desc, nullptr, &pPartialSums);
+    Desc.Name                            = "Radient material partial sums";
+    Desc.Width                           = PartialTileSize * MaxTiles;
+    Desc.Height                          = PartialTileSize;
+    RefCntAutoPtr<ITexture> pPartialSums = m_Device.CreateTexture(Desc);
 
-    Desc.Name      = "Radient material readback sums";
-    Desc.Width     = ReadbackTileSize * MaxTiles;
-    Desc.Height    = ReadbackTileSize;
-    Desc.BindFlags = BIND_RENDER_TARGET;
-    pDevice->CreateTexture(Desc, nullptr, &pSums);
+    Desc.Name                     = "Radient material readback sums";
+    Desc.Width                    = ReadbackTileSize * MaxTiles;
+    Desc.Height                   = ReadbackTileSize;
+    Desc.BindFlags                = BIND_RENDER_TARGET;
+    RefCntAutoPtr<ITexture> pSums = m_Device.CreateTexture(Desc);
 
     RefCntAutoPtr<IShaderResourceBinding> pAverageSRB, pReduceSRB;
     m_pAveragePass->CreateShaderResourceBinding(&pAverageSRB);
     m_pReducePass->CreateShaderResourceBinding(&pReduceSRB);
     RefCntAutoPtr<IBuffer> pParams;
-    CreateUniformBuffer(pDevice, sizeof(Uniforms), "Radient average parameters", &pParams, USAGE_DYNAMIC);
+    CreateUniformBuffer(m_Device, sizeof(Uniforms), "Radient average parameters", &pParams, USAGE_DYNAMIC);
     if (!pUVs || !pPartialSums || !pSums || !pParams || !pAverageSRB || !pReduceSRB)
         return PreviewError(RADIENT_STATUS_FAILED, "Could not allocate GPU resources for texture averaging.");
 
@@ -947,10 +947,10 @@ void RadientPreviewMaterialGenerator::ReduceTiles(IDeviceContext* pContext, cons
     pContext->Draw({3, DRAW_FLAG_VERIFY_ALL});
 }
 
-RefCntAutoPtr<RadientPixelReadbackImpl> RadientPreviewMaterialGenerator::AcquireReadback(IRenderDevice* pDevice, Uint32 Width)
+RefCntAutoPtr<RadientPixelReadbackImpl> RadientPreviewMaterialGenerator::AcquireReadback(Uint32 Width)
 {
     if (m_IdleReadbacks.empty())
-        return RefCntAutoPtr<RadientPixelReadbackImpl>{MakeNewRCObj<RadientPixelReadbackImpl>()(pDevice)};
+        return RefCntAutoPtr<RadientPixelReadbackImpl>{MakeNewRCObj<RadientPixelReadbackImpl>()(m_Device.GetDevice())};
 
     // Only the tile count varies. Prefer a matching staging texture, but
     // reuse the fence even when ReadPixels() needs to resize the texture.
@@ -968,7 +968,6 @@ RefCntAutoPtr<RadientPixelReadbackImpl> RadientPreviewMaterialGenerator::Acquire
 }
 
 RADIENT_STATUS RadientPreviewMaterialGenerator::Create(RadientAssetManagerImpl&                Manager,
-                                                       IRenderDevice*                          pDevice,
                                                        IDeviceContext*                         pContext,
                                                        const RadientPreviewMaterialCreateInfo& CI,
                                                        bool                                    AsyncCompile,
@@ -988,7 +987,7 @@ RADIENT_STATUS RadientPreviewMaterialGenerator::Create(RadientAssetManagerImpl& 
 
     if (m_Jobs.size() >= MaxReadbacks)
         return RADIENT_STATUS_PENDING;
-    Status = Prepare(pDevice, AsyncCompile);
+    Status = Prepare(AsyncCompile);
     if (Status != RADIENT_STATUS_OK)
         return Status;
 
@@ -1006,8 +1005,8 @@ RADIENT_STATUS RadientPreviewMaterialGenerator::Create(RadientAssetManagerImpl& 
     const RadientRect Rect{0, 0, static_cast<Uint32>(Input.Tiles.size()) * ReadbackTileSize, ReadbackTileSize};
     ReduceTiles(pContext, Rect);
 
-    pJob->pReadback = AcquireReadback(pDevice, Rect.Width);
-    Status          = pJob->pReadback->ReadPixels(pDevice, pContext, *m_pSums, Rect);
+    pJob->pReadback = AcquireReadback(Rect.Width);
+    Status          = pJob->pReadback->ReadPixels(m_Device, pContext, *m_pSums, Rect);
     if (Status != RADIENT_STATUS_OK)
     {
         m_IdleReadbacks.emplace_back(std::move(pJob->pReadback));
