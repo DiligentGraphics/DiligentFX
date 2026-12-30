@@ -30,6 +30,10 @@
 
 #if WEBGPU_SUPPORTED
 #    include "EngineFactoryWebGPU.h"
+#    if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+#        include "ArchiverFactoryLoader.h"
+#        include "RenderStateCache.h"
+#    endif
 #    include <webgpu/webgpu.h>
 #    include <emscripten/em_js.h>
 #    include <emscripten/html5.h>
@@ -106,6 +110,17 @@ RADIENT_STATUS CreateRadientBrowserEngine(const RadientBrowserEngineCreateInfo& 
     RadientEngineCreateInfo CI   = CreateInfo.Engine;
     CI.Backend.pDevice           = pDevice;
     CI.Backend.pImmediateContext = pContext;
+#    if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+    const RenderStateCacheCreateInfo CacheCI{pDevice, LoadAndGetArchiverFactory(), RENDER_STATE_CACHE_LOG_LEVEL_DISABLED};
+    RefCntAutoPtr<IRenderStateCache> pStateCache;
+    CreateRenderStateCache(CacheCI, &pStateCache);
+    if (!pStateCache)
+    {
+        LOG_ERROR_MESSAGE("Failed to create the render state cache for the Radient browser engine.");
+        return RADIENT_STATUS_FAILED;
+    }
+    CI.Backend.pStateCache = pStateCache;
+#    endif
     return CreateRadientEngine(CI, ppEngine);
 #else
     LOG_ERROR_MESSAGE("Creating a Radient browser engine requires a Wasm build with WebGPU support.");

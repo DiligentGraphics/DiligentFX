@@ -21,7 +21,7 @@ add_executable(RadientBrowserRenderTest EXCLUDE_FROM_ALL
     "${RENDER_GENERATED}/Radient.cpp" "${BROWSER_BINDINGS}/BrowserNative.cpp" NativeCapture.cpp)
 add_dependencies(RadientBrowserRenderTest Radient-GenerateBrowserRenderTests)
 configure_radient_wasm_target(RadientBrowserRenderTest "${RENDER_GENERATED}")
-target_link_libraries(RadientBrowserRenderTest PRIVATE Diligent-TextureLoader Diligent-GraphicsTools)
+target_link_libraries(RadientBrowserRenderTest PRIVATE Diligent-TextureLoader)
 target_include_directories(RadientBrowserRenderTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(RadientBrowserRenderTest PROPERTIES OUTPUT_NAME RadientWasm)
 
