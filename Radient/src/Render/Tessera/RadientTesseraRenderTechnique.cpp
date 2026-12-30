@@ -129,7 +129,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::BeginFrame(const RadientFrameConte
         ++It;
     }
 
-    return m_GeometryRenderer.BeginFrame(Context.pDevice, Context.pContext);
+    return m_GeometryRenderer.BeginFrame(Context.pDevice, Context.pStateCache, Context.pContext);
 }
 
 RADIENT_STATUS RadientTesseraRenderTechnique::SyncScene(const IRadientScene& Scene)
@@ -236,8 +236,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
 
     const bool           HasTransparentDrawables = !pSceneState->DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
     const RADIENT_STATUS PostFXStatus            = ViewState.PostFX.Prepare(
-        Context.pDevice,
-        Context.pContext,
+        Context,
         ViewState.FrameTargets,
         ViewDesc,
         *pPBRRenderer,
@@ -293,7 +292,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
     FrameStatus = CombineDependencyStatus(FrameStatus, GeometryPassStatus);
 
     const RADIENT_STATUS SkyboxStatus =
-        m_SkyboxPass.Prepare(m_GeometryRenderer, Context.pDevice, ViewState.FrameTargets);
+        m_SkyboxPass.Prepare(m_GeometryRenderer, Context, ViewState.FrameTargets);
     if (RADIENT_FAILED(SkyboxStatus))
         return SkyboxStatus;
     return CombineDependencyStatus(FrameStatus, SkyboxStatus);

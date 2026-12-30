@@ -71,8 +71,9 @@ public:
 
     /// Initializes renderer-global resources and retries dependencies that may
     /// have become ready since the previous frame.
-    RADIENT_STATUS BeginFrame(IRenderDevice*  pDevice,
-                              IDeviceContext* pContext);
+    RADIENT_STATUS BeginFrame(IRenderDevice*     pDevice,
+                              IRenderStateCache* pStateCache,
+                              IDeviceContext*    pContext);
 
     /// Publishes shared buffer and material data produced after BeginFrame().
     RADIENT_STATUS Prepare(IRenderDevice*         pDevice,
@@ -108,7 +109,7 @@ public:
     }
 
 private:
-    RADIENT_STATUS CreateRenderer(IRenderDevice* pDevice, IDeviceContext* pContext);
+    RADIENT_STATUS CreateRenderer(IRenderDevice* pDevice, IRenderStateCache* pStateCache, IDeviceContext* pContext);
 
     void PrepareDefaultMaterialTextureBindings();
     void CreateMaterialCache(IRenderDevice* pDevice);

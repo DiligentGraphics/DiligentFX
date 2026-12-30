@@ -28,13 +28,13 @@
 
 #include "Assets/RadientAssetStatus.hpp"
 #include "Render/RadientPBRRenderer.hpp"
+#include "Render/RadientRenderTechnique.hpp"
 
 namespace Diligent
 {
 
 RADIENT_STATUS RadientTesseraPostFX::Prepare(
-    IRenderDevice*                   pDevice,
-    IDeviceContext*                  pDeviceContext,
+    const RadientRenderContext&      Context,
     const RadientFrameRenderTargets& FrameTargets,
     const RadientViewDesc&           View,
     const RadientPBRRenderer&        Renderer,
@@ -43,29 +43,28 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     bool                             HasTransparentDrawables)
 {
     const RADIENT_STATUS ContextStatus = PrepareContext(
-        pDevice, pDeviceContext, Renderer.GetFrameAttribsCB(), View, FrameTargets, FrameIndex, TransitionDuration);
+        Context, Renderer.GetFrameAttribsCB(), View, FrameTargets, FrameIndex, TransitionDuration);
     if (RADIENT_FAILED(ContextStatus))
         return ContextStatus;
 
     // Prepare both pipelines even when effects are disabled to clear the previous frame's selections.
     PostFXContext* const pActiveContext  = GetActiveContext();
     const RADIENT_STATUS SurfaceFXStatus = m_SurfacePipeline.Prepare(
-        pDeviceContext, pActiveContext, FrameTargets, View);
+        Context.pContext, pActiveContext, FrameTargets, View);
     if (RADIENT_FAILED(SurfaceFXStatus))
         return SurfaceFXStatus;
 
     const RADIENT_STATUS ImageFXStatus = m_ImagePipeline.Prepare(
-        pDeviceContext, pActiveContext, FrameTargets, View);
+        Context.pContext, pActiveContext, FrameTargets, View);
     if (RADIENT_FAILED(ImageFXStatus))
         return ImageFXStatus;
 
-    const RADIENT_STATUS CompositionStatus = PrepareComposition(pDevice, pDeviceContext, FrameTargets, View, Renderer, HasTransparentDrawables);
+    const RADIENT_STATUS CompositionStatus = PrepareComposition(Context, FrameTargets, View, Renderer, HasTransparentDrawables);
     return CombineDependencyStatus(ContextStatus, CompositionStatus);
 }
 
 RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
-    IRenderDevice*                   pDevice,
-    IDeviceContext*                  pDeviceContext,
+    const RadientRenderContext&      Context,
     IBuffer*                         pFrameAttribs,
     const RadientViewDesc&           View,
     const RadientFrameRenderTargets& FrameTargets,
@@ -87,7 +86,8 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
     if (m_pContext == nullptr)
     {
         PostFXContext::CreateInfo CI;
-        CI.pDevice            = pDevice;
+        CI.pDevice            = Context.pDevice;
+        CI.pStateCache        = Context.pStateCache;
         CI.PackMatrixRowMajor = true;
         CI.TransitionDuration = TransitionDuration;
         m_pContext            = std::make_unique<PostFXContext>(CI);
@@ -102,7 +102,7 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
     if (!m_ContextRequired)
         return RADIENT_STATUS_OK;
 
-    if (pFrameAttribs == nullptr || pDeviceContext == nullptr)
+    if (pFrameAttribs == nullptr || Context.pContext == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;
     if ((Resources & PostFXContext::RESOURCE_CLOSEST_MOTION) &&
         FrameTargets.GetGBufferSRV(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR) == nullptr)
@@ -111,21 +111,21 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareContext(
     }
 
     PostFXContext::RenderAttributes Attribs;
-    Attribs.pDeviceContext   = pDeviceContext;
+    Attribs.pDeviceContext   = Context.pContext;
     Attribs.pCameraAttribsCB = pFrameAttribs;
     m_pContext->BeginFrame(Attribs);
     return m_pContext->IsPSOsReady() ? RADIENT_STATUS_OK : RADIENT_STATUS_PENDING;
 }
 
 RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
-    IRenderDevice*                   pDevice,
-    IDeviceContext*                  pDeviceContext,
+    const RadientRenderContext&      Context,
     const RadientFrameRenderTargets& FrameTargets,
     const RadientViewDesc&           View,
     const RadientPBRRenderer&        Renderer,
     bool                             HasTransparentDrawables)
 {
     RadientTesseraCompositionPass::PrepareInfo Info{FrameTargets, View};
+    Info.pStateCache      = Context.pStateCache;
     Info.pFrameAttribsCB  = Renderer.GetFrameAttribsCB();
     Info.pColorSRV        = FrameTargets.GetSceneColorSRV();
     Info.Surface.pSSRSRV  = m_SurfacePipeline.GetSSRRadianceSRV();
@@ -137,7 +137,7 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     if (m_UseIntermediateColor)
     {
         Info.pTextureCache          = &m_pContext->GetTextureCache();
-        const RADIENT_STATUS Status = m_SurfaceCompositionPass.Prepare(pDevice, pDeviceContext, Info);
+        const RADIENT_STATUS Status = m_SurfaceCompositionPass.Prepare(Context.pDevice, Context.pContext, Info);
         if (RADIENT_FAILED(Status))
             return Status;
 
@@ -153,7 +153,7 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     {
         Info.pColorSRV = pImageColorSRV;
     }
-    return m_FinalCompositionPass.Prepare(pDevice, pDeviceContext, Info);
+    return m_FinalCompositionPass.Prepare(Context.pDevice, Context.pContext, Info);
 }
 
 RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(

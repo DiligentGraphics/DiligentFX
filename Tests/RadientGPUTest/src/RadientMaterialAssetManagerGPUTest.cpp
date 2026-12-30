@@ -669,7 +669,7 @@ TEST(RadientMaterialAssetManagerGPUTest, InitialShaderDataMustBeValidatedAfterWo
 
     {
         RadientTesseraGeometryRenderer Renderer{8, pAssetManager->GetDefaultMaterialTextures()};
-        ASSERT_EQ(Renderer.BeginFrame(pDevice, pContext), RADIENT_STATUS_OK);
+        ASSERT_EQ(Renderer.BeginFrame(pDevice, nullptr, pContext), RADIENT_STATUS_OK);
         ASSERT_NE(Renderer.GetMaterialCache(), nullptr);
         RadientTesseraMaterialCache&        Cache = *Renderer.GetMaterialCache();
         RefCntAutoPtr<GatedSurfaceMaterial> pGatedMaterial{
@@ -783,7 +783,7 @@ TEST(RadientMaterialAssetManagerGPUTest, UpdatesShaderDataInEachRendererWithoutR
         std::array<RadientTesseraMaterialResolveResult, 2>   Materials;
         for (size_t Index = 0; Index < Renderers.size(); ++Index)
         {
-            ASSERT_EQ(Renderers[Index]->BeginFrame(pDevice, pContext), RADIENT_STATUS_OK);
+            ASSERT_EQ(Renderers[Index]->BeginFrame(pDevice, nullptr, pContext), RADIENT_STATUS_OK);
             ASSERT_NE(Renderers[Index]->GetMaterialCache(), nullptr);
             Materials[Index] = Renderers[Index]->GetMaterialCache()->Resolve(*pThreadPool, pMaterial);
             ASSERT_TRUE(Materials[Index].Data);

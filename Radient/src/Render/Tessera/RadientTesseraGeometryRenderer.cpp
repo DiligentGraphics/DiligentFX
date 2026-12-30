@@ -544,15 +544,16 @@ RADIENT_STATUS RadientTesseraGeometryRenderer::PrepareMaterialSRBs(IRenderDevice
         });
 }
 
-RADIENT_STATUS RadientTesseraGeometryRenderer::BeginFrame(IRenderDevice*  pDevice,
-                                                          IDeviceContext* pContext)
+RADIENT_STATUS RadientTesseraGeometryRenderer::BeginFrame(IRenderDevice*     pDevice,
+                                                          IRenderStateCache* pStateCache,
+                                                          IDeviceContext*    pContext)
 {
     if (pDevice == nullptr || pContext == nullptr)
         return RADIENT_STATUS_OK;
 
     if (m_pRenderer == nullptr)
     {
-        const RADIENT_STATUS Status = CreateRenderer(pDevice, pContext);
+        const RADIENT_STATUS Status = CreateRenderer(pDevice, pStateCache, pContext);
         if (RADIENT_FAILED(Status))
             return Status;
     }
@@ -641,7 +642,7 @@ void RadientTesseraGeometryRenderer::EndView(RadientTesseraFrameHistory& FrameHi
     FrameHistory.CommitFrame();
 }
 
-RADIENT_STATUS RadientTesseraGeometryRenderer::CreateRenderer(IRenderDevice* pDevice, IDeviceContext* pContext)
+RADIENT_STATUS RadientTesseraGeometryRenderer::CreateRenderer(IRenderDevice* pDevice, IRenderStateCache* pStateCache, IDeviceContext* pContext)
 {
     if (pDevice == nullptr || pContext == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;
@@ -722,7 +723,7 @@ RADIENT_STATUS RadientTesseraGeometryRenderer::CreateRenderer(IRenderDevice* pDe
 
     try
     {
-        m_pRenderer = std::make_unique<RadientPBRRenderer>(pDevice, nullptr, pContext, RendererCI);
+        m_pRenderer = std::make_unique<RadientPBRRenderer>(pDevice, pStateCache, pContext, RendererCI);
     }
     catch (const std::exception& Error)
     {

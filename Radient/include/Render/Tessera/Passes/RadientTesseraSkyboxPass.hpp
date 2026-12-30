@@ -36,6 +36,7 @@ namespace Diligent
 
 class EnvMapRenderer;
 class RadientTesseraGeometryRenderer;
+struct RadientRenderContext;
 struct RadientTextureSamplingInfo;
 
 /// Skybox render pass.
@@ -46,7 +47,7 @@ public:
     ~RadientTesseraSkyboxPass();
 
     RADIENT_STATUS Prepare(RadientTesseraGeometryRenderer&  Renderer,
-                           IRenderDevice*                   pDevice,
+                           const RadientRenderContext&      Context,
                            const RadientFrameRenderTargets& Targets);
     RADIENT_STATUS Execute(IDeviceContext*                   pContext,
                            const RadientSkyboxDesc&          Skybox,

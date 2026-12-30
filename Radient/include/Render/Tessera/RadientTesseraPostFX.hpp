@@ -38,6 +38,7 @@ namespace Diligent
 {
 
 class RadientPBRRenderer;
+struct RadientRenderContext;
 
 /// Coordinates surface effects, image effects and composition for one Tessera view.
 class RadientTesseraPostFX
@@ -48,8 +49,7 @@ public:
         m_FinalCompositionPass{RadientTesseraCompositionPass::Output::Final, Cache}
     {}
 
-    RADIENT_STATUS Prepare(IRenderDevice*                   pDevice,
-                           IDeviceContext*                  pDeviceContext,
+    RADIENT_STATUS Prepare(const RadientRenderContext&      Context,
                            const RadientFrameRenderTargets& FrameTargets,
                            const RadientViewDesc&           View,
                            const RadientPBRRenderer&        Renderer,
@@ -75,16 +75,14 @@ public:
     float2 GetCameraJitter() const noexcept { return m_ImagePipeline.GetCameraJitter(); }
 
 private:
-    RADIENT_STATUS PrepareContext(IRenderDevice*                   pDevice,
-                                  IDeviceContext*                  pDeviceContext,
+    RADIENT_STATUS PrepareContext(const RadientRenderContext&      Context,
                                   IBuffer*                         pFrameAttribs,
                                   const RadientViewDesc&           View,
                                   const RadientFrameRenderTargets& FrameTargets,
                                   Uint32                           FrameIndex,
                                   float                            TransitionDuration);
 
-    RADIENT_STATUS PrepareComposition(IRenderDevice*                   pDevice,
-                                      IDeviceContext*                  pDeviceContext,
+    RADIENT_STATUS PrepareComposition(const RadientRenderContext&      Context,
                                       const RadientFrameRenderTargets& FrameTargets,
                                       const RadientViewDesc&           View,
                                       const RadientPBRRenderer&        Renderer,

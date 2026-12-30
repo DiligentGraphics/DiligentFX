@@ -25,6 +25,7 @@
  */
 
 #include "Render/Tessera/Passes/RadientTesseraSkyboxPass.hpp"
+#include "Render/RadientRenderTechnique.hpp"
 
 #include "Assets/RadientTextureAssetManager.hpp"
 #include "Render/Tessera/RadientTesseraGeometryRenderer.hpp"
@@ -78,10 +79,10 @@ RadientTesseraSkyboxPass::RadientTesseraSkyboxPass() = default;
 RadientTesseraSkyboxPass::~RadientTesseraSkyboxPass() = default;
 
 RADIENT_STATUS RadientTesseraSkyboxPass::Prepare(RadientTesseraGeometryRenderer&  Renderer,
-                                                 IRenderDevice*                   pDevice,
+                                                 const RadientRenderContext&      Context,
                                                  const RadientFrameRenderTargets& Targets)
 {
-    if (pDevice == nullptr)
+    if (Context.pDevice == nullptr)
         return RADIENT_STATUS_OK;
 
     ITextureView* pColorRTV = Targets.GetSceneColorRTV();
@@ -105,7 +106,8 @@ RADIENT_STATUS RadientTesseraSkyboxPass::Prepare(RadientTesseraGeometryRenderer&
         return RADIENT_STATUS_INVALID_OPERATION;
 
     EnvMapRenderer::CreateInfo RendererCI;
-    RendererCI.pDevice            = pDevice;
+    RendererCI.pDevice            = Context.pDevice;
+    RendererCI.pStateCache        = Context.pStateCache;
     RendererCI.pCameraAttribsCB   = pPBRRenderer->GetFrameAttribsCB();
     RendererCI.PackMatrixRowMajor = true;
     RendererCI.NumRenderTargets   = 1;

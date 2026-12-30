@@ -25,6 +25,7 @@
  */
 
 #include "Render/Tessera/Passes/RadientTesseraCompositionPass.hpp"
+#include "RenderStateCache.hpp"
 
 #include "PostProcess/Common/interface/PostFXTextureCache.hpp"
 #include "Render/RadientPostFXParameters.hpp"
@@ -114,7 +115,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::Prepare(IRenderDevice* pDevice, ID
     if (m_pPSO == nullptr || m_Pipeline != Desc)
     {
         ReleaseBindings();
-        m_pPSO = m_PSOCache.GetOrCreate(pDevice, Desc);
+        m_pPSO = m_PSOCache.GetOrCreate(pDevice, Info.pStateCache, Desc);
         if (m_pPSO == nullptr)
             return RADIENT_STATUS_FAILED;
 
@@ -302,20 +303,20 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
     return RADIENT_STATUS_OK;
 }
 
-IPipelineState* RadientTesseraCompositionPass::PSOCache::GetOrCreate(IRenderDevice* pDevice, const PipelineDesc& Desc)
+IPipelineState* RadientTesseraCompositionPass::PSOCache::GetOrCreate(IRenderDevice* pDevice, IRenderStateCache* pStateCache, const PipelineDesc& Desc)
 {
     const auto It = m_PSOs.find(Desc);
     if (It != m_PSOs.end())
         return It->second;
 
-    RefCntAutoPtr<IPipelineState> pPSO = CreatePipelineState(pDevice, Desc);
+    RefCntAutoPtr<IPipelineState> pPSO = CreatePipelineState(pDevice, pStateCache, Desc);
     if (pPSO == nullptr)
         return nullptr;
 
     return m_PSOs.emplace(Desc, std::move(pPSO)).first->second;
 }
 
-RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePipelineState(IRenderDevice* pDevice, const PipelineDesc& Desc)
+RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePipelineState(IRenderDevice* pDevice, IRenderStateCache* pStateCache, const PipelineDesc& Desc)
 {
     ShaderMacroHelper Macros;
     Macros.Add("TONE_MAPPING_MODE", Desc.ToneMappingMode);
@@ -334,7 +335,8 @@ RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePip
         Macros.Add("COORDINATE_GRID_AXIS_Z", (Desc.GridFlags & RADIENT_GRID_FLAG_AXIS_Z) != 0);
     }
 
-    ShaderCreateInfo ShaderCI;
+    const RenderDeviceWithCache_N Device{pDevice, pStateCache};
+    ShaderCreateInfo              ShaderCI;
     ShaderCI.SourceLanguage             = SHADER_SOURCE_LANGUAGE_HLSL;
     ShaderCI.CompileFlags               = SHADER_COMPILE_FLAG_PACK_MATRIX_ROW_MAJOR;
     ShaderCI.pShaderSourceStreamFactory = &DiligentFXShaderSourceStreamFactory::GetInstance();
@@ -344,17 +346,16 @@ RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePip
         ShaderCI.Desc       = {"Radient full-screen triangle VS", SHADER_TYPE_VERTEX, true};
         ShaderCI.EntryPoint = "FullScreenTriangleVS";
         ShaderCI.FilePath   = "FullScreenTriangleVS.fx";
-        pDevice->CreateShader(ShaderCI, m_pVS.GetAddressOfEmpty());
+        m_pVS               = Device.CreateShader(ShaderCI);
         if (m_pVS == nullptr)
             return {};
     }
 
-    RefCntAutoPtr<IShader> pPS;
-    ShaderCI.Desc       = {"Radient composition PS", SHADER_TYPE_PIXEL, true};
-    ShaderCI.EntryPoint = "main";
-    ShaderCI.FilePath   = "RadientToneMapping.psh";
-    ShaderCI.Macros     = Macros;
-    pDevice->CreateShader(ShaderCI, pPS.GetAddressOfEmpty());
+    ShaderCI.Desc              = {"Radient composition PS", SHADER_TYPE_PIXEL, true};
+    ShaderCI.EntryPoint        = "main";
+    ShaderCI.FilePath          = "RadientToneMapping.psh";
+    ShaderCI.Macros            = Macros;
+    RefCntAutoPtr<IShader> pPS = Device.CreateShader(ShaderCI);
     if (pPS == nullptr)
         return {};
 
@@ -377,9 +378,7 @@ RefCntAutoPtr<IPipelineState> RadientTesseraCompositionPass::PSOCache::CreatePip
     PSOCI.GraphicsPipeline.DepthStencilDesc.DepthWriteEnable = False;
     PSOCI.pVS                                                = m_pVS;
     PSOCI.pPS                                                = pPS;
-    RefCntAutoPtr<IPipelineState> pPSO;
-    pDevice->CreateGraphicsPipelineState(PSOCI, pPSO.GetAddressOfEmpty());
-    return pPSO;
+    return Device.CreateGraphicsPipelineState(PSOCI);
 }
 
 RADIENT_STATUS RadientTesseraCompositionPass::Execute(IDeviceContext* pContext, const RadientFrameRenderTargets& Targets, ITextureView* pColorSRV) const

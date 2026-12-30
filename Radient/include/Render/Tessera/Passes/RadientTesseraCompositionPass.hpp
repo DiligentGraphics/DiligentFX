@@ -37,6 +37,7 @@ namespace Diligent
 {
 
 class PostFXTextureCache;
+struct IRenderStateCache;
 
 /// Composes surface effects into an intermediate HDR image or directly into the final output.
 class RadientTesseraCompositionPass
@@ -74,6 +75,7 @@ public:
         IBuffer*                         pFrameAttribsCB = nullptr;
         ITextureView*                    pColorSRV       = nullptr;
         PostFXTextureCache*              pTextureCache   = nullptr;
+        IRenderStateCache*               pStateCache     = nullptr;
         SurfaceInputs                    Surface;
     };
 
@@ -155,8 +157,8 @@ public:
 private:
     friend class RadientTesseraCompositionPass;
 
-    IPipelineState*               GetOrCreate(IRenderDevice* pDevice, const PipelineDesc& Desc);
-    RefCntAutoPtr<IPipelineState> CreatePipelineState(IRenderDevice* pDevice, const PipelineDesc& Desc);
+    IPipelineState*               GetOrCreate(IRenderDevice* pDevice, IRenderStateCache* pStateCache, const PipelineDesc& Desc);
+    RefCntAutoPtr<IPipelineState> CreatePipelineState(IRenderDevice* pDevice, IRenderStateCache* pStateCache, const PipelineDesc& Desc);
 
     RefCntAutoPtr<IShader> m_pVS;
 
