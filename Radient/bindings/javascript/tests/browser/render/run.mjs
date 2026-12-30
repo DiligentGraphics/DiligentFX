@@ -31,8 +31,8 @@ async function bytes(url, optional = false) {
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     return new Uint8Array(await response.arrayBuffer());
 }
-async function artifact(name, path) {
-    const response = await fetch("/artifact", {method: "POST", headers: {"X-Artifact-Name": name}, body: wasm.FS.readFile(path)});
+async function artifact(name, body) {
+    const response = await fetch("/artifact", {method: "POST", headers: {"X-Artifact-Name": name}, body});
     if (!response.ok) throw new Error(`Saving ${name}: HTTP ${response.status}`);
 }
 
@@ -192,9 +192,9 @@ async function runCase(test, caseCaptures) {
                 else if (!comparison.SameDimensions) errors.push("Reference dimensions do not match capture dimensions");
                 else if (!comparison.Passed) errors.push(`${comparison.BadPixels} bad pixels; maximum channel difference ${comparison.MaxDifference}`);
             }
-            await artifact(capture.image.path, actual);
+            await artifact(capture.image.path, wasm.FS.readFile(actual));
             if (options.compare && wasm.FS.analyzePath(difference).exists) {
-                await artifact(`${test.name}/${capture.name}_diff.png`, difference);
+                await artifact(`${test.name}/${capture.name}_diff.png`, wasm.FS.readFile(difference));
                 wasm.FS.unlink(difference);
             }
             wasm.FS.unlink(actual);
@@ -259,6 +259,10 @@ try {
         TemporalAntiAliasing: {Enabled: false}, Environment: {pEnvironmentMap: environment, Yaw: Math.PI / 2},
         Skybox: {Source: browser.api.RADIENT_SKYBOX_SOURCE.RADIENT_SKYBOX_SOURCE_PREFILTERED_ENVIRONMENT, MipLevel: 1}}));
     for (const {test, caseCaptures} of selected) await runCase(test, caseCaptures);
+    // All cases share this engine. Export once, after the last frame and before disposal.
+    if (options.cacheName && results.every(result => result.errors.length === 0)) {
+        await artifact(options.cacheName, browser.exportRenderStateCache());
+    }
     await progress(`Suite completed: ${selected.length} cases, ${results.length} results, ${seconds(start).toFixed(2)}s`);
     readback?.dispose(); view.dispose(); target.dispose(); renderer.dispose(); environment.dispose(); manager.dispose(); browser.dispose();
     await report();

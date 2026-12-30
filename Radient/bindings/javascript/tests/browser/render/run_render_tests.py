@@ -15,12 +15,17 @@ from run_browser_tests import run
 class CaptureWriter:
     """Write the selected image list before rendering, then account for every upload."""
 
-    def __init__(self, mode, output, golden_root, prefix):
+    def __init__(self, mode, output, golden_root, prefix, cache_output_dir=None):
         self.mode = mode
         self.output = output
         self.golden_root = golden_root
         self.prefix = prefix
         self.pending = None
+        self.cache_path = cache_output_dir / "RadientRenderStateCache.bin" if cache_output_dir else None
+        self.cache_data = None
+        if self.cache_path:
+            # A failed run must not leave a previous build's cache available for packaging.
+            self.cache_path.unlink(missing_ok=True)
 
     def write_manifest(self, plan):
         if self.pending is not None or not plan:
@@ -43,7 +48,16 @@ class CaptureWriter:
             stream.write("\n")
         self.pending = pending
 
-    def write_image(self, name, data):
+    def write_artifact(self, name, data):
+        if self.cache_path and name == self.cache_path.name:
+            # Defer publishing the archive until the browser reports a successful run.
+            if self.pending is None or self.pending:
+                raise ValueError("Received render state cache before all captures")
+            if not data or self.cache_data is not None:
+                raise ValueError("Empty or duplicate render state cache")
+            self.cache_data = data
+            return
+
         difference = re.fullmatch(r"[A-Za-z0-9_]+/[A-Za-z0-9_]+_wgpu_diff\.png", name)
         if self.pending is None or not (difference or name in self.pending):
             raise ValueError(f"Unexpected capture: {name}")
@@ -59,11 +73,19 @@ class CaptureWriter:
             # An old PNG on disk is no evidence this invocation captured it.
             self.pending.remove(name)
 
-    def verify(self):
+    def finish(self):
         if self.pending is None:
             raise RuntimeError("Missing capture manifest")
         if self.pending:
             raise RuntimeError(f"Missing captures: {', '.join(self.pending)}")
+        if self.cache_path:
+            if self.cache_data is None:
+                raise RuntimeError("Missing render state cache")
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.cache_path.with_suffix(".bin.tmp")
+            temporary.write_bytes(self.cache_data)
+            temporary.replace(self.cache_path)
+            print(f"Saved render state cache: {self.cache_path} ({len(self.cache_data)} bytes)")
 
 
 def main():
@@ -74,6 +96,8 @@ def main():
     parser.add_argument("--reference-directory", type=Path, default=os.environ.get("RADIENT_BROWSER_TEST_REFERENCES"),
                         help="Reference image directory (defaults to <assets>/GoldenImages/Chrome/GLTF)")
     parser.add_argument("--output", type=Path, default=os.environ.get("RADIENT_BROWSER_TEST_OUTPUT", "BrowserRenderResults"))
+    parser.add_argument("--cache-output-dir", type=Path,
+                        help="Save RadientRenderStateCache.bin here after a successful run")
     parser.add_argument("--manifest", type=Path, default=ROOT / "Tests/RadientRenderTest/assets/RadientRenderTests.json")
     parser.add_argument("--filter", default="*", help="Optional case-name glob; all manifest entries run by default")
     parser.add_argument("--browser", default=os.environ.get("BINDINGS_TEST_BROWSER_EXECUTABLE"))
@@ -104,7 +128,7 @@ def main():
     references = (golden_root / prefix).resolve()
     if args.output == references:
         parser.error("--output and the reference directory must be different")
-    captures = CaptureWriter(args.golden_image_mode, args.output, golden_root, prefix)
+    captures = CaptureWriter(args.golden_image_mode, args.output, golden_root, prefix, args.cache_output_dir)
     compare = args.golden_image_mode != "update"
     roots = {"models": args.models, "assets": args.assets}
     if compare:
@@ -115,6 +139,7 @@ def main():
     config = {"manifest": json.loads(args.manifest.read_text(encoding="utf-8")),
               "filter": args.filter, "width": args.width, "height": args.height,
               "caseTimeout": args.case_timeout, "compare": compare,
+              "cacheName": captures.cache_path.name if captures.cache_path else None,
               "maxChannelError": args.max_channel_error, "maxBadPixelRatio": args.max_bad_pixel_ratio}
 
     def handle_post(handler):
@@ -133,7 +158,7 @@ def main():
                 if handler.path == "/capture-manifest":
                     captures.write_manifest(json.loads(data))
                 else:
-                    captures.write_image(handler.headers.get("X-Artifact-Name", ""), data)
+                    captures.write_artifact(handler.headers.get("X-Artifact-Name", ""), data)
             except (OSError, ValueError) as error:
                 print(f"Failed to save capture: {error}", file=sys.stderr)
                 handler.send_error(400, "Failed to save capture")
@@ -149,7 +174,7 @@ def main():
 
     status = run(args, extra_roots=roots, test_config=config, entry_point="/tests/run.mjs", handle_post=handle_post)
     if status == 0:
-        captures.verify()
+        captures.finish()
     return status
 
 

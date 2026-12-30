@@ -652,6 +652,16 @@ The browser test artifact contains the logs and `results.json` with capture,
 case, and total timings. A [separate comparison job](../../../Tests/README.md#comparing-ci-captures-again)
 checks the captured PNGs against the current references and uploads differences.
 
+The `Radient-Browser-GoldenImages` CTest exports the shared engine's render
+state cache once after all captures succeed. It writes
+`<build>/DiligentFX/Radient/bindings/javascript/generated/RadientRenderStateCache.bin`
+alongside the SDK. The archive contains the shaders and pipelines used by the
+rendered cases. Each run removes the previous archive before rendering.
+
+When invoking `run_render_tests.py` directly, pass `--cache-output-dir <directory>`
+to request an archive. Use a separate directory for filtered runs so a partial
+archive cannot replace the full build's cache.
+
 Use `--filter 'Animated*'` to narrow a local run. Set `--golden_image_mode`
 (also `--golden-image-mode` or `RADIENT_BROWSER_TEST_GOLDEN_IMAGE_MODE` for CTest)
 to select a [golden image mode](../../../Tests/README.md#radient-render-tests).

@@ -44,7 +44,12 @@ with tempfile.TemporaryDirectory() as directory:
             raise AssertionError(f"Duplicate capture was accepted: {duplicate}")
         assert not (path / "GoldenImages/manifest_chrome_wgpu.json").exists()
 
+    # A run without a cache destination only requires the selected PNGs.
     data = (path / "actual.png").read_bytes()
+    writer.write_manifest([image])
+    writer.write_artifact(image["path"], data)
+    writer.finish()
+
     old = (path / "different.png").read_bytes()
     for mode in ("compare", "update", "compare_update"):
         output = path / mode / "results"
@@ -52,7 +57,12 @@ with tempfile.TemporaryDirectory() as directory:
         reference = golden / "Chrome/GLTF" / image["path"]
         reference.parent.mkdir(parents=True)
         reference.write_bytes(old)
-        writer = CaptureWriter(mode, output, golden, Path("Chrome/GLTF"))
+        # Each mode must publish only the current run's cache, outside the golden images.
+        cache = path / mode / "generated" / "RadientRenderStateCache.bin"
+        cache.parent.mkdir()
+        cache.write_bytes(b"stale")
+        writer = CaptureWriter(mode, output, golden, Path("Chrome/GLTF"), cache.parent)
+        assert not cache.exists()
         writer.write_manifest([image])
         manifest = (output if mode == "compare" else golden) / "manifest_chrome_wgpu.json"
         expected = {**image, "path": "Chrome/GLTF/A/A_wgpu.png"}
@@ -60,17 +70,30 @@ with tempfile.TemporaryDirectory() as directory:
 
         # The reference file already exists, but no new capture has arrived.
         try:
-            writer.verify()
+            writer.finish()
         except RuntimeError as error:
             assert image["path"] in str(error)
         else:
             raise AssertionError("Missing capture was accepted")
-        writer.write_image(image["path"], data)
-        writer.verify()
+        writer.write_artifact(image["path"], data)
         assert reference.read_bytes() == (old if mode == "compare" else data)
         if mode != "update":
             assert (output / image["path"]).read_bytes() == data
-            writer.write_image("A/A_wgpu_diff.png", data)
+            writer.write_artifact("A/A_wgpu_diff.png", data)
             assert (output / "A/A_wgpu_diff.png").read_bytes() == data
             assert not (reference.parent / "A_wgpu_diff.png").exists()
-    print("PASS: browser capture manifests, missing images and all three golden image modes")
+
+        try:
+            writer.finish()
+        except RuntimeError as error:
+            assert "Missing render state cache" in str(error)
+        else:
+            raise AssertionError("Missing render state cache was accepted")
+
+        archive = b"\x00\x01\xffcache"
+        writer.write_artifact(cache.name, archive)
+        assert not cache.exists()
+        writer.finish()
+        assert cache.read_bytes() == archive
+        assert not any(golden.rglob(cache.name))
+    print("PASS: browser capture manifests, images and render state cache in all three golden image modes")

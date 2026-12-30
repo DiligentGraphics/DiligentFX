@@ -25,9 +25,10 @@ target_link_libraries(RadientBrowserRenderTest PRIVATE Diligent-TextureLoader)
 target_include_directories(RadientBrowserRenderTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(RadientBrowserRenderTest PROPERTIES OUTPUT_NAME RadientWasm)
 
+# Keep the cache with the production SDK, separate from the test module and reference images.
 add_test(NAME Radient-Browser-GoldenImages
     COMMAND "${RADIENT_BINDINGS_PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/run_render_tests.py"
-        --module "${RENDER_GENERATED}/Radient.mjs")
+        --module "${RENDER_GENERATED}/Radient.mjs" --cache-output-dir "${GENERATED}")
 set_tests_properties(Radient-Browser-GoldenImages PROPERTIES LABELS "Bindings;Browser;WebGPU;GoldenImages" TIMEOUT 7200)
 add_test(NAME Radient-Browser-ImageComparison
     COMMAND "${RADIENT_BINDINGS_PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_images.py"
