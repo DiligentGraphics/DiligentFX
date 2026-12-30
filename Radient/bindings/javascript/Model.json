@@ -5,6 +5,11 @@
     "headers": ["Radient/bindings/javascript/BrowserNative.h"]
   },
   "declarations": {
+    "Diligent::RadientBrowserEngineCreateInfo": {
+      "fields": {
+        "pRenderStateCacheData": {"length": "RenderStateCacheSize"}
+      }
+    },
     "Diligent::PresentRadientFrame": {
       "parameters": {
         "ppTargets": {"length": "TargetCount"}

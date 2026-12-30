@@ -28,11 +28,15 @@
 #include "Errors.hpp"
 #include "RefCntAutoPtr.hpp"
 
+#if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+#    include "RenderStateCache.h"
+#endif
+
 #if WEBGPU_SUPPORTED
 #    include "EngineFactoryWebGPU.h"
 #    if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
 #        include "ArchiverFactoryLoader.h"
-#        include "RenderStateCache.h"
+#        include "DataBlobImpl.hpp"
 #    endif
 #    include <webgpu/webgpu.h>
 #    include <emscripten/em_js.h>
@@ -53,6 +57,30 @@ EM_JS(bool, IsRadientCanvasAvailable, (const char* selector), {
 
 namespace Diligent
 {
+
+#if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+// Version of the browser's cache contents, independent of Core's archive format.
+static constexpr Uint32 RenderStateCacheContentVersion = 1;
+
+#    if WEBGPU_SUPPORTED
+static bool LoadBrowserRenderStateCache(IRenderStateCache& Cache, const RadientBrowserEngineCreateInfo& CreateInfo)
+{
+    try
+    {
+        // The binding releases its temporary span on return. Load retains the
+        // native blob, so the cache needs no further copy of the archive.
+        const RefCntAutoPtr<DataBlobImpl> pData = DataBlobImpl::Create(CreateInfo.RenderStateCacheSize, CreateInfo.pRenderStateCacheData);
+        return pData && Cache.Load(pData, RenderStateCacheContentVersion);
+    }
+    catch (...)
+    {
+        // An exception while indexing the archive may leave partial entries.
+        Cache.Reset();
+        return false;
+    }
+}
+#    endif
+#endif
 
 RADIENT_STATUS CreateRadientBrowserEngine(const RadientBrowserEngineCreateInfo& CreateInfo,
                                           IRadientEngine**                      ppEngine)
@@ -111,19 +139,79 @@ RADIENT_STATUS CreateRadientBrowserEngine(const RadientBrowserEngineCreateInfo& 
     CI.Backend.pDevice           = pDevice;
     CI.Backend.pImmediateContext = pContext;
 #    if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+    if ((CreateInfo.pRenderStateCacheData == nullptr) != (CreateInfo.RenderStateCacheSize == 0))
+    {
+        LOG_ERROR_MESSAGE("Render state cache data and a nonzero byte count must be supplied together.");
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+
     const RenderStateCacheCreateInfo CacheCI{pDevice, LoadAndGetArchiverFactory(), RENDER_STATE_CACHE_LOG_LEVEL_DISABLED};
     RefCntAutoPtr<IRenderStateCache> pStateCache;
     CreateRenderStateCache(CacheCI, &pStateCache);
     if (!pStateCache)
     {
-        LOG_ERROR_MESSAGE("Failed to create the render state cache for the Radient browser engine.");
-        return RADIENT_STATUS_FAILED;
+        LOG_WARNING_MESSAGE("Failed to create the render state cache. Continuing without caching.");
+    }
+    else if (CreateInfo.pRenderStateCacheData != nullptr && !LoadBrowserRenderStateCache(*pStateCache, CreateInfo))
+    {
+        LOG_WARNING_MESSAGE("Failed to load the render state cache. Starting with an empty cache.");
     }
     CI.Backend.pStateCache = pStateCache;
+#    else
+    if (CreateInfo.pRenderStateCacheData != nullptr || CreateInfo.RenderStateCacheSize != 0)
+    {
+        LOG_WARNING_MESSAGE("Ignoring the render state cache because this build lacks archiver support.");
+    }
 #    endif
     return CreateRadientEngine(CI, ppEngine);
 #else
     LOG_ERROR_MESSAGE("Creating a Radient browser engine requires a Wasm build with WebGPU support.");
+    return RADIENT_STATUS_UNSUPPORTED;
+#endif
+}
+
+RADIENT_STATUS ExportRadientRenderStateCache(IRadientEngine* pEngine, IRadientDataBlob** ppBlob)
+{
+    if (ppBlob == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+    *ppBlob = nullptr;
+    if (pEngine == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+#if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+    RefCntAutoPtr<IRadientBackend> pBackend;
+    const RADIENT_STATUS           Status = pEngine->GetBackend(&pBackend);
+    if (RADIENT_FAILED(Status))
+        return Status;
+
+    IRenderStateCache* const pStateCache = pBackend->GetNativeRenderStateCache();
+    if (pStateCache == nullptr)
+        return RADIENT_STATUS_UNSUPPORTED;
+
+    RefCntAutoPtr<IDataBlob> pData;
+    const Bool               Serialized = pStateCache->WriteToBlob(RenderStateCacheContentVersion, &pData);
+    if (!Serialized || !pData)
+    {
+        LOG_ERROR_MESSAGE("Failed to serialize the Radient browser render state cache.");
+        return RADIENT_STATUS_FAILED;
+    }
+
+    // Transfer the archive's reference to the read-only binding wrapper.
+    // JavaScript copies the bytes out of Wasm before releasing the wrapper.
+    RadientDataBlobCreateInfo BlobCI;
+    BlobCI.Size      = pData->GetSize();
+    BlobCI.pData     = pData->GetConstDataPtr();
+    BlobCI.pUserData = pData.RawPtr();
+    BlobCI.OnDestroy = [](void* pUserData) {
+        static_cast<IDataBlob*>(pUserData)->Release();
+    };
+    const RADIENT_STATUS Result = CreateRadientDataBlob(BlobCI, RADIENT_DATA_BLOB_STORAGE_MODE_REFERENCE, ppBlob);
+    if (RADIENT_SUCCEEDED(Result))
+    {
+        pData.Detach();
+    }
+    return Result;
+#else
     return RADIENT_STATUS_UNSUPPORTED;
 #endif
 }

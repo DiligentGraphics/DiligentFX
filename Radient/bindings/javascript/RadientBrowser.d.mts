@@ -7,6 +7,11 @@ export interface BrowserOptions {
     engineCreateInfo?: RadientEngineCreateInfo;
     /** Shader workers default to one fewer than the logical processor count, clamped to 1-8. Zero selects this default. */
     shaderWorkerCount?: number;
+    /**
+     * Trusted archive from the same SDK build. If the archive is empty or
+     * rejected, the engine starts with an empty cache.
+     */
+    renderStateCache?: Uint8Array;
     powerPreference?: GPUPowerPreference;
     forceFallbackAdapter?: boolean;
 }
@@ -44,6 +49,12 @@ export interface RadientBrowser {
      * Pass each canvas target used by the batch exactly once. Omit targets for offscreen work.
      */
     present(...targets: RadientCanvasRenderTarget[]): void;
+    /**
+     * Return an independent copy of the loaded and newly created shaders and pipelines.
+     * Call between frames after compilation finishes. Serialization is synchronous.
+     * Throws if the engine has no render state cache.
+     */
+    exportRenderStateCache(): Uint8Array;
     /** Stop uploads and release the engine/device after disposing application objects. */
     dispose(): void;
 }

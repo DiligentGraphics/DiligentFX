@@ -41,6 +41,12 @@ struct RadientBrowserEngineCreateInfo
 
     /// Number of shader compilation workers for the WebGPU device.
     Uint32 NumShaderCompilationThreads DEFAULT_INITIALIZER(0);
+
+    /// Optional archive from ExportRadientRenderStateCache. Provide both data and
+    /// a nonzero size, or neither. The engine copies the bytes during creation
+    /// and ignores rejected archive contents.
+    const void* pRenderStateCacheData DEFAULT_INITIALIZER(nullptr);
+    Uint32 RenderStateCacheSize       DEFAULT_INITIALIZER(0);
 };
 typedef struct RadientBrowserEngineCreateInfo RadientBrowserEngineCreateInfo;
 
@@ -48,6 +54,11 @@ typedef struct RadientBrowserEngineCreateInfo RadientBrowserEngineCreateInfo;
 /// positive and fit in the module's available preloaded workers.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientBrowserEngine)(const RadientBrowserEngineCreateInfo REF CreateInfo,
                                                                     IRadientEngine**                         ppEngine);
+
+/// Serializes loaded and newly created render states into a read-only blob.
+/// Call between frames after pending shader and pipeline creation has finished.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ExportRadientRenderStateCache)(IRadientEngine*    pEngine,
+                                                                       IRadientDataBlob** ppBlob);
 
 /// Creates a render target for the canvas temporarily registered by RadientBrowser.mjs.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientCanvasRenderTarget)(IRadientEngine*        pEngine,

@@ -137,6 +137,10 @@ class RadientGenerationTest(unittest.TestCase):
         self.assertIn("export interface RadientBrowserEngineCreateInfo {", types)
         self.assertIn("Engine?: RadientEngineCreateInfo;", types)
         self.assertIn("NumShaderCompilationThreads?: number;", types)
+        # Import through a call-scoped byte span and export an owned, read-only blob.
+        self.assertIn("pRenderStateCacheData?: Uint8Array | null;", types)
+        self.assertIn("RenderStateCacheSize?: number;", types)
+        self.assertIn("ExportRadientRenderStateCache(pEngine: IRadientEngine): Result<IRadientDataBlob | null>", types)
         self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientBrowserEngineCreateInfo): "
                       "Result<IRadientEngine | null>", types)
         self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, "

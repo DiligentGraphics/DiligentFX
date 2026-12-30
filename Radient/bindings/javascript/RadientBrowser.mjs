@@ -1,4 +1,5 @@
 import createRadient from "./Radient.mjs";
+import {byteArray} from "./byte_access.mjs";
 
 // Match the optional WebGPU capabilities enabled by Diligent's browser samples.
 const optionalFeatures = [
@@ -23,7 +24,7 @@ function workerCount(name, requested, automatic) {
 
 /** Create a GPU-backed Radient engine in a new Wasm module. */
 export default async function createRadientBrowser({
-    moduleOptions = {}, engineCreateInfo = {}, shaderWorkerCount,
+    moduleOptions = {}, engineCreateInfo = {}, shaderWorkerCount, renderStateCache,
     powerPreference = "high-performance", forceFallbackAdapter = false,
     __prepareDevice,
 } = {}) {
@@ -33,6 +34,7 @@ export default async function createRadientBrowser({
     if (!navigator.gpu) {
         throw new Error("WebGPU is unavailable in this browser");
     }
+    const cache = renderStateCache === undefined ? undefined : byteArray(renderStateCache);
     // Resolve both pools before loading Wasm. Native shutdown joins them
     // synchronously, even if canvas setup fails in the same event-loop turn.
     const reported = navigator.hardwareConcurrency;
@@ -78,6 +80,8 @@ export default async function createRadientBrowser({
         const result = api.CreateRadientBrowserEngine({
             Engine: {...engineCreateInfo, WorkerThreadCount: assetWorkers},
             NumShaderCompilationThreads: shaderWorkers,
+            pRenderStateCacheData: cache ?? null,
+            RenderStateCacheSize: cache?.byteLength ?? 0,
         });
         check(result.status, "Creating the WebGPU engine");
         engine = result.value;
@@ -124,6 +128,21 @@ export default async function createRadientBrowser({
                 check(api.ResizeRadientCanvas(target, width, height), "Resizing the canvas");
             };
             return target;
+        },
+        exportRenderStateCache() {
+            alive();
+            const archive = api.ExportRadientRenderStateCache(engine);
+            check(archive.status, "Exporting the render state cache");
+            let reader;
+            try {
+                const access = archive.value.BeginRead();
+                check(access.status, "Reading the render state cache");
+                reader = access.value;
+                return reader.toUint8Array();
+            } finally {
+                reader?.dispose();
+                archive.value.dispose();
+            }
         },
         updateGPUResources(flushContext) {
             alive();

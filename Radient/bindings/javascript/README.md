@@ -505,6 +505,29 @@ and multi-canvas presentation, resizing an existing target, and shutdown. This
 test requires a working browser WebGPU adapter and fails if one is unavailable.
 The golden-image suite below covers rendered glTF scenes.
 
+### Render state cache
+
+Pass a trusted `Uint8Array` from the same Radient build as `renderStateCache`
+when creating a browser. The engine copies the archive during initialization.
+If the archive is missing, empty, corrupt, or incompatible, the engine starts
+with an empty cache and collects shaders and pipelines as it renders. A later
+export can replace the saved archive.
+
+If cache creation fails, rendering continues without caching and
+`exportRenderStateCache()` throws.
+
+```js
+const browser = await createRadientBrowser({renderStateCache: savedBytes});
+// Render the desired scenes and wait for pending pipelines to become ready.
+const updatedBytes = browser.exportRenderStateCache();
+```
+
+The returned `Uint8Array` contains the imported shaders and pipelines together
+with newly cached ones. It remains valid after `browser.dispose()`. Export is
+synchronous and can wait for compilation. Call it between frames at an
+occasional checkpoint. The application controls storage and should discard
+saved archives when updating the SDK.
+
 ### Texture previews
 
 `renderer.RenderTexture()` draws a filterable 2D texture asset from the same

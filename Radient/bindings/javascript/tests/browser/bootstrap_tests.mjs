@@ -186,6 +186,35 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
     }
 }
 
+// Exercise the same texture shaders, pipeline and pixel readback in two independent engines.
+async function drawCachedPreview(browser, assert) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 48;
+    canvas.height = 32;
+    const target = browser.createCanvasRenderTarget(canvas, {enableCapture: true});
+    let renderer;
+    try {
+        const result = browser.engine.CreateRenderer({});
+        renderer = result.value;
+        assert.equal(result.status, browser.api.RADIENT_STATUS.RADIENT_STATUS_OK);
+        const texture = await checkTexturePreview(browser, renderer, target, assert);
+        texture.dispose();
+    } finally {
+        renderer?.dispose();
+        target.dispose();
+    }
+}
+
+// The first draw must add render states to the initially empty archive.
+async function populateRenderStateCache(browser, assert) {
+    const emptySize = browser.exportRenderStateCache().byteLength;
+    await drawCachedPreview(browser, assert);
+    const cache = browser.exportRenderStateCache();
+    assert.ok(cache instanceof Uint8Array);
+    assert.ok(cache.byteLength > emptySize, "The preview did not add any render states to the cache");
+    return cache;
+}
+
 export function registerTests({test, assert, wasm: standalone}) {
     test("WebGPU startup retries a cancelled device request and a missing adapter but propagates other errors", async t => {
         const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
@@ -389,6 +418,81 @@ export function registerTests({test, assert, wasm: standalone}) {
         // The first engine consumed all preloaded workers.
         checkFailure({Engine: {WorkerThreadCount: 3}, NumShaderCompilationThreads: 2}, RADIENT_STATUS_INVALID_OPERATION,
             "5 workers", "3 for assets", "2 for shader compilation", "0 preloaded workers");
+    });
+
+    // Use a fresh module so both workers are available when the raw factory checks the cache descriptor.
+    test("The raw browser factory rejects a cache size without data", async t => {
+        const {default: createRadient} = await import("/generated/Radient.mjs");
+        const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
+        const browser = await createTestBrowser({engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1});
+        t.after(() => browser.dispose());
+        const raw = await createRadient({
+            preinitializedWebGPUDevice: browser.device,
+            radientWorkerCount: 2,
+            onRuntimeInitialized() { t.after(() => this.PThread.terminateAllThreads()); },
+        });
+        const result = raw.CreateRadientBrowserEngine({
+            Engine: {WorkerThreadCount: 1}, NumShaderCompilationThreads: 1,
+            pRenderStateCacheData: null, RenderStateCacheSize: 32,
+        });
+        result.value?.dispose();
+        assert.equal(result.status, browser.api.RADIENT_STATUS.RADIENT_STATUS_INVALID_ARGUMENT);
+        assert.equal(result.value, null);
+    });
+
+    // A restored archive must already contain the first engine's work before drawing again.
+    test("WebGPU exports and restores a render state cache across fresh engines", async () => {
+        const {default: createBrowser} = await import("./render/create_test_browser.mjs");
+        const options = {engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1};
+        const cold = await createBrowser({...options, renderStateCache: new Uint8Array()});
+        let cache;
+        try {
+            cache = await populateRenderStateCache(cold, assert);
+        } finally {
+            cold.dispose();
+        }
+        assert.throws(() => cold.exportRenderStateCache(), Error);
+
+        const warm = await createBrowser({...options, renderStateCache: cache});
+        try {
+            cache.fill(0); // The engine owns its copy independently of JavaScript.
+            assert.equal(warm.exportRenderStateCache().byteLength, cache.byteLength);
+            await drawCachedPreview(warm, assert);
+            assert.equal(warm.exportRenderStateCache().byteLength, cache.byteLength);
+        } finally {
+            warm.dispose();
+        }
+    });
+
+    // A caller passing the wrong JavaScript type still gets a diagnostic before GPU setup.
+    test("WebGPU requires a Uint8Array for the render state cache", async t => {
+        const {default: createBrowser} = await import("/generated/RadientBrowser.mjs");
+        const resources = trackInitializationResources(t);
+        const result = await createBrowser({renderStateCache: {}}).catch(error => error);
+        result.dispose?.();
+        assert.ok(result instanceof TypeError);
+        assert.equal(resources.devices.length, 0);
+    });
+
+    // A rejected archive must leave a usable cache for newly rendered content.
+    test("WebGPU populates a fresh cache after rejecting invalid archive data", async t => {
+        const {default: createBrowser} = await import("./render/create_test_browser.mjs");
+        const resources = trackInitializationResources(t);
+        const messages = [];
+        const log = message => messages.push(message);
+        const browser = await createBrowser({
+            engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1,
+            renderStateCache: new Uint8Array(32),
+            moduleOptions: {print: log, printErr: log},
+        });
+        try {
+            assert.ok(messages.some(line => line.includes("Starting with an empty cache")));
+            await populateRenderStateCache(browser, assert);
+        } finally {
+            browser.dispose();
+        }
+        assert.equal(resources.workers.size, 0);
+        assert.equal(resources.destroyedDevices.size, resources.devices.length);
     });
 
     test("WebGPU engine presents without a canvas, presents multiple canvases, and reuses targets", async t => {
