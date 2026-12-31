@@ -117,6 +117,9 @@ public final class RendererTest {
                     () -> equal(Fixtures.number("renderer.ssaoRadius"), f.snapshot().SSAO.EffectRadius));
 
                 RadientSSRDesc ssr = new RadientSSRDesc();
+                equal(false, ssr.HalfResolution);
+                ssr.HalfResolution = true;
+                effect(ssr, f.view::SetSSR, () -> equal(true, f.snapshot().SSR.HalfResolution));
                 ssr.Enabled = true;
                 ssr.MaxTraversalIntersections = Fixtures.integer("renderer.ssrIntersections");
                 effect(ssr, f.view::SetSSR,

@@ -936,6 +936,7 @@
     "Diligent::RadientSSRDesc::DepthBufferThickness": {"default": "0.025f", "kind": "field", "type": "float:32"},
     "Diligent::RadientSSRDesc::Enabled": {"default": "False", "kind": "field", "type": "bool:8"},
     "Diligent::RadientSSRDesc::GGXImportanceSampleBias": {"default": "0.3f", "kind": "field", "type": "float:32"},
+    "Diligent::RadientSSRDesc::HalfResolution": {"default": "False", "kind": "field", "type": "bool:8"},
     "Diligent::RadientSSRDesc::MaxTraversalIntersections": {"default": "128", "kind": "field", "type": "uint:32"},
     "Diligent::RadientSSRDesc::MostDetailedMip": {"default": "0", "kind": "field", "type": "uint:32"},
     "Diligent::RadientSSRDesc::RoughnessThreshold": {"default": "0.2f", "kind": "field", "type": "float:32"},

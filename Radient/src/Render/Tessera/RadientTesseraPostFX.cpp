@@ -164,22 +164,23 @@ RADIENT_STATUS RadientTesseraPostFX::ExecuteSurfaceFX(
     if (!m_SurfacePipeline.IsEnabled() || pDeviceContext == nullptr)
         return RADIENT_STATUS_OK;
 
-    // Seed opaque history after a reset. Otherwise reuse the depth saved before transparency.
-    const bool ResetOpaqueHistory = ResetTemporalHistory || !m_HasOpaqueDepthHistory;
-    m_HasOpaqueDepthHistory       = false;
-    EnsureResources(pDeviceContext, FrameTargets, m_SurfaceResources, ResetOpaqueHistory ? FrameTargets.GetDepthSRV() : nullptr);
+    // Half-resolution SSR keeps its own depth history in the previous receiver guide.
+    const bool NeedsDepthHistory = (m_SurfaceResources & PostFXContext::RESOURCE_PREVIOUS_DEPTH) != 0;
+    const bool SeedDepthHistory  = NeedsDepthHistory && (ResetTemporalHistory || !m_HasOpaqueDepthHistory);
+    m_HasOpaqueDepthHistory      = false;
+    EnsureResources(pDeviceContext, FrameTargets, m_SurfaceResources, SeedDepthHistory ? FrameTargets.GetDepthSRV() : nullptr);
 
     const RADIENT_STATUS SurfaceFXStatus = m_SurfacePipeline.Execute(
-        pDeviceContext, GetActiveContext(), FrameTargets, ResetOpaqueHistory);
+        pDeviceContext, GetActiveContext(), FrameTargets, ResetTemporalHistory || SeedDepthHistory);
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return SurfaceFXStatus;
 
-    // Capture before transparency overwrites depth. The reset copy already contains this frame's depth.
-    if (!ResetOpaqueHistory)
+    // Capture before transparency overwrites depth unless we already seeded it this frame.
+    if (NeedsDepthHistory && !SeedDepthHistory)
     {
         m_pContext->StoreDepthHistory(pDeviceContext, FrameTargets.GetDepthSRV());
     }
-    m_HasOpaqueDepthHistory = m_pContext->IsPSOsReady();
+    m_HasOpaqueDepthHistory = NeedsDepthHistory && m_pContext->IsPSOsReady();
     if (!m_UseIntermediateColor)
         return SurfaceFXStatus;
 

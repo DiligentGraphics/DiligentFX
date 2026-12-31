@@ -57,6 +57,7 @@ protected:
     static IRadientView*         GetView();
 
     void RenderSSAO(bool HalfResolution);
+    void RenderSSR(bool HalfResolution);
 };
 
 // TEST_F uses the fixture token as the suite name. This alias lets regular and

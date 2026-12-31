@@ -423,6 +423,9 @@ struct RadientSSRDesc
     /// Enables screen-space reflections.
     Bool Enabled DEFAULT_INITIALIZER(False);
 
+    /// Compute reflections at half the view width and height, then upsample to full resolution.
+    Bool HalfResolution DEFAULT_INITIALIZER(False);
+
     /// Depth comparison tolerance used when accepting ray intersections, in the [0, 1] range.
     Float32 DepthBufferThickness DEFAULT_INITIALIZER(0.025f);
 
@@ -455,6 +458,7 @@ struct RadientSSRDesc
     constexpr bool operator==(const RadientSSRDesc& Rhs) const
     {
         return Enabled == Rhs.Enabled &&
+            HalfResolution == Rhs.HalfResolution &&
             DepthBufferThickness == Rhs.DepthBufferThickness &&
             RoughnessThreshold == Rhs.RoughnessThreshold &&
             MostDetailedMip == Rhs.MostDetailedMip &&

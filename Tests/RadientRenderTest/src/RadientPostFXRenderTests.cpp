@@ -796,7 +796,7 @@ TEST_F(RadientRender, SSAO_HalfResolution)
     RenderSSAO(true);
 }
 
-TEST_F(RadientRender, SSR)
+void RadientRenderTestFixture::RenderSSR(bool HalfResolution)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
 
@@ -1060,6 +1060,7 @@ TEST_F(RadientRender, SSR)
     ViewDesc.ToneMapping.Mode             = RADIENT_TONE_MAPPING_MODE_NONE;
     ViewDesc.TemporalAntiAliasing.Enabled = False;
     ViewDesc.SSR.Enabled                  = True;
+    ViewDesc.SSR.HalfResolution           = HalfResolution;
     ViewDesc.SSR.RoughnessThreshold       = 0.7f;
 
     double Time = 0.0;
@@ -1095,6 +1096,16 @@ TEST_F(RadientRender, SSR)
     }
 
     Capture.Capture(pTestingSwapChain);
+}
+
+TEST_F(RadientRender, SSR)
+{
+    RenderSSR(false);
+}
+
+TEST_F(RadientRender, SSR_HalfResolution)
+{
+    RenderSSR(true);
 }
 
 } // namespace Testing

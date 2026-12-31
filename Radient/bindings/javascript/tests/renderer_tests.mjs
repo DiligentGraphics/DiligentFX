@@ -95,6 +95,7 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
                 "TemporalStabilityFactor", data.number("renderer.taaStability")],
             ["SSAO", {Enabled: true, EffectRadius: data.number("renderer.ssaoRadius")},
                 "EffectRadius", data.number("renderer.ssaoRadius")],
+            ["SSR", {HalfResolution: true}, "HalfResolution", true],
             ["SSR", {Enabled: true, MaxTraversalIntersections: data.number("renderer.ssrIntersections")},
                 "MaxTraversalIntersections", data.number("renderer.ssrIntersections")],
             ["DepthOfField", {Enabled: true, BokehKernelRingCount: data.number("renderer.dofRings")},

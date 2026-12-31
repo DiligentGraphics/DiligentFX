@@ -2067,6 +2067,7 @@ TEST(RadientRendererTest, CreateView)
 
     const RadientSSRDesc& DefaultSSR = pView->GetDesc().SSR;
     EXPECT_EQ(DefaultSSR.Enabled, False);
+    EXPECT_EQ(DefaultSSR.HalfResolution, False);
     EXPECT_EQ(DefaultSSR.DepthBufferThickness, 0.025f);
     EXPECT_EQ(DefaultSSR.RoughnessThreshold, 0.2f);
     EXPECT_EQ(DefaultSSR.MostDetailedMip, 0u);
@@ -2092,6 +2093,14 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(pView->SetSSR(SSR), RADIENT_STATUS_OK);
     EXPECT_EQ(pView->GetDesc().SSR, SSR);
     EXPECT_EQ(pView->SetSSR(SSR), RADIENT_STATUS_NO_CHANGE);
+
+    for (Bool HalfResolution : {True, False})
+    {
+        SSR.HalfResolution = HalfResolution;
+        EXPECT_EQ(pView->SetSSR(SSR), RADIENT_STATUS_OK);
+        EXPECT_EQ(pView->GetDesc().SSR.HalfResolution, HalfResolution);
+        EXPECT_EQ(pView->SetSSR(SSR), RADIENT_STATUS_NO_CHANGE);
+    }
 
     const RadientDepthOfFieldDesc& DefaultDepthOfField = pView->GetDesc().DepthOfField;
     EXPECT_EQ(DefaultDepthOfField.Enabled, False);
