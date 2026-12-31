@@ -42,6 +42,22 @@ belong to one package version. Do not bundle or transform the copied files.
 Serve `.wasm` as `application/wasm` and `.mjs` as JavaScript. Version the asset
 URL when upgrading, so cached files from different releases cannot be mixed.
 
+The published SDK includes `RadientRenderStateCache.bin` alongside the Wasm
+module. To reuse the shaders and pipelines from the golden-image suite, fetch
+the archive from the same deployment and pass its bytes to the browser factory.
+The download is optional. The browser can start with an empty cache if it fails.
+
+```ts
+const assetBaseURL = new URL("/radient/", location.href);
+const renderStateCache = await fetch(new URL("RadientRenderStateCache.bin", assetBaseURL))
+    .then(async response => response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined)
+    .catch(() => undefined);
+const browser = await createRadientBrowser({assetBaseURL, renderStateCache});
+```
+
+`browser.exportRenderStateCache()` returns the imported states together with
+new shaders and pipelines. Use saved archives only with the matching SDK build.
+
 Hosting requires HTTPS (localhost works for development), WebGPU, and these
 response headers:
 

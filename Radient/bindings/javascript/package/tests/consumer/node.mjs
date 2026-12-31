@@ -8,6 +8,8 @@ assert.deepEqual(Object.keys(packageExports), ["default"]);
 // Exercise package exports and the copied runtime without a browser or bundler.
 const assetBaseURL = new URL("./public/radient/", import.meta.url);
 const info = JSON.parse(await readFile(new URL("./node_modules/@diligentgraphics/radient/build-info.json", import.meta.url)));
+// A missing cache must fail even if assembly also omitted its checksum.
+assert.ok(info.runtimeSHA256["RadientRenderStateCache.bin"], "Missing render state cache checksum");
 for (const [name, hash] of Object.entries(info.runtimeSHA256)) {
     const bytes = await readFile(new URL(name, assetBaseURL));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), hash, name);

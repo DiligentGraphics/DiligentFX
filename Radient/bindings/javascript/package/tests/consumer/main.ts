@@ -1,4 +1,4 @@
-import loadRadient, {type NativeObject, type IRadientAsset} from "@diligentgraphics/radient";
+import loadRadient, {type NativeObject, type IRadientAsset, type IRadientSceneAsset} from "@diligentgraphics/radient";
 import createRadientBrowser from "@diligentgraphics/radient/browser";
 
 const config = JSON.parse(document.querySelector("#config")!.textContent!);
@@ -34,25 +34,45 @@ await test("installed root export initializes and creates an owning blob", async
     } finally { wasm.PThread.terminateAllThreads(); }
 });
 
-await test("installed browser export imports local/network GLTF and submits WebGPU frames", async () => {
+async function bytes(url: URL | string) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status} loading ${url}`);
+    return new Uint8Array(await response.arrayBuffer());
+}
+
+// A rejected archive falls back to an empty cache, which still has a serialized header.
+async function emptyCacheSize() {
+    const browser = await createRadientBrowser({assetBaseURL, engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1});
+    try {
+        return browser.exportRenderStateCache().byteLength;
+    } finally {
+        browser.dispose();
+    }
+}
+
+// Load the packaged archive in the same WebGPU engine that exercises both scene imports.
+await test("installed browser loads the packaged cache, renders local/network GLTF and extends the cache", async () => {
     const base = config.test.networkBase;
-    const bytes = async (path: string) => {
-        const response = await fetch(base + path);
-        if (!response.ok) throw new Error(`Fixture HTTP ${response.status}`);
-        return new Uint8Array(await response.arrayBuffer());
-    };
+    const renderStateCache = await bytes(new URL("RadientRenderStateCache.bin", assetBaseURL));
+    if (!renderStateCache.byteLength) throw new Error("Empty packaged render state cache");
+    const emptySize = await emptyCacheSize();
     // Use the shared HTTP fixture bytes for local-file loading as well.
     const files = Object.fromEntries(await Promise.all(["scene.gltf", "mesh.bin", "image.tga"].map(async name =>
-        [`/local/${name}`, await bytes(`/model/${name}`)])));
+        [`/local/${name}`, await bytes(`${base}/model/${name}`)])));
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 64;
     document.body.append(canvas);
-    const browser = await createRadientBrowser({assetBaseURL, moduleOptions: {files}});
+    const browser = await createRadientBrowser({assetBaseURL, renderStateCache, moduleOptions: {files}});
     const owned: NativeObject[] = [];
     const keep = <T extends NativeObject>(object: T): T => { owned.push(object); return object; };
     const errors: string[] = [];
     browser.device.addEventListener("uncapturederror", event => errors.push(event.error.message));
     try {
+        // Re-serialization can reorder resources and change padding even when every record is preserved.
+        const loadedSize = browser.exportRenderStateCache().byteLength;
+        if (loadedSize <= emptySize) {
+            throw new Error("The browser did not load the packaged render state cache");
+        }
         const {api, engine} = browser;
         const renderer = keep(value(engine.CreateRenderer({})));
         const target = keep(browser.createCanvasRenderTarget(canvas));
@@ -63,6 +83,12 @@ await test("installed browser export imports local/network GLTF and submits WebG
         const camera = value(writer.CreateEntity({Transform: {Position: {x: 0, y: 0, z: 3}}}));
         check(writer.SetCamera(camera, {ClippingRange: {x: 0.1, y: 100}}));
         check(view.SetCamera(camera));
+        async function present() {
+            browser.present(target);
+            await browser.device.queue.onSubmittedWorkDone();
+            await delay();
+            if (errors.length) throw new Error(errors.join("\n"));
+        }
         let frame = 0;
         async function renderUntilReady(asset: IRadientAsset) {
             const deadline = performance.now() + 45000;
@@ -74,13 +100,26 @@ await test("installed browser export imports local/network GLTF and submits WebG
                 let rendered: number;
                 try { rendered = check(renderer.Render({pView: view})); }
                 finally { check(renderer.EndFrame()); }
-                browser.present(target);
-                await browser.device.queue.onSubmittedWorkDone();
-                await delay();
-                if (errors.length) throw new Error(errors.join("\n"));
+                await present();
                 if (imported === 0 && loaded === 0 && begun === 0 && rendered === 0) break;
                 if (performance.now() > deadline) throw new Error("Import/render timed out");
             }
+        }
+        // Exercise a texture preview pipeline outside the golden suite, even if all scene shaders hit.
+        async function renderPreview(asset: IRadientSceneAsset) {
+            const [texture] = value(asset.GetTextures(0, 1)).ppTextures;
+            if (!texture) throw new Error("Missing fixture texture");
+            const preview = {pTexture: keep(texture), pRenderTarget: target};
+            const deadline = performance.now() + 15000;
+            for (;;) {
+                browser.updateGPUResources(true);
+                const status = check(renderer.RenderTexture(preview));
+                if (status === api.RADIENT_STATUS.RADIENT_STATUS_OK) break;
+                if (status !== api.RADIENT_STATUS.RADIENT_STATUS_PENDING) throw new Error(`Unexpected preview status ${status}`);
+                if (performance.now() > deadline) throw new Error("Texture preview timed out");
+                await delay();
+            }
+            await present();
         }
         for (const uri of ["/local/scene.gltf", base + "/entry.glb"]) {
             const previousRoots = scene.GetRootEntityCount();
@@ -91,6 +130,10 @@ await test("installed browser export imports local/network GLTF and submits WebG
                 value(scene.GetChildCount(imported.RootEntity)) === 0) {
                 throw new Error("Scene hierarchy was not instantiated");
             }
+            if (uri === "/local/scene.gltf") await renderPreview(asset);
+        }
+        if (browser.exportRenderStateCache().byteLength <= loadedSize) {
+            throw new Error("The exported cache is missing newly rendered states");
         }
         target.resize(80, 48);
         if (target.GetSize().Width !== 80) throw new Error("Canvas resize failed");

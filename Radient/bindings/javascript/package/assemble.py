@@ -15,6 +15,7 @@ RUNTIME_FILES = (
     "Radient.mjs", "Radient.d.mts", "RadientWasm.mjs", "RadientWasm.wasm",
     "runtime.mjs", "byte_access.mjs", "RadientBrowser.mjs", "RadientBrowser.d.mts",
 )
+RENDER_STATE_CACHE = "RadientRenderStateCache.bin"
 PACKAGE_FILES = ("package.json", "package-lock.json", "README.md", "copy-assets.mjs",
                  "index.mts", "browser.mts", "runtime-loader.mts", "tsconfig.json")
 
@@ -111,27 +112,40 @@ def compile_loaders(output):
                    cwd=output, check=True)
 
 
-def assemble(build, output, version):
+def runtime_files(generated, *, skip_render_state_cache=False):
+    for name in RUNTIME_FILES:
+        if not (generated / name).is_file():
+            raise ValueError(f"Missing {name}; build RadientWasm before assembling")
+    runtime = list(RUNTIME_FILES) + [p.name for p in generated.glob("RadientWasm.worker.*")]
+    if not skip_render_state_cache:
+        archive = generated / RENDER_STATE_CACHE
+        if not archive.is_file() or archive.stat().st_size == 0:
+            raise ValueError(f"Missing or empty {RENDER_STATE_CACHE}. Run Radient-Browser-GoldenImages "
+                             "before assembly or use --skip-render-state-cache for local development.")
+        runtime.append(RENDER_STATE_CACHE)
+    return runtime
+
+
+def assemble(build, output, version, *, skip_render_state_cache=False):
     cache = read_cache(build)
     if output.exists():
         raise ValueError(f"Package output must not already exist: {output}")
     generated = build / "DiligentFX/Radient/bindings/javascript/generated"
-    for name in RUNTIME_FILES:
-        if not (generated / name).is_file():
-            raise ValueError(f"Missing {name}; build RadientWasm before assembling")
+    runtime = runtime_files(generated, skip_render_state_cache=skip_render_state_cache)
     # Require a fresh directory: stale files must not silently enter an SDK release.
     output.mkdir(parents=True, exist_ok=False)
     dist = output / "dist"
     dist.mkdir()
     for name in PACKAGE_FILES:
         shutil.copyfile(HERE / name, output / name)
-    runtime = list(RUNTIME_FILES) + [p.name for p in generated.glob("RadientWasm.worker.*")]
     for name in runtime:
         shutil.copyfile(generated / name, dist / name)
     compile_loaders(output)
     manifest = json.loads((output / "package.json").read_text())
     if version:
         manifest["version"] = version
+    if skip_render_state_cache:
+        manifest["private"] = True
     (output / "package.json").write_text(json.dumps(manifest, indent=2) + "\n")
     shutil.copyfile(FX / "License.txt", output / "LICENSE")
     sources = {name: FX.parent / name for name in ("DiligentCore", "DiligentTools", "DiligentFX")}
@@ -145,8 +159,11 @@ def main():
     parser.add_argument("--build-dir", type=Path, required=True, help="Top-level CMake build directory")
     parser.add_argument("--output", type=Path, required=True, help="New package directory")
     parser.add_argument("--version", help="Override the development version for a release")
+    parser.add_argument("--skip-render-state-cache", action="store_true",
+                        help="Build a private local package without the golden-image render state cache")
     args = parser.parse_args()
-    assemble(args.build_dir.resolve(), args.output.resolve(), args.version)
+    assemble(args.build_dir.resolve(), args.output.resolve(), args.version,
+             skip_render_state_cache=args.skip_render_state_cache)
 
 
 if __name__ == "__main__":

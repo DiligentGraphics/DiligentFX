@@ -719,9 +719,11 @@ semantics are documented in the [network resolver contract](../../readme.md#netw
 
 `package/` owns the `@diligentgraphics/radient` package metadata, public loaders,
 asset-copy command, and installed-consumer tests. Generated runtime files remain
-build artifacts. The reusable `package-radient-npm@v38` action runs in
-Linux Release CI in FX and the main repository, after existing tests. It uses
-the already-built `RadientWasm`; no additional native build is performed.
+build artifacts. The reusable `package-radient-npm` action runs in Linux
+Release CI in FX and the main repository after the browser tests. It packages
+the existing `RadientWasm` and the matching `RadientRenderStateCache.bin` from
+the full golden-image run. Both files go in `dist/` and their SHA-256 hashes
+go in `build-info.json`.
 
 The small package loaders are maintained as `index.mts`, `browser.mts`, and an
 internal `runtime-loader.mts`. Assembly installs the locked TypeScript compiler
@@ -730,7 +732,9 @@ Do not maintain separate loader declarations. Compiler errors stop assembly;
 only emitted loaders/declarations and runtime assets enter the npm tarball.
 The larger Radient bindings and declarations remain generated from the native API.
 
-To validate locally from the engine root after a Release/WebGPU build:
+For local validation, build the Release/WebGPU SDK and run the full
+`Radient-Browser-GoldenImages` test from that build. Then run the following
+commands from the engine root.
 
 ```sh
 python DiligentFX/Radient/bindings/javascript/package/assemble.py \
@@ -741,17 +745,23 @@ python DiligentFX/Radient/bindings/javascript/package/tests/run_tests.py \
   --work-dir package-check/consumer --browser /path/to/chrome
 ```
 
+For local iteration without the golden-image run, pass
+`--skip-render-state-cache` to `assemble.py`. This creates a private package
+and excludes the cache even if a previous run left one in the build directory.
+The installed-package tests require the full package.
+
 Assembly and consumer directories must be new. Node 24, npm, Python 3.10+, and a
 WebGPU-capable Chrome are required; CI selects SwiftShader through the shared
 action wrapper. Tests install the exact tarball, compile a strict TypeScript
 consumer, verify runtime hashes and blob access in Node, build with Vite and Webpack, and
 serve the browser application under `/viewer/`. Only installed
-package files are used at runtime. The shared HTTP fixture supplies external
+package files are used at runtime. Both browser consumers fetch the packaged
+cache, verify that the engine accepted it, and export the extended cache after
+rendering scenes and a texture preview. The shared HTTP fixture supplies external
 GLTF buffers/textures and redirected GLB loading. Local loading uses the same
 fixture bytes through the supported preloaded-files option.
 
 The action uploads the tested tarball, SHA-256, source revisions/runtime hashes,
-and logs. FX never publishes. Publishing is deliberately not enabled by this
-change: a main-repository release job must wait for the full required test matrix
-and publish that exact artifact without rebuilding or repacking. `--version`
-sets a future release version; the checked-in version is a development placeholder.
+and logs. FX never publishes. The main repository publishes the tested tarball
+without rebuilding or repacking it. `--version` overrides the development
+placeholder in the checked-in manifest.

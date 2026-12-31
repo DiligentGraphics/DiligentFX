@@ -1,6 +1,8 @@
 """Packaging guards prevent stale/debug/incomplete artifacts entering a release."""
 import importlib.util
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -29,6 +31,40 @@ class AssemblyTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Missing Radient.mjs"):
                 assembly.assemble(build, output, None)
             self.assertFalse(output.exists())
+
+    def test_render_state_cache_selection(self):
+        """Require a nonempty golden archive and exclude even an existing one for local opt-out builds."""
+        with tempfile.TemporaryDirectory() as directory:
+            generated = Path(directory)
+            for name in assembly.RUNTIME_FILES:
+                (generated / name).touch()
+            cache = generated / assembly.RENDER_STATE_CACHE
+            for data in (None, b""):
+                if data is not None:
+                    cache.write_bytes(data)
+                with self.assertRaisesRegex(ValueError, "Radient-Browser-GoldenImages"):
+                    assembly.runtime_files(generated)
+                self.assertNotIn(cache.name, assembly.runtime_files(generated, skip_render_state_cache=True))
+            cache.write_bytes(b"archive")
+            self.assertIn(cache.name, assembly.runtime_files(generated))
+            self.assertNotIn(cache.name, assembly.runtime_files(generated, skip_render_state_cache=True))
+
+    def test_copy_assets_without_cache(self):
+        """Switch to a local SDK without leaving the previous archive or removing unrelated files."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "copy-assets.mjs"
+            shutil.copyfile(Path(assembly.__file__).with_name(script.name), script)
+            (root / "dist").mkdir()
+            destination = root / "public"
+            destination.mkdir()
+            archive = destination / assembly.RENDER_STATE_CACHE
+            archive.write_bytes(b"old cache")
+            other = destination / "other.bin"
+            other.write_bytes(b"unrelated")
+            subprocess.run(["node", str(script), str(destination)], check=True)
+            self.assertFalse(archive.exists())
+            self.assertEqual(other.read_bytes(), b"unrelated")
 
     def test_rejects_native_build(self):
         with tempfile.TemporaryDirectory() as directory:
