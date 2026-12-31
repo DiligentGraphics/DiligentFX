@@ -52,6 +52,7 @@ void RadientViewHeader_C_TestMacros(IRadientView* pView)
     Status = IRadientView_SetTemporalAntiAliasing(pView, &TemporalAntiAliasing);
     Status = Diligent_ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_BALANCED, &SSAO);
     Status = IRadientView_SetSSAO(pView, &SSAO);
+    Status = Diligent_ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE_BALANCED, &SSR);
     Status = IRadientView_SetSSR(pView, &SSR);
     Status = IRadientView_SetDepthOfField(pView, &DepthOfField);
     Status = IRadientView_SetGrid(pView, &Grid);

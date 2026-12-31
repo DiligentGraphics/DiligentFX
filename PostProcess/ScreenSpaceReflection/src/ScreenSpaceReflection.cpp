@@ -78,6 +78,25 @@ ScreenSpaceReflection::ScreenSpaceReflection(IRenderDevice* pDevice, const Creat
 
 ScreenSpaceReflection::~ScreenSpaceReflection() = default;
 
+void ScreenSpaceReflection::ApplyQualitySettings(POST_FX_QUALITY_PROFILE             Profile,
+                                                 HLSL::ScreenSpaceReflectionAttribs& Attribs,
+                                                 FEATURE_FLAGS&                      FeatureFlags)
+{
+    const auto Apply = [&](FEATURE_FLAGS Resolution, Uint32 MaxTraversalIntersections) {
+        FeatureFlags                      = (FeatureFlags & ~FEATURE_FLAG_HALF_RESOLUTION) | Resolution;
+        Attribs.MaxTraversalIntersections = MaxTraversalIntersections;
+    };
+
+    switch (Profile)
+    {
+        case POST_FX_QUALITY_PROFILE::PERFORMANCE: return Apply(FEATURE_FLAG_HALF_RESOLUTION, 96);
+        case POST_FX_QUALITY_PROFILE::BALANCED: return Apply(FEATURE_FLAG_HALF_RESOLUTION, 128);
+        case POST_FX_QUALITY_PROFILE::ULTRA: return Apply(FEATURE_FLAG_NONE, 256);
+        case POST_FX_QUALITY_PROFILE::QUALITY:
+        default: return Apply(FEATURE_FLAG_NONE, 128);
+    }
+}
+
 void ScreenSpaceReflection::ReleaseShaderBindings()
 {
     for (auto& Entry : m_RenderTech)

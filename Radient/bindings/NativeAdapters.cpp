@@ -65,6 +65,12 @@ RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile, 
     return Diligent::ApplyRadientSSAOQualitySettings(Profile, SSAO);
 }
 
+RADIENT_STATUS ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE Profile, const RadientSSRDesc& Input, RadientSSRDesc& SSR)
+{
+    SSR = Input;
+    return Diligent::ApplyRadientSSRQualitySettings(Profile, SSR);
+}
+
 Uint64 GetMaterialDefaultByteCount(const RadientMaterialParameterDesc& Desc)
 {
     if (Desc.pDefaultValue == nullptr)

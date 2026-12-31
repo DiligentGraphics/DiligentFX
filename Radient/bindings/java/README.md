@@ -127,18 +127,25 @@ transparency. Only sRGB target views encode the output as sRGB.
 Java-created targets have no backing color view or swap chain, so passing one
 returns `RADIENT_STATUS_INVALID_ARGUMENT`.
 
-## SSAO quality profiles
+## SSAO and SSR quality profiles
 
-`ApplyRadientSSAOQualitySettings` returns a copy of the descriptor with the
-selected quality profile applied. It preserves whether SSAO is enabled. You can
-override individual settings before passing the result to `SetSSAO`.
+`ApplyRadientSSAOQualitySettings` and `ApplyRadientSSRQualitySettings` each
+return a copy of the descriptor with the selected quality profile applied.
+They preserve whether the effect is enabled. You can override individual
+settings before passing the result to `SetSSAO` or `SetSSR`.
 
 ```java
-var result = ApplyRadientSSAOQualitySettings(
-    RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED, ssao);
-if (result.returnValue == RADIENT_STATUS.RADIENT_STATUS_OK) {
-    result.SSAO.Enabled = true;
-    view.SetSSAO(result.SSAO);
+var profile = RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED;
+var occlusion = ApplyRadientSSAOQualitySettings(profile, ssao);
+if (occlusion.returnValue == RADIENT_STATUS.RADIENT_STATUS_OK) {
+    occlusion.SSAO.Enabled = true;
+    view.SetSSAO(occlusion.SSAO);
+}
+
+var reflections = ApplyRadientSSRQualitySettings(profile, ssr);
+if (reflections.returnValue == RADIENT_STATUS.RADIENT_STATUS_OK) {
+    reflections.SSR.Enabled = true;
+    view.SetSSR(reflections.SSR);
 }
 ```
 

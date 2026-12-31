@@ -398,18 +398,6 @@ struct RadientSSAODesc
 };
 typedef struct RadientSSAODesc RadientSSAODesc;
 
-#include "../../../DiligentCore/Primitives/interface/DefineGlobalFuncHelperMacros.h"
-
-/// Applies the selected quality profile to the descriptor in place without enabling or disabling SSAO.
-/// The caller may override individual settings before creating a view or calling SetSSAO().
-/// Returns RADIENT_STATUS_OK on success. An invalid profile or a null descriptor in C
-/// returns RADIENT_STATUS_INVALID_ARGUMENT without modifying the descriptor.
-RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ApplyRadientSSAOQualitySettings)(
-    RADIENT_QUALITY_PROFILE Profile,
-    RadientSSAODesc REF     SSAO);
-
-#include "../../../DiligentCore/Primitives/interface/UndefGlobalFuncHelperMacros.h"
-
 /// Per-view screen-space reflection settings.
 /// Currently consumed by the Tessera render technique.
 struct RadientSSRDesc
@@ -471,6 +459,26 @@ struct RadientSSRDesc
 #endif
 };
 typedef struct RadientSSRDesc RadientSSRDesc;
+
+#include "../../../DiligentCore/Primitives/interface/DefineGlobalFuncHelperMacros.h"
+
+/// Applies the selected quality profile to the descriptor in place without enabling or disabling SSAO.
+/// The caller may override individual settings before creating a view or calling SetSSAO().
+/// Returns RADIENT_STATUS_OK on success. An invalid profile or a null descriptor in C
+/// returns RADIENT_STATUS_INVALID_ARGUMENT without modifying the descriptor.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ApplyRadientSSAOQualitySettings)(
+    RADIENT_QUALITY_PROFILE Profile,
+    RadientSSAODesc REF     SSAO);
+
+/// Applies the selected quality profile to the descriptor in place without enabling or disabling SSR.
+/// The caller may override individual settings before creating a view or calling SetSSR().
+/// Returns RADIENT_STATUS_OK on success. An invalid profile or a null descriptor in C
+/// returns RADIENT_STATUS_INVALID_ARGUMENT without modifying the descriptor.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ApplyRadientSSRQualitySettings)(
+    RADIENT_QUALITY_PROFILE Profile,
+    RadientSSRDesc REF      SSR);
+
+#include "../../../DiligentCore/Primitives/interface/UndefGlobalFuncHelperMacros.h"
 
 /// Per-view depth-of-field settings.
 /// Currently consumed by the Tessera render technique.

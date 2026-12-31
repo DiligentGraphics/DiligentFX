@@ -9,6 +9,7 @@
 	
 - [Integration guidelines](#integration-guidelines)
     - [Input resources](#input-resources)
+    - [Quality profiles](#quality-profiles)
     - [Host API](#host-api)
 - [Implementation details](#implementation-details)
     - [Algorithm structure](#algorithm-structure)
@@ -83,6 +84,24 @@ The effect can be configured using the `ScreenSpaceReflection::FEATURE_FLAGS` en
 | -----------------------------------------|-----------|
 | `FEATURE_FLAG_PREVIOUS_FRAME`            |  When using this flag, you only need to pass the color buffer of the previous frame. We find the intersection using the depth buffer of the current frame, and when an intersection is found, we make the corresponding offset by the velocity vector at the intersection point, for sampling from the color buffer. |
 | `FEATURE_FLAG_HALF_RESOLUTION`           | Trace and denoise at half resolution, then upsample to full resolution. |
+
+### Quality profiles
+
+`ScreenSpaceReflection::ApplyQualitySettings()` sets the reflection resolution and the maximum number of depth-hierarchy intersections per ray. It preserves all other settings, including the roughness threshold. The default settings match `QUALITY`.
+
+| Profile | Resolution | Max intersections per ray |
+| --- | --- | ---: |
+| `PERFORMANCE` | Half | 96 |
+| `BALANCED` | Half | 128 |
+| `QUALITY` | Full | 128 |
+| `ULTRA` | Full | 256 |
+
+Apply the profile before calling `GetRequiredResources()` and `PrepareResources()` so both use the selected resolution.
+
+```cpp
+ScreenSpaceReflection::ApplyQualitySettings(
+    POST_FX_QUALITY_PROFILE::BALANCED, SSRAttribs, ActiveFeatures);
+```
 
 ### Host API
 

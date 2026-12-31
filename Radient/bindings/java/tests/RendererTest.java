@@ -151,6 +151,24 @@ public final class RendererTest {
             }
         });
 
+        run("SSR quality settings return a copy that supports manual overrides", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                RadientSSRDesc input = new RadientSSRDesc();
+                input.Enabled = true;
+                input.RoughnessThreshold = 0.5f;
+                var result = ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED, input);
+                ok(result.returnValue);
+                equal(false, input.HalfResolution);
+                equal(true, result.SSR.HalfResolution);
+                equal(true, result.SSR.Enabled);
+                equal(input.RoughnessThreshold, result.SSR.RoughnessThreshold);
+
+                result.SSR.MaxTraversalIntersections = Fixtures.integer("renderer.ssrIntersections");
+                ok(f.view.SetSSR(result.SSR));
+                descriptorEqual(result.SSR, f.snapshot().SSR);
+            }
+        });
+
         run("SSAO resolution, slice count and samples per slice can change independently", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientSSAODesc ssao = new RadientSSAODesc();

@@ -26,6 +26,7 @@
 
 #include "Render/RadientPostFXParameters.hpp"
 #include "ScreenSpaceAmbientOcclusion.hpp"
+#include "ScreenSpaceReflection.hpp"
 
 #include "gtest/gtest.h"
 
@@ -268,6 +269,49 @@ TEST(RadientPostFXParametersTest, ConvertsSSRParameters)
     EXPECT_EQ(Attribs.IsRoughnessPerceptual, TRUE);
     EXPECT_EQ(Attribs.RoughnessChannel, 3u);
     EXPECT_FLOAT_EQ(Attribs.AlphaInterpolation, 1.f);
+}
+
+TEST(RadientPostFXParametersTest, AppliesSSRQualityProfiles)
+{
+    using SSR = ScreenSpaceReflection;
+
+    constexpr SSR::FEATURE_FLAGS OtherFlags = SSR::FEATURE_FLAG_PREVIOUS_FRAME | SSR::FEATURE_FLAG_OCTAHEDRAL_NORMALS;
+    SSR::FEATURE_FLAGS           Flags      = OtherFlags;
+
+    HLSL::ScreenSpaceReflectionAttribs Attribs;
+    Attribs.RoughnessChannel = 3;
+    Attribs.MostDetailedMip  = 1;
+
+    SSR::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::BALANCED, Attribs, Flags);
+    EXPECT_EQ(Flags, OtherFlags | SSR::FEATURE_FLAG_HALF_RESOLUTION);
+
+    SSR::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::QUALITY, Attribs, Flags);
+    EXPECT_EQ(Flags, OtherFlags);
+    EXPECT_EQ(Attribs.RoughnessChannel, 3u);
+    EXPECT_EQ(Attribs.MostDetailedMip, 1u);
+}
+
+TEST(RadientPostFXParametersTest, AppliesQualityToSSRDesc)
+{
+    RadientSSRDesc Desc;
+    Desc.RoughnessThreshold          = 0.5f;
+    Desc.SpatialReconstructionRadius = 5.f;
+
+    const RadientSSRDesc Original = Desc;
+    ASSERT_EQ(ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE_ULTRA, Desc), RADIENT_STATUS_OK);
+    EXPECT_FALSE(Desc.HalfResolution);
+    EXPECT_GT(Desc.MaxTraversalIntersections, Original.MaxTraversalIntersections);
+
+    ASSERT_EQ(ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE_PERFORMANCE, Desc), RADIENT_STATUS_OK);
+    EXPECT_TRUE(Desc.HalfResolution);
+    EXPECT_LT(Desc.MaxTraversalIntersections, Original.MaxTraversalIntersections);
+
+    const RadientSSRDesc Performance = Desc;
+    EXPECT_EQ(ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE_COUNT, Desc), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Desc, Performance);
+
+    ASSERT_EQ(ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE_QUALITY, Desc), RADIENT_STATUS_OK);
+    EXPECT_EQ(Desc, Original);
 }
 
 TEST(RadientPostFXParametersTest, ConvertsDepthOfFieldParametersAndFlags)

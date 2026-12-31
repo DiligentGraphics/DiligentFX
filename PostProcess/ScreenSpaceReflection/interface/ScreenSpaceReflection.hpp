@@ -40,6 +40,7 @@
 #include "../../../../DiligentCore/Common/interface/BasicMath.hpp"
 
 #include "PostProcess/Common/interface/PostFXContext.hpp"
+#include "PostProcess/Common/interface/PostFXQualityProfile.hpp"
 #include "PostProcess/Common/interface/PostFXRenderTechnique.hpp"
 
 namespace Diligent
@@ -76,6 +77,12 @@ public:
         /// The normal buffer stores world-space normals encoded by EncodeOctahedralNormal in RG.
         FEATURE_FLAG_OCTAHEDRAL_NORMALS = 1u << 2u
     };
+
+    /// Updates only MaxTraversalIntersections and FEATURE_FLAG_HALF_RESOLUTION.
+    /// Apply the profile before calling GetRequiredResources() and PrepareResources().
+    static void ApplyQualitySettings(POST_FX_QUALITY_PROFILE             Profile,
+                                     HLSL::ScreenSpaceReflectionAttribs& Attribs,
+                                     FEATURE_FLAGS&                      FeatureFlags);
 
     /// Shared inputs to request from PostFXContext for the flags passed to PrepareResources().
     static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources(FEATURE_FLAGS FeatureFlags = FEATURE_FLAG_NONE)

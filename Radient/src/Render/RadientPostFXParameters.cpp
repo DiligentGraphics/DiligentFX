@@ -28,16 +28,18 @@
 
 #include "DebugUtilities.hpp"
 #include "ScreenSpaceAmbientOcclusion.hpp"
+#include "ScreenSpaceReflection.hpp"
 
 #include <cmath>
 
 namespace Diligent
 {
 
+// Radient and PostFX use the same ordering, from performance to ultra.
+static_assert(RADIENT_QUALITY_PROFILE_COUNT == static_cast<Uint8>(POST_FX_QUALITY_PROFILE::COUNT));
+
 RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile, RadientSSAODesc& SSAO)
 {
-    // Radient and PostFX use the same ordering, from performance to ultra.
-    static_assert(RADIENT_QUALITY_PROFILE_COUNT == static_cast<Uint8>(POST_FX_QUALITY_PROFILE::COUNT));
     if (Profile >= RADIENT_QUALITY_PROFILE_COUNT)
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
@@ -48,6 +50,20 @@ RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile, 
     SSAO.HalfResolution  = (Flags & ScreenSpaceAmbientOcclusion::FEATURE_FLAG_HALF_RESOLUTION) != 0;
     SSAO.SliceCount      = Attribs.SliceCount;
     SSAO.SamplesPerSlice = Attribs.SamplesPerSlice;
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE Profile, RadientSSRDesc& SSR)
+{
+    if (Profile >= RADIENT_QUALITY_PROFILE_COUNT)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    HLSL::ScreenSpaceReflectionAttribs   Attribs;
+    ScreenSpaceReflection::FEATURE_FLAGS Flags = ScreenSpaceReflection::FEATURE_FLAG_NONE;
+    ScreenSpaceReflection::ApplyQualitySettings(static_cast<POST_FX_QUALITY_PROFILE>(Profile), Attribs, Flags);
+
+    SSR.HalfResolution            = (Flags & ScreenSpaceReflection::FEATURE_FLAG_HALF_RESOLUTION) != 0;
+    SSR.MaxTraversalIntersections = Attribs.MaxTraversalIntersections;
     return RADIENT_STATUS_OK;
 }
 
@@ -229,5 +245,13 @@ extern "C"
             return Diligent::RADIENT_STATUS_INVALID_ARGUMENT;
 
         return Diligent::ApplyRadientSSAOQualitySettings(Profile, *pSSAO);
+    }
+
+    Diligent::RADIENT_STATUS Diligent_ApplyRadientSSRQualitySettings(Diligent::RADIENT_QUALITY_PROFILE Profile, Diligent::RadientSSRDesc* pSSR)
+    {
+        if (pSSR == nullptr)
+            return Diligent::RADIENT_STATUS_INVALID_ARGUMENT;
+
+        return Diligent::ApplyRadientSSRQualitySettings(Profile, *pSSR);
     }
 }

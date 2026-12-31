@@ -45,6 +45,10 @@ namespace RadientBindings
 RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile,
                                                const RadientSSAODesc&  Input,
                                                RadientSSAODesc&        SSAO);
+
+RADIENT_STATUS ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE Profile,
+                                              const RadientSSRDesc&   Input,
+                                              RadientSSRDesc&         SSR);
 } // namespace RadientBindings
 #endif
 

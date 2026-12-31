@@ -124,6 +124,22 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         assert.deepEqual(snapshot().SSAO, value);
     });
 
+    test("SSR quality settings return a copy that supports manual overrides", t => {
+        const {view, snapshot} = fixture(t);
+        const input = {Enabled: true, RoughnessThreshold: 0.5, HalfResolution: false};
+        const {status, value} = api.ApplyRadientSSRQualitySettings(
+            constants.RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED, input);
+        assert.equal(status, OK);
+        assert.equal(input.HalfResolution, false);
+        assert.equal(value.HalfResolution, true);
+        assert.equal(value.Enabled, true);
+        assert.equal(value.RoughnessThreshold, input.RoughnessThreshold);
+
+        value.MaxTraversalIntersections = data.number("renderer.ssrIntersections");
+        assert.equal(view.SetSSR(value), OK);
+        assert.deepEqual(snapshot().SSR, value);
+    });
+
     test("SSAO resolution, slice count and samples per slice can change independently", t => {
         const {view, snapshot} = fixture(t);
         assert.equal(snapshot().SSAO.SliceCount, 3);
