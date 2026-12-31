@@ -841,6 +841,25 @@ TEST(SSRIntersection, TraversalLimit)
     EXPECT_TRUE(SSR::TraceDepthPlane(Origin, Direction, 3));
 }
 
+TEST(SSRIntersection, TraversalAlongWall)
+{
+    // The wall in column 1 overlaps the ray in column 0 at every coarse mip.
+    // Revisiting the same parent after each pixel exhausts the default 128 steps.
+    for (auto Trace : {SSR::TraceOccluder, SSRReversedDepth::TraceOccluder})
+    {
+        EXPECT_TRUE(Trace({128, 128}, {0, 24}, {0, 100}, {0, 1}, 1));
+        EXPECT_TRUE(Trace({128, 128}, {0, 100}, {0, 24}, {0, -1}, 1));
+    }
+}
+
+TEST(SSRIntersection, DiagonalTraversal)
+{
+    // This ray crosses pixel corners. Rounding can put one boundary slightly
+    // ahead of the other even though the step crosses both.
+    for (auto Trace : {SSR::TraceOccluder, SSRReversedDepth::TraceOccluder})
+        EXPECT_TRUE(Trace({2048, 1024}, {983, 18}, {144, 857}, {-0.596486807f, 1.19297361f}, 0));
+}
+
 TEST(SSRIntersection, CoarseRayOrigin)
 {
     // Moving a neighbor in the same mip-one texel should leave the receiver's reflection unchanged.

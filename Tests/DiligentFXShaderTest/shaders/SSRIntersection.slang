@@ -83,6 +83,18 @@ export __extern_cpp bool TraceEdgeOccluder(int2 Size, int2 Occluder, float2 Dire
     return ValidHit && all(int2(Hit.xy * float2(Size)) == Occluder);
 }
 
+export __extern_cpp bool TraceOccluder(int2 Size, int2 Start, int2 Target, float2 Direction, int WallX)
+{
+    IntersectionContext Context = (IntersectionContext)0;
+    uint InvalidReads = 0;
+    Context.g_TextureDepthHierarchy = {0.5, nullptr, Size, Target, DepthFarPlane, &InvalidReads, WallX, 0.5};
+
+    float2 Origin = (float2(Start) + 0.5) / float2(Size);
+    bool ValidHit;
+    float3 Hit = Context.HierarchicalRaymarch(float3(Origin, 0.5), float3(Direction, 0), float2(Size), 0, 6, 128, ValidHit);
+    return ValidHit && all(int2(Hit.xy * float2(Size)) == Target) && InvalidReads == 0;
+}
+
 // The ray passes slightly behind the occluder, giving the hit fractional confidence.
 export __extern_cpp float4 TraceReflectionHit(float3 Radiance)
 {

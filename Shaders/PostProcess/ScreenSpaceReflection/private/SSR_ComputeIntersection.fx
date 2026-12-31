@@ -110,16 +110,23 @@ bool AdvanceRay(float3 Origin,
                 float2 UVOffset,
                 float  SurfaceDepth,
                 inout float3 Position,
-                inout float  CurrentT)
+                inout float  CurrentT,
+                out bool     IsParentBoundary)
 {
     // Create boundary planes
-    float2 XYPlane = floor(CurrentMipPosition) + FloorOffset;
-    XYPlane = XYPlane * InvCurrentMipResolution + UVOffset;
+    float2 TileEdge = floor(CurrentMipPosition) + FloorOffset;
+    float2 XYPlane = TileEdge * InvCurrentMipResolution + UVOffset;
     float3 BoundaryPlanes = float3(XYPlane, SurfaceDepth);
 
     // Intersect ray with the half box that is pointing away from the ray origin.
     // o + d * t = p' => t = (p' - o) / d
     float3 T = BoundaryPlanes * InvDirection - Origin * InvDirection;
+
+    // Near a corner the UV offset can carry the ray across both axes in one step.
+    // Compare the offset step with the first unshifted edge of the 2x2 parent.
+    float2 ParentEdge = floor(CurrentMipPosition * 0.5) + FloorOffset;
+    float2 ParentT = (ParentEdge * (2.0 * InvCurrentMipResolution) - Origin.xy) * InvDirection.xy;
+    IsParentBoundary = min(T.x, T.y) >= min(ParentT.x, ParentT.y);
 
     // Prevent using z plane when shooting out of the depth buffer.
 #if SSR_OPTION_INVERTED_DEPTH
@@ -159,13 +166,6 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
                     Direction.y != 0.0 ? rcp(Direction.y) : FLT_MAX,
                     Direction.z != 0.0 ? rcp(Direction.z) : FLT_MAX);
 
-    // Start on mip with highest detail.
-    int CurrentMip = MostDetailedMip;
-
-    // Could recompute these every iteration, but it's faster to hoist them out and update them.
-    float2 CurrentMipResolution = GetMipResolution(ScreenSize, CurrentMip);
-    float2 InvCurrentMipResolution = rcp(CurrentMipResolution);
-    
     // Offset to the bounding boxes uv space to intersect the ray with the center of the next pixel.
     // This means we ever so slightly over shoot into the next region.
     float2 UVOffset = 0.005 * float(1 << MostDetailedMip) / ScreenSize;
@@ -186,7 +186,7 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
     // Initially advance ray to avoid immediate self intersections.
     float CurrentT;
     float3 Position;
-    float2 InitialResolution = CurrentMipResolution;
+    float2 InitialResolution = GetMipResolution(ScreenSize, MostDetailedMip);
 #if SSR_OPTION_HALF_RESOLUTION
     // The centered ray starts on a full-resolution texel boundary. Leave the entire
     // receiver cell before testing depth, then trace against the normal hierarchy.
@@ -194,6 +194,12 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
         InitialResolution *= 0.5;
 #endif
     InitialAdvanceRay(Origin, Direction, InvDirection, InitialResolution, rcp(InitialResolution), FloorOffset, UVOffset, Position, CurrentT);
+
+    // Start the search at mip 1 when available, without changing the first
+    // ray step or the finest mip used to confirm a hit.
+    int    CurrentMip              = min(MaxMip, max(MostDetailedMip, 1));
+    float2 CurrentMipResolution    = GetMipResolution(ScreenSize, CurrentMip);
+    float2 InvCurrentMipResolution = rcp(CurrentMipResolution);
 
     // If the first step leaves the frustum, use the midpoint to the exit.
     // A zero-length miss would lose its weight in spatial reconstruction.
@@ -204,16 +210,16 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
         LastSampleT = CurrentT;
         float2 CurrentMipPosition = CurrentMipResolution * Position.xy;
         float SurfaceDepth = LoadDepthHierarchy(CurrentMipPosition, CurrentMipResolution, CurrentMip);
-        bool SkippedTile = AdvanceRay(Origin, Direction, InvDirection, CurrentMipPosition, InvCurrentMipResolution, FloorOffset, UVOffset, SurfaceDepth, Position, CurrentT);
-        
-        // Don't increase mip further than this because we did not generate it
-        bool NextMipIsOutOfRange = SkippedTile && (CurrentMip >= MaxMip);
-        if (!NextMipIsOutOfRange)
-        {
-            CurrentMip += SkippedTile ? 1 : -1;
-            CurrentMipResolution *= SkippedTile ? 0.5 : 2.0;
-            InvCurrentMipResolution *= SkippedTile ? 2.0 : 0.5;
-        }
+        bool IsParentBoundary;
+        bool SkippedTile = AdvanceRay(Origin, Direction, InvDirection, CurrentMipPosition, InvCurrentMipResolution,
+                                      FloorOffset, UVOffset, SurfaceDepth, Position, CurrentT, IsParentBoundary);
+
+        // Refine potential hits. After skipping a tile, stay at this mip if
+        // ascending would revisit the same parent or exceed the hierarchy.
+        bool CanAscend = IsParentBoundary && CurrentMip < MaxMip;
+        CurrentMip              += SkippedTile ? (CanAscend ? 1 : 0) : -1;
+        CurrentMipResolution    *= SkippedTile ? (CanAscend ? 0.5 : 1.0) : 2.0;
+        InvCurrentMipResolution *= SkippedTile ? (CanAscend ? 2.0 : 1.0) : 0.5;
         ++Idx;
     }
 
