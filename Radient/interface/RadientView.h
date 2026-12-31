@@ -91,20 +91,14 @@ DILIGENT_TYPED_ENUM(RADIENT_DEBUG_VISUALIZATION, Uint8)
 /// Each effect maps these profiles to its own settings.
 DILIGENT_TYPED_ENUM(RADIENT_QUALITY_PROFILE, Uint8)
 {
-    /// Minimizes GPU work when frame time is critical, accepting more noise and less detail.
-    RADIENT_QUALITY_PROFILE_MAX_PERFORMANCE = 0,
-
-    /// Favors frame rate while retaining more detail than MAX_PERFORMANCE.
-    RADIENT_QUALITY_PROFILE_PERFORMANCE,
+    /// Favors frame rate when GPU time is limited.
+    RADIENT_QUALITY_PROFILE_PERFORMANCE = 0,
 
     /// Balances image quality and GPU cost for interactive rendering.
     RADIENT_QUALITY_PROFILE_BALANCED,
 
     /// Favors fine detail over frame rate.
     RADIENT_QUALITY_PROFILE_QUALITY,
-
-    /// Prioritizes image quality while keeping GPU cost below ULTRA.
-    RADIENT_QUALITY_PROFILE_HIGH_QUALITY,
 
     /// Maximizes image quality at the highest GPU cost.
     RADIENT_QUALITY_PROFILE_ULTRA,

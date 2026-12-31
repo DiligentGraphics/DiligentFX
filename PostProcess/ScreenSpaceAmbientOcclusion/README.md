@@ -61,15 +61,13 @@ The ambient occlusion algorithm is selected with `HLSL::ScreenSpaceAmbientOcclus
 
 ### Quality profiles
 
-`ScreenSpaceAmbientOcclusion::ApplyQualitySettings()` updates `SliceCount`, `SamplesPerSlice` and `FEATURE_FLAG_HALF_RESOLUTION` in place. It preserves the algorithm and all other settings. The default SSAO settings match `HIGH_QUALITY`.
+`ScreenSpaceAmbientOcclusion::ApplyQualitySettings()` updates `SliceCount`, `SamplesPerSlice` and `FEATURE_FLAG_HALF_RESOLUTION` in place. It preserves the algorithm and all other settings. The default SSAO settings match `QUALITY`.
 
 | Profile | Resolution | Slices | Samples per side of each slice |
 | --- | --- | ---: | ---: |
-| `MAX_PERFORMANCE` | Half | 2 | 2 |
 | `PERFORMANCE` | Half | 2 | 3 |
 | `BALANCED` | Half | 3 | 3 |
-| `QUALITY` | Full | 2 | 3 |
-| `HIGH_QUALITY` | Full | 3 | 3 |
+| `QUALITY` | Full | 3 | 3 |
 | `ULTRA` | Full | 4 | 4 |
 
 Apply the profile before calling `GetRequiredResources()` and `PrepareResources()` so both use the updated resolution.

@@ -35,11 +35,9 @@ namespace Diligent
 /// Each post-processing effect maps these profiles to its own settings.
 enum class POST_FX_QUALITY_PROFILE : Uint8
 {
-    MAX_PERFORMANCE,
     PERFORMANCE,
     BALANCED,
     QUALITY,
-    HIGH_QUALITY,
     ULTRA,
     COUNT
 };

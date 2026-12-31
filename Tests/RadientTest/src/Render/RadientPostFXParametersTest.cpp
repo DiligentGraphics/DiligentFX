@@ -186,11 +186,11 @@ TEST(RadientPostFXParametersTest, AppliesSSAOQualityProfiles)
     SSAO::FEATURE_FLAGS                      FeatureFlags = OtherFlags;
     HLSL::ScreenSpaceAmbientOcclusionAttribs Attribs      = RadientPostFX::MakeSSAOAttribs(Desc);
 
-    SSAO::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::MAX_PERFORMANCE, Attribs, FeatureFlags);
+    SSAO::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::PERFORMANCE, Attribs, FeatureFlags);
     EXPECT_EQ(FeatureFlags, OtherFlags | SSAO::FEATURE_FLAG_HALF_RESOLUTION);
 
     const HLSL::ScreenSpaceAmbientOcclusionAttribs Defaults{};
-    SSAO::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::HIGH_QUALITY, Attribs, FeatureFlags);
+    SSAO::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::QUALITY, Attribs, FeatureFlags);
     EXPECT_EQ(FeatureFlags, OtherFlags);
     EXPECT_EQ(Attribs.SliceCount, Defaults.SliceCount);
     EXPECT_EQ(Attribs.SamplesPerSlice, Defaults.SamplesPerSlice);
@@ -207,16 +207,19 @@ TEST(RadientPostFXParametersTest, AppliesQualityToSSAODesc)
     Desc.EffectRadius = 2.f;
 
     const RadientSSAODesc Original = Desc;
-    ASSERT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_MAX_PERFORMANCE, Desc), RADIENT_STATUS_OK);
+    ASSERT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_ULTRA, Desc), RADIENT_STATUS_OK);
+    const RadientSSAODesc Ultra = Desc;
+
+    ASSERT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_PERFORMANCE, Desc), RADIENT_STATUS_OK);
     EXPECT_TRUE(Desc.HalfResolution);
-    EXPECT_LT(Desc.SliceCount, Original.SliceCount);
-    EXPECT_LT(Desc.SamplesPerSlice, Original.SamplesPerSlice);
+    EXPECT_LT(Desc.SliceCount, Ultra.SliceCount);
+    EXPECT_LT(Desc.SamplesPerSlice, Ultra.SamplesPerSlice);
 
     const RadientSSAODesc Performance = Desc;
     EXPECT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_COUNT, Desc), RADIENT_STATUS_INVALID_ARGUMENT);
     EXPECT_EQ(Desc, Performance);
 
-    ASSERT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_HIGH_QUALITY, Desc), RADIENT_STATUS_OK);
+    ASSERT_EQ(ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_QUALITY, Desc), RADIENT_STATUS_OK);
     EXPECT_EQ(Desc, Original);
 }
 

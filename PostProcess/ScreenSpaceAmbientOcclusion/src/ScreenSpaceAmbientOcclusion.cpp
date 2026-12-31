@@ -87,12 +87,10 @@ void ScreenSpaceAmbientOcclusion::ApplyQualitySettings(POST_FX_QUALITY_PROFILE  
 
     switch (Profile)
     {
-        case POST_FX_QUALITY_PROFILE::MAX_PERFORMANCE: return Apply(FEATURE_FLAG_HALF_RESOLUTION, 2, 2);
         case POST_FX_QUALITY_PROFILE::PERFORMANCE: return Apply(FEATURE_FLAG_HALF_RESOLUTION, 2, 3);
         case POST_FX_QUALITY_PROFILE::BALANCED: return Apply(FEATURE_FLAG_HALF_RESOLUTION, 3, 3);
-        case POST_FX_QUALITY_PROFILE::QUALITY: return Apply(FEATURE_FLAG_NONE, 2, 3);
         case POST_FX_QUALITY_PROFILE::ULTRA: return Apply(FEATURE_FLAG_NONE, 4, 4);
-        case POST_FX_QUALITY_PROFILE::HIGH_QUALITY:
+        case POST_FX_QUALITY_PROFILE::QUALITY:
         default: return Apply(FEATURE_FLAG_NONE, 3, 3);
     }
 }

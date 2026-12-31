@@ -36,7 +36,7 @@ namespace Diligent
 
 RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile, RadientSSAODesc& SSAO)
 {
-    // Radient and PostFX use the same ordering, from maximum performance to ultra.
+    // Radient and PostFX use the same ordering, from performance to ultra.
     static_assert(RADIENT_QUALITY_PROFILE_COUNT == static_cast<Uint8>(POST_FX_QUALITY_PROFILE::COUNT));
     if (Profile >= RADIENT_QUALITY_PROFILE_COUNT)
         return RADIENT_STATUS_INVALID_ARGUMENT;
