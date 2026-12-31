@@ -317,9 +317,9 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
 
     bool IsMirror = IsMirrorReflection(Roughness);
     int MostDetailedMip = IsMirror ? 0 : int(g_SSRAttribs.MostDetailedMip);
-    float2 MipResolution = GetMipResolution(g_Camera.f4ViewportSize.xy, MostDetailedMip);
 
-    float3 RayOriginSS = float3(ScreenCoordUV, LoadDepthHierarchy(ScreenCoordUV * MipResolution, MipResolution, MostDetailedMip));
+    // A coarse mip can contain a nearer neighbor. Start the ray at the receiver's own depth.
+    float3 RayOriginSS = float3(ScreenCoordUV, LoadDepthHierarchy(int2(Position), 0));
     float3 RayOriginVS = ScreenXYDepthToViewSpace(RayOriginSS, g_Camera.mProj);
 
     PSOutput Output;

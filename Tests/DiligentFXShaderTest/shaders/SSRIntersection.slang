@@ -15,6 +15,8 @@ struct TestTexture<T>
     int2  Occluder;
     T     Background;
     uint* InvalidReads;
+    int   WallX;
+    T     Wall;
 
     T Load(int3 Coord)
     {
@@ -22,6 +24,9 @@ struct TestTexture<T>
         {
             ++(*LoadCount);
         }
+        if (WallX > 0 && Coord.x >= (WallX >> Coord.z))
+            return Wall;
+
         if (InvalidReads != nullptr)
         {
             int2 MipSize   = Size >> Coord.z;
@@ -98,6 +103,31 @@ export __extern_cpp float4 TraceReflectionHit(float3 Radiance)
     IntersectionContext.FullScreenTriangleVSOutput VSOut = (IntersectionContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(2.5, 8.5, 0, 1);
     return Context.ComputeIntersectionPS(VSOut).Specular;
+}
+
+// Trace from (6, 16) toward the wall. The foreground at (6, 17) shares the
+// receiver's mip-one texel but lies outside the ray's path.
+export __extern_cpp float TraceCoarseReflection(float NeighborDepth)
+{
+    IntersectionContext Context = (IntersectionContext)0;
+    Context.g_Camera.f4ViewportSize = float4(128, 64, 1.0 / 128, 1.0 / 64);
+    Context.g_Camera.mView = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    Context.g_Camera.mViewInv = Context.g_Camera.mView;
+    Context.g_Camera.mProj = Context.g_Camera.mView;
+    Context.g_SSRInternalAttribs.MaxHierarchyMip = 6;
+    Context.g_SSRAttribs.MaxTraversalIntersections = 128;
+    Context.g_SSRAttribs.DepthBufferThickness = 0.025;
+    Context.g_SSRAttribs.MostDetailedMip = 1;
+
+    uint InvalidReads = 0;
+    Context.g_TextureDepthHierarchy = {NeighborDepth, nullptr, int2(128, 64), int2(6, 17), 0.5, &InvalidReads, 38, 0.355};
+    Context.g_TextureNormal.Value = float3(0.6, 0, -0.8);
+    Context.g_TextureNormal.WallX = 38;
+    Context.g_TextureNormal.Wall = float3(-1, 0, 0);
+    Context.g_TextureRoughness.Value = 0.1;
+    IntersectionContext.FullScreenTriangleVSOutput VSOut = (IntersectionContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(6.5, 16.5, 0, 1);
+    return Context.ComputeIntersectionPS(VSOut).Specular.a;
 }
 
 export __extern_cpp void TraceReflection(float4x4 Projection, float3 Normal, float2 Pixel, float Depth,

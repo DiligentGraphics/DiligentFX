@@ -614,6 +614,14 @@ TEST(SSRIntersection, TraversalLimit)
     EXPECT_TRUE(SSR::TraceDepthPlane(Origin, Direction, 3));
 }
 
+TEST(SSRIntersection, CoarseRayOrigin)
+{
+    // Moving a neighbor in the same mip-one texel should leave the receiver's reflection unchanged.
+    const float Confidence = SSR::TraceCoarseReflection(0.5f);
+    ASSERT_GT(Confidence, 0.f);
+    EXPECT_FLOAT_EQ(SSR::TraceCoarseReflection(0.25f), Confidence);
+}
+
 // Rays along the bottom and right edges must find the occluder without reading past any mip.
 TEST(SSRIntersection, DepthPyramidEdges)
 {
