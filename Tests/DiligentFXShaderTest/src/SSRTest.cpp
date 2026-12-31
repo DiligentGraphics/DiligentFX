@@ -55,6 +55,11 @@ namespace SSRReprojection
 #include <SSRReprojection.inc>
 }
 
+namespace SSRReprojectionReversedDepth
+{
+#include <SSRReprojectionReversedDepth.inc>
+}
+
 TEST(SSRReconstruction, PartialReflection)
 {
     const float3 Color = {4, 2, 1};
@@ -375,13 +380,18 @@ TEST(SSRReprojection, NegligibleHistoryWeight)
     EXPECT_FLOAT_EQ(Reset.y, 1.f);
 }
 
+auto GetReprojectionShader(bool Reversed)
+{
+    return Reversed ? SSRReprojectionReversedDepth::ReprojectReflection : SSRReprojection::ReprojectReflection;
+}
+
 TEST(SSRReprojection, BehindPreviousCamera)
 {
     // Dividing by a negative clip W would put the virtual hit back on screen.
     const auto   Proj     = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, 1, 9, false);
     const auto   PrevView = Diligent::float4x4::RotationY(Diligent::PI_F);
     const float3 Result   = SSRReprojection::ReprojectReflection(
-        {960, 540}, 0.75f, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevView * Proj));
+        {960, 540}, 0.75f, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevView * Proj), false);
     EXPECT_TRUE(Result.x < 0 || Result.x >= 1920 || Result.y < 0 || Result.y >= 1080);
 }
 
@@ -395,8 +405,9 @@ TEST(SSRReprojection, OrthographicCameraRotation)
         const Diligent::float4x4 Proj         = Diligent::float4x4::Ortho(4, 2.25f, Reversed ? 8.25f : 0.25f, Reversed ? 0.25f : 8.25f, false);
         const Diligent::float4x4 PrevViewProj = PrevView * Proj;
         const float              Depth        = Reversed ? 0.9375f : 0.0625f;
-        const float3             Result       = SSRReprojection::ReprojectReflection(
-            {1439, 180}, Depth, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj));
+        const auto               Reproject    = GetReprojectionShader(Reversed);
+        const float3             Result       = Reproject(
+            {1439, 180}, Depth, 0.5f, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj), false);
 
         // The virtual point keeps its X and moves from Z = 0.75 to 1.25 before rotation.
         const float PixelsPerUnit = 1920.f / 4;
@@ -418,6 +429,7 @@ TEST(SSRReprojection, PerspectiveCameraTranslation)
         const Diligent::float4x4 Proj         = Diligent::float4x4::Projection(Diligent::PI_F / 2, 2, Reversed ? 9.f : 1.f, Reversed ? 1.f : 9.f, false);
         const Diligent::float4x4 PrevViewProj = PrevView * Proj;
         const float              Depth        = Reversed ? 0.25f : 0.75f;
+        const auto               Reproject    = GetReprojectionShader(Reversed);
 
         // The surface is at Z = 3. Only the axial component of the ray length increases Z.
         const float X    = (1439.5f / 960 - 1) / Proj.m00;
@@ -425,13 +437,39 @@ TEST(SSRReprojection, PerspectiveCameraTranslation)
         const float RayZ = 1 / std::sqrt(X * X + Y * Y + 1);
         for (float HitDistance : {0.f, 0.5f})
         {
-            const float3 Result = SSRReprojection::ReprojectReflection(
-                {1439, 180}, Depth, HitDistance, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj));
+            const float3 Result = Reproject(
+                {1439, 180}, Depth, HitDistance, ToShaderMatrix(Proj), ToShaderMatrix(Proj.Inverse()), ToShaderMatrix(PrevViewProj), false);
             const float HitZ = 3 + HitDistance * RayZ;
             EXPECT_NEAR(Result.x, 1439.5f + 960 * Proj.m00 * Translation / HitZ, 1e-3f);
             EXPECT_NEAR(Result.y, 180.5f, 1e-3f);
             EXPECT_NEAR(Result.z, Proj.m22 + Proj.m32 / HitZ, 1e-6f);
         }
+    }
+}
+
+TEST(SSRReprojection, HalfPrecisionHitDepth)
+{
+    // Round the intermediate render target to R16F with a wide clipping range.
+    using Diligent::float4x4;
+    for (bool Reversed : {false, true})
+    {
+        const float Near      = Reversed ? 1000.f : 0.1f;
+        const float Far       = Reversed ? 0.1f : 1000.f;
+        const auto  Reproject = GetReprojectionShader(Reversed);
+        const auto  Check     = [Reproject](const float4x4& Proj, const float4x4& PrevView, float Depth) {
+            const auto   Projection    = ToShaderMatrix(Proj);
+            const auto   InvProjection = ToShaderMatrix(Proj.Inverse());
+            const auto   PrevViewProj  = ToShaderMatrix(PrevView * Proj);
+            const float3 Reference     = Reproject({1439, 180}, Depth, 0.5f, Projection, InvProjection, PrevViewProj, false);
+            const float3 Result        = Reproject({1439, 180}, Depth, 0.5f, Projection, InvProjection, PrevViewProj, true);
+            EXPECT_NEAR(Result.x, Reference.x, 0.05f);
+            EXPECT_NEAR(Result.y, Reference.y, 0.05f);
+        };
+
+        const auto Ortho = float4x4::Ortho(4, 2.25f, Near, Far, false);
+        Check(Ortho, float4x4::RotationY(2 * Diligent::PI_F / 180), Ortho.m22 * 0.75f + Ortho.m32);
+        const auto Perspective = float4x4::Projection(Diligent::PI_F / 2, 2, Near, Far, false);
+        Check(Perspective, float4x4::Translation(1, 0, 0), Perspective.m22 + Perspective.m32 / 10.f);
     }
 }
 

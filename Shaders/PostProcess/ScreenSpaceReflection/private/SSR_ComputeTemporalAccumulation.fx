@@ -66,7 +66,7 @@ float LoadPrevDepth(int2 PixelCoord)
 
 float LoadHitDepth(int2 PixelCoord)
 {
-    return g_TextureHitDepth.Load(int3(PixelCoord, 0));
+    return TransformHitDepth(g_TextureHitDepth.Load(int3(PixelCoord, 0)), g_CurrCamera.mProj);
 }
 
 float4 LoadCurrRadiance(int2 PixelCoord)

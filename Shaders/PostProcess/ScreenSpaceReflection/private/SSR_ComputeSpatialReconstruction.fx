@@ -105,12 +105,13 @@ void ComputeWeightedVariance(inout PixelAreaStatistic Stat, float4 SampleColor, 
 
 float ComputeResolvedDepth(float3 PositionWS, float SurfaceDepth, float SurfaceHitDistance)
 {
+    float HitDepth;
     if (MATRIX_ELEMENT(g_Camera.mProj, 3, 3) != 0.0)
     {
         // Orthographic depth is linear in view-space Z. Extend the virtual point
         // along the camera axis using the signed depth scale for reversed Z.
         float DepthScale = MATRIX_ELEMENT(g_Camera.mProj, 2, 2) * F3NDC_XYZ_TO_UVD_SCALE.z;
-        return SurfaceDepth + SurfaceHitDistance * DepthScale;
+        HitDepth = SurfaceDepth + SurfaceHitDistance * DepthScale;
     }
     else
     {
@@ -118,8 +119,9 @@ float ComputeResolvedDepth(float3 PositionWS, float SurfaceDepth, float SurfaceH
         float SurfaceZ              = DepthToCameraZ(SurfaceDepth, g_Camera.mProj);
         float CameraSurfaceDistance = distance(g_Camera.f4Position.xyz, PositionWS);
         float HitZ                  = SurfaceZ * (1.0 + SurfaceHitDistance / CameraSurfaceDistance);
-        return CameraZToDepth(HitZ, g_Camera.mProj);
+        HitDepth = CameraZToDepth(HitZ, g_Camera.mProj);
     }
+    return TransformHitDepth(HitDepth, g_Camera.mProj);
 }
 
 float3 ScreenSpaceToWorldSpace(float3 ScreenCoordUV)
@@ -158,7 +160,7 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     {
         Output.ResolvedRadiance = float4(0.0, 0.0, 0.0, 0.0);
         Output.ResolvedVariance = -1.0; // Reject history even if the receiver's depth is unchanged.
-        Output.ResolvedDepth    = SurfaceDepth;
+        Output.ResolvedDepth    = TransformHitDepth(SurfaceDepth, g_Camera.mProj);
         return Output;
     }
 

@@ -209,7 +209,7 @@ export __extern_cpp float4 CleanupReflection(float4 Left, float4 Right, float Va
 
 // The current view is identity. Feed the resolved depth into the secondary reprojection.
 export __extern_cpp float3 ReprojectReflection(int2 Pixel, float Depth, float HitDistance,
-                                              float4x4 Proj, float4x4 ProjInv, float4x4 PrevViewProj)
+                                              float4x4 Proj, float4x4 ProjInv, float4x4 PrevViewProj, bool UseFP16)
 {
     SpatialContext Spatial;
     Spatial.g_Camera = (CameraAttribs)0;
@@ -225,5 +225,7 @@ export __extern_cpp float3 ReprojectReflection(int2 Pixel, float Depth, float Hi
     Temporal.g_CurrCamera = Spatial.g_Camera;
     Temporal.g_PrevCamera = (CameraAttribs)0;
     Temporal.g_PrevCamera.mViewProj = PrevViewProj;
-    return float3(Temporal.ComputeReflectionHitPosition(Pixel, ResolvedDepth), ResolvedDepth);
+    Temporal.g_TextureHitDepth.Left = UseFP16 ? f16tof32(f32tof16(ResolvedDepth)) : ResolvedDepth;
+    float HitDepth = Temporal.LoadHitDepth(int2(0, 0));
+    return float3(Temporal.ComputeReflectionHitPosition(Pixel, HitDepth), HitDepth);
 }

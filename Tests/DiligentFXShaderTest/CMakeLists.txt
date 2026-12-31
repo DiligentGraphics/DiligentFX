@@ -131,6 +131,10 @@ add_cpu_shader(SSRReprojection shaders/SSRReprojection.slang
     INCLUDE_DIRS ${SSR_INCLUDE_DIRS}
     DEFINES SSR_OPTION_INVERTED_DEPTH=0 SSR_OPTION_HALF_RESOLUTION=0
 )
+add_cpu_shader(SSRReprojectionReversedDepth shaders/SSRReprojection.slang
+    INCLUDE_DIRS ${SSR_INCLUDE_DIRS}
+    DEFINES SSR_OPTION_INVERTED_DEPTH=1 SSR_OPTION_HALF_RESOLUTION=0
+)
 
 set(PBR_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/public")
 set(PBR_SHADER_PRIVATE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/private")

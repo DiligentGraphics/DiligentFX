@@ -68,4 +68,16 @@ bool IsMirrorReflection(float Roughness)
     return Roughness < 0.01;
 }
 
+// R16F has the most precision near zero. Map the perspective far plane and the
+// orthographic near plane to zero. The same transform encodes and decodes depth.
+float TransformHitDepth(float Depth, float4x4 Proj)
+{
+    bool Perspective = MATRIX_ELEMENT(Proj, 3, 3) == 0.0;
+#if SSR_OPTION_INVERTED_DEPTH
+    return Perspective ? Depth : 1.0 - Depth;
+#else
+    return Perspective ? 1.0 - Depth : Depth;
+#endif
+}
+
 #endif // _SSR_COMMON_FXH_
