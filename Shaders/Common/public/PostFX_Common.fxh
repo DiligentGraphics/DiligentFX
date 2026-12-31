@@ -66,18 +66,6 @@ float Luminance(float3 Color)
     return dot(Color, float3(0.299f, 0.587f, 0.114f));
 }
 
-uint ComputeHalfResolutionOffset(uint2 PixelCoord)
-{
-    // This is the packed matrix:
-    //  0 1 2 3
-    //  3 2 1 0
-    //  1 0 3 2
-    //  2 3 0 1
-    uint PackedOffsets = 1320229860u;
-    uint Idx = ((PixelCoord.x & 0x3u) << 3u) + ((PixelCoord.y & 0x3u) << 1u);
-    return (PackedOffsets >> Idx) & 0x3u;
-}
-
 float Bayer4x4(uint2 SamplePos, uint FrameIndex)
 {
     uint2 SamplePosWrap = SamplePos & 3u;

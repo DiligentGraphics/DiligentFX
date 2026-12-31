@@ -71,12 +71,14 @@ CameraAttribs PlaneCamera()
     CameraAttribs Camera = (CameraAttribs)0;
     Camera.f4ViewportSize = float4(2, 1, 0.5, 1);
     Camera.mViewInv = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    Camera.mView = Camera.mViewInv;
     Camera.mProj = Camera.mViewInv;
     Camera.mViewProj = Camera.mViewInv;
     Camera.mViewProjInv = Camera.mViewInv;
     return Camera;
 }
 
+#if !SSR_OPTION_HALF_RESOLUTION
 // Signed distances along -Z let neighboring rays point below the receiver's surface.
 export __extern_cpp float4 ReconstructReflectionWithVariance(float4 Left, float4 Right, float2 Distances, float3 Normal,
                                                             float Roughness, out float HitDistance, out float Variance)
@@ -232,5 +234,6 @@ export __extern_cpp float3 ReprojectReflection(int2 Pixel, float Depth, float Hi
     Temporal.g_PrevCamera.mViewProj = PrevViewProj;
     Temporal.g_TextureHitDepth.Left = UseFP16 ? f16tof32(f32tof16(ResolvedDepth)) : ResolvedDepth;
     float HitDepth = Temporal.LoadHitDepth(int2(0, 0));
-    return float3(Temporal.ComputeReflectionHitPosition(Pixel, HitDepth), HitDepth);
+    return float3(Temporal.ComputeReflectionHitPosition(float2(Pixel) + 0.5, HitDepth), HitDepth);
 }
+#endif

@@ -69,10 +69,10 @@ struct ScreenSpaceReflectionAttribs
     // Keep the history weight below 1 so reflections can converge even when clipping leaves history unchanged.
     float TemporalRadianceStabilityFactor    DEFAULT_VALUE(15.f / 16.f);
     
-    // A factor to control the accmulation of history values of variance buffer. Higher values reduce noise, but are more likely to exhibit ghosting artefacts
+    // History weight for variance in the full-resolution bilateral filter.
     float TemporalVarianceStabilityFactor    DEFAULT_VALUE(0.9f);
     
-    // This parameter represents the standard deviation in the Gaussian kernel, which forms the spatial component of the bilateral filter
+    // Standard deviation of the spatial Gaussian kernel in the full-resolution bilateral filter.
     float BilateralCleanupSpatialSigmaFactor DEFAULT_VALUE(0.9f);
 
     // The parameter is responsible for adjusting the intensity of SSR with time

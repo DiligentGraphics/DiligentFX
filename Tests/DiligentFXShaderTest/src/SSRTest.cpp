@@ -60,6 +60,168 @@ namespace SSRReprojectionReversedDepth
 #include <SSRReprojectionReversedDepth.inc>
 }
 
+namespace SSRHalfResolution
+{
+#include <SSRHalfResolution.inc>
+}
+
+TEST(SSRHalfResolution, ReceiverDepth)
+{
+    // On a continuous slope, use the depth at the cell center with the original precision.
+    EXPECT_NEAR(SSRHalfResolution::ResolveReceiverDepth({0.5f, 0.501f, 0.502f, 0.503f}), 0.5015f, 1e-6f);
+    // At a depth discontinuity, select a real surface instead of creating an intermediate one.
+    EXPECT_NEAR(SSRHalfResolution::ResolveReceiverDepth({0.5f, 0.75f, 0.5f, 0.75f}), 0.5f, 1e-6f);
+}
+
+TEST(SSRHalfResolution, FrontFacingReceiver)
+{
+    for (int Receiver = 0; Receiver < 4; ++Receiver)
+        EXPECT_EQ(SSRHalfResolution::ReflectorConfidence(Receiver), 1);
+    EXPECT_EQ(SSRHalfResolution::ReflectorConfidence(-1), 0);
+}
+
+TEST(SSRHalfResolution, PerspectiveReceiver)
+{
+    EXPECT_EQ(SSRHalfResolution::PerspectiveReceiver(0.f), 1.5f);
+    EXPECT_EQ(SSRHalfResolution::PerspectiveReceiver(0.6f), -1.f);
+    EXPECT_EQ(SSRHalfResolution::PerspectiveReceiver(-0.6f), 0.5f);
+}
+
+TEST(SSRHalfResolution, GrazingReceiver)
+{
+    EXPECT_GE(SSRHalfResolution::GrazingReceiverVariance(0.02f), 0);
+    // The averaged normal faces the camera until its octahedral coordinates round to (0.5, 0.5).
+    EXPECT_GE(SSRHalfResolution::GrazingReceiverVariance(-0.0005f), 0);
+}
+
+TEST(SSRHalfResolution, GrazingCorner)
+{
+    for (int FirstUsable = 0; FirstUsable < 4; ++FirstUsable)
+    {
+        SCOPED_TRACE(FirstUsable);
+        EXPECT_GE(SSRHalfResolution::GrazingCornerVariance(FirstUsable), 0);
+    }
+    EXPECT_LT(SSRHalfResolution::GrazingCornerVariance(4), 0);
+}
+
+TEST(SSRHalfResolution, BackFacingHistory)
+{
+    // The two diagonal normals remain front-facing in both cases.
+    for (float2 Position : {float2{1.5f, 0.5f}, float2{0.5f, 1.5f}})
+    {
+        EXPECT_TRUE(SSRHalfResolution::HasReceiverHistory(Position, Position, 0.25f, -1, 0, 0));
+        EXPECT_FALSE(SSRHalfResolution::HasReceiverHistory(Position, Position, 0.25f, 1, 0, 0));
+    }
+}
+
+TEST(SSRHalfResolution, DepthDiscontinuityHistory)
+{
+    // The newly visible surface is at 0.25. The previous receiver at the top left
+    // cannot supply history across a depth step, even if the diagonal is flat.
+    for (float2 Position : {float2{1.5f, 0.5f}, float2{0.5f, 1.5f}, float2{1.5f, 1.5f}})
+    {
+        EXPECT_TRUE(SSRHalfResolution::HasReceiverHistory(Position, Position, 0.251f, -1, 0, 0));
+        EXPECT_FALSE(SSRHalfResolution::HasReceiverHistory(Position, Position, 0.125f, -1, 0, 0));
+        EXPECT_FALSE(SSRHalfResolution::HasReceiverHistory(Position, Position, 0.255f, -1, 0, 0));
+        EXPECT_FALSE(SSRHalfResolution::HasReceiverHistory(Position, Position, 0.5f, -1, 0, 0));
+    }
+}
+
+TEST(SSRHalfResolution, SlopedReceiverHistory)
+{
+    EXPECT_TRUE(SSRHalfResolution::HasSlopedReceiverHistory(0.255f));
+    EXPECT_FALSE(SSRHalfResolution::HasSlopedReceiverHistory(0.5f));
+}
+
+TEST(SSRHalfResolution, NeighboringHistory)
+{
+    // Motion puts the previous pixel between history samples. Only its own cell
+    // can establish coverage, even when every neighboring cell is reflective.
+    const auto Check = [](float2 Current, float2 Previous) {
+        EXPECT_TRUE(SSRHalfResolution::HasReceiverHistory(Current, Previous, 0.25f, -1, 0, 0));
+        EXPECT_FALSE(SSRHalfResolution::HasReceiverHistory(Current, Previous, 0.25f, -1, 1, 0));
+        EXPECT_FALSE(SSRHalfResolution::HasReceiverHistory(Current, Previous, 0.25f, -1, 0, -1));
+    };
+    Check({0.5f, 0.5f}, {1.5f, 0.5f});
+    Check({3.5f, 0.5f}, {2.5f, 0.5f});
+    Check({0.5f, 3.5f}, {1.5f, 2.5f});
+    Check({3.5f, 3.5f}, {2.5f, 2.5f});
+}
+
+TEST(SSRHalfResolution, ThinReflector)
+{
+    using SSRHalfResolution::ReprojectThinReflector;
+    for (int Receiver = 0; Receiver < 4; ++Receiver)
+    {
+        SCOPED_TRACE(Receiver);
+        const float2 Stationary = ReprojectThinReflector(Receiver, Receiver, 0.25f, {}, 0);
+        EXPECT_NEAR(Stationary.x, 0.5f, 1e-6f); // Plane depth plus hit distance.
+        EXPECT_NEAR(Stationary.y, 0.25f, 1e-6f);
+        EXPECT_EQ(ReprojectThinReflector(Receiver, Receiver, 0.75f, {}, 0).y, 0);
+
+        // Changing the reflective pixel without moving the surface must reject history.
+        for (int Prev = 0; Prev < 4; ++Prev)
+        {
+            if (Prev != Receiver)
+                EXPECT_EQ(ReprojectThinReflector(Receiver, Prev, 0.25f, {}, 0).y, 0);
+        }
+
+        // One pixel of motion reaches the adjacent receiver. Two reach the next cell.
+        const float DX = (Receiver & 1) ? -1.f : 1.f;
+        const float DY = (Receiver & 2) ? -1.f : 1.f;
+        EXPECT_NEAR(ReprojectThinReflector(Receiver, Receiver ^ 1, 0.25f, {DX, 0}, 0).y, 0.25f, 1e-6f);
+        EXPECT_NEAR(ReprojectThinReflector(Receiver, Receiver ^ 2, 0.25f, {0, DY}, 0).y, 0.25f, 1e-6f);
+        EXPECT_EQ(ReprojectThinReflector(Receiver, Receiver, 0.25f, {DX, 0}, 0).y, 0);
+        EXPECT_NEAR(ReprojectThinReflector(Receiver, Receiver, 0.25f, {2, 0}, 0).y, 1, 1e-6f);
+
+        // A continuous previous surface supports bilinear interpolation between cells.
+        EXPECT_NEAR(ReprojectThinReflector(Receiver, -1, 0.25f, {1, 0}, 0).y, 0.625f, 1e-6f);
+    }
+}
+
+TEST(SSRHalfResolution, ViewportEdges)
+{
+    using SSRHalfResolution::ReprojectThinReflector;
+    // The rightmost pixel is valid even though its mapped history coordinate is 2.0.
+    EXPECT_EQ(ReprojectThinReflector(0, 1, 0.25f, {1, 0}, 1).y, 1);
+    EXPECT_EQ(ReprojectThinReflector(0, 1, 0.25f, {2, 0}, 1).y, 0);
+    EXPECT_EQ(ReprojectThinReflector(1, 0, 0.25f, {-1, 0}, 0).y, 0.25f);
+    EXPECT_EQ(ReprojectThinReflector(1, 0, 0.25f, {-2, 0}, 0).y, 0);
+}
+
+TEST(SSRHalfResolution, OrthographicDepthPrecision)
+{
+    const auto Check = [](float Z, float Near, float Far) {
+        SCOPED_TRACE(Z);
+        const float2 Result = SSRHalfResolution::OrthographicGuide(Z, Near, Far);
+        EXPECT_EQ(Result.x, 1); // Upsampling
+        EXPECT_EQ(Result.y, 1); // Reprojection
+    };
+    for (float Z : {0.25f, 0.248f, 1.f, 100000.f})
+        Check(Z, 0.1f, 1.e6f);
+    for (float Z : {-0.1f, 0.f, 0.1f})
+        Check(Z, -1000.f, 1000.f);
+}
+
+TEST(SSRHalfResolution, EdgeAwareUpsampling)
+{
+    const float3 Normal = {0, 0, -1};
+    // The last pixel has 1/4 red and 3/4 green coverage. Red has half the confidence.
+    const float4 Mixed = SSRHalfResolution::UpsampleReflection(0.25f, Normal, 0, 0);
+    ExpectNear({Mixed.x, Mixed.y, Mixed.z}, {1.f / 7, 6.f / 7, 0});
+    EXPECT_NEAR(Mixed.w, 0.875f, 1e-6f);
+
+    // Reject the red tap across a depth, normal or roughness edge, or if it was masked.
+    const auto CheckGreen = [](float4 Result) {
+        ExpectNear({Result.x, Result.y, Result.z}, {0, 1, 0});
+        EXPECT_NEAR(Result.w, 1, 1e-6f);
+    };
+    CheckGreen(SSRHalfResolution::UpsampleReflection(0.75f, Normal, 0, 0));
+    CheckGreen(SSRHalfResolution::UpsampleReflection(0.25f, {0.6f, 0, -0.8f}, 0, 0));
+    CheckGreen(SSRHalfResolution::UpsampleReflection(0.25f, Normal, 0.2f, 0));
+    CheckGreen(SSRHalfResolution::UpsampleReflection(0.25f, Normal, 0, -1));
+}
+
 TEST(SSRReconstruction, PartialReflection)
 {
     const float3 Color = {4, 2, 1};

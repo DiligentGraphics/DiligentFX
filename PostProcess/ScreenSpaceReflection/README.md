@@ -73,8 +73,8 @@ The following table enumerates all external inputs required by SSR.
 | Importance sample bias                   | This parameter is aimed at reducing noise by modify sampling in the [ray tracing stage](#ray-tracing). Increasing the value increases the deviation from the ground truth but reduces the noise  |
 | Spatial reconstruction radius            | The value controls the kernel size in the [spatial reconstruction step](#spatial-reconsturction). Increasing the value increases the deviation from the ground truth but reduces the noise |
 | Temporal radiance stability factor       | A factor to control the accmulation of history values of radiance buffer. Higher values reduce noise, but are more likely to exhibit ghosting artefacts  |
-| Temporal variance stability factor       | A factor to control the accmulation of history values of variance buffer. Higher values reduce noise, but are more likely to exhibit ghosting artefacts         |
-| Bilateral cleanup spatial sigma factor   | This parameter represents the standard deviation ($\sigma$) in the Gaussian kernel, which forms the spatial component of the [bilateral filter](#cross-bilateral-filtering) |
+| Temporal variance stability factor       | Controls the contribution of past variance to the full-resolution bilateral filter. |
+| Bilateral cleanup spatial sigma factor   | Standard deviation of the spatial Gaussian kernel in the full-resolution [bilateral filter](#cross-bilateral-filtering). |
 
 
 The effect can be configured using the `ScreenSpaceReflection::FEATURE_FLAGS` enumeration. The following table lists the flags and their descriptions.
@@ -82,7 +82,7 @@ The effect can be configured using the `ScreenSpaceReflection::FEATURE_FLAGS` en
 | **Name**                                 | **Notes** |
 | -----------------------------------------|-----------|
 | `FEATURE_FLAG_PREVIOUS_FRAME`            |  When using this flag, you only need to pass the color buffer of the previous frame. We find the intersection using the depth buffer of the current frame, and when an intersection is found, we make the corresponding offset by the velocity vector at the intersection point, for sampling from the color buffer. |
-| `FEATURE_FLAG_HALF_RESOLUTION`           | When this flag is used, ray tracing step is executed at half resolution |
+| `FEATURE_FLAG_HALF_RESOLUTION`           | Trace and denoise at half resolution, then upsample to full resolution. |
 
 ### Host API
 
@@ -119,9 +119,10 @@ This needs to be done every frame before starting the rendering process.
     FrameDesc.Index  = m_CurrentFrameNumber; // Current frame number.
     FrameDesc.Width  = SCDesc.Width;         // Current screen width.
     FrameDesc.Height = SCDesc.Height;        // Current screen height.
-    m_PostFXContext->PrepareResources(FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
 
     ScreenSpaceReflection::FEATURE_FLAGS ActiveFeatures = ...;
+    m_PostFXContext->PrepareResources(FrameDesc, PostFXContext::FEATURE_FLAG_NONE,
+                                      ScreenSpaceReflection::GetRequiredResources(ActiveFeatures));
     m_SSR->PrepareResources(m_pImmediateContext, m_PostFXContext.get(), ActiveFeatures);
 }
 ```
@@ -130,7 +131,9 @@ Now we invoke the method `PostFXContext::Execute`. At this stage, some intermedi
 dependent on `PostFXContext` are calculated. This method can take a constant buffer directly containing an array from the current and previous
 cameras (for this method, you can refer to this section of the code  [[0](https://github.com/DiligentGraphics/DiligentSamples/blob/380b0a05b6c72d80fd6d574d7343ead77d6dd7eb/Tutorials/Tutorial27_PostProcessing/src/Tutorial27_PostProcessing.cpp#L164)] and [[1](https://github.com/DiligentGraphics/DiligentSamples/blob/380b0a05b6c72d80fd6d574d7343ead77d6dd7eb/Tutorials/Tutorial27_PostProcessing/src/Tutorial27_PostProcessing.cpp#L228)]).
 Alternatively, you can pass the corresponding pointers `const HLSL::CameraAttribs* pCurrCamera` and `const HLSL::CameraAttribs* pPrevCamera` for the current
-and previous cameras, respectively. You also need to pass the depth of the current and previous frames (the depth buffers should not contain transparent objects), and a buffer with motion vectors in NDC space, into the corresponding `ITextureView* pCurrDepthBufferSRV`, `ITextureView* pPrevDepthBufferSRV`, `ITextureView* pMotionVectorsSRV` pointers.
+and previous cameras, respectively. Pass the current frame's opaque depth and motion vectors in NDC space.
+Full-resolution SSR also requires the previous frame's opaque depth. With `FEATURE_FLAG_HALF_RESOLUTION`, you can leave
+`pPrevDepthBufferSRV` null unless another enabled effect requires previous depth.
 
 ```cpp
 {

@@ -80,4 +80,74 @@ float TransformHitDepth(float Depth, float4x4 Proj)
 #endif
 }
 
+int2 GetReflectionDimensions(float2 ViewportSize)
+{
+#if SSR_OPTION_HALF_RESOLUTION
+    return (int2(ViewportSize) + 1) >> 1;
+#else
+    return int2(ViewportSize);
+#endif
+}
+
+#if SSR_OPTION_HALF_RESOLUTION
+// Each guide stores an octahedral normal, transformed depth and a receiver selection.
+// FP16 represents the R8 roughness code and all six sample codes together exactly.
+// Codes 0..3 select a single pixel. Fully reflective cells use the first pixel or the center.
+#define SSR_FULL_CELL_SAMPLE 4
+#define SSR_CENTER_SAMPLE    5
+
+// Put the most FP16 precision at the perspective far plane or at the
+// orthographic camera, even when the near plane is behind it.
+float GetGuideDepthOrigin(float4x4 Proj)
+{
+    // For an orthographic projection, m32 is the NDC depth at view-space Z = 0.
+    float OrthoOrigin = saturate(NormalizedDeviceZToDepth(MATRIX_ELEMENT(Proj, 3, 2)));
+    return MATRIX_ELEMENT(Proj, 3, 3) == 0.0 ? DepthFarPlane : OrthoOrigin;
+}
+
+// The signed depth offset is in [-1, 1]. Scale it to avoid FP16 subnormals.
+#define SSR_GUIDE_DEPTH_SCALE 32768.0
+
+float4 PackReflectionGuide(float2 Normal, float Depth, float Roughness, int SampleIdx, float4x4 Proj)
+{
+    float GuideDepth = (Depth - GetGuideDepthOrigin(Proj)) * SSR_GUIDE_DEPTH_SCALE;
+    return float4(Normal, GuideDepth, float(SampleIdx * 256) + round(Roughness * 255.0));
+}
+
+float GetGuideDepth(float4 Guide, float4x4 Proj)
+{
+    return Guide.z / SSR_GUIDE_DEPTH_SCALE + GetGuideDepthOrigin(Proj);
+}
+
+float GetGuideRoughness(float4 Guide)
+{
+    return float(int(Guide.w) & 255) * (1.0 / 255.0);
+}
+
+// Continuous surfaces use the center of the 2x2 cell. At edges both coordinates
+// refer to the same reflective texel, including partial cells at the viewport edge.
+struct SSRReceiver
+{
+    int2   First;
+    int2   Last;
+    float2 Position;
+};
+
+int GetGuideSampleIndex(float4 Guide)
+{
+    return int(Guide.w) >> 8;
+}
+
+SSRReceiver GetReflectionReceiver(int2 Cell, float4 Guide)
+{
+    int SampleIdx = GetGuideSampleIndex(Guide);
+    bool Center = SampleIdx == SSR_CENTER_SAMPLE;
+    SSRReceiver Receiver;
+    Receiver.First    = 2 * Cell + (SampleIdx >= SSR_FULL_CELL_SAMPLE ? int2(0, 0) : int2(SampleIdx & 1, SampleIdx >> 1));
+    Receiver.Last     = Receiver.First + (Center ? 1 : 0);
+    Receiver.Position = float2(Receiver.First) + (Center ? 1.0 : 0.5);
+    return Receiver;
+}
+#endif
+
 #endif // _SSR_COMMON_FXH_

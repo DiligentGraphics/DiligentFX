@@ -22,8 +22,12 @@ struct PSOutput
     float  ResolvedDepth    : SV_Target2;
 };
 
+#if SSR_OPTION_HALF_RESOLUTION
+Texture2D<float4> g_TextureGuide;
+#else
 Texture2D<float>  g_TextureRoughness;
 Texture2D<float3> g_TextureNormal;
+#endif
 Texture2D<float>  g_TextureDepth;
 Texture2D<float4> g_TextureRayDirectionPDF;
 Texture2D<float4> g_TextureIntersectSpecular;
@@ -36,6 +40,7 @@ struct PixelAreaStatistic
     float4 ColorSum;
 };
 
+#if !SSR_OPTION_HALF_RESOLUTION
 float LoadRoughness(int2 PixelCoord)
 {
     return g_TextureRoughness.Load(int3(PixelCoord, 0));
@@ -45,6 +50,7 @@ float3 LoadNormalWS(int2 PixelCoord)
 {
     return DecodePostFXNormal(g_TextureNormal.Load(int3(PixelCoord, 0)));
 }
+#endif
 
 float LoadDepth(int2 PixelCoord)
 {
@@ -143,14 +149,24 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     Poisson[6] = float3(+0.7836658, -0.4208784, +0.8895339);
     Poisson[7] = float3(+0.1564120, -0.8198990, +0.8346850);
 
-    float4 Position = VSOut.f4PixelPos;
-    int2   PixelCoord = int2(Position.xy);
-    
-    float2 ScreenCoordUV = Position.xy * g_Camera.f4ViewportSize.zw;
+    int2 PixelCoord = int2(VSOut.f4PixelPos.xy);
+    int2 Dimensions = GetReflectionDimensions(g_Camera.f4ViewportSize.xy);
+#if SSR_OPTION_HALF_RESOLUTION
+    float4 Guide = g_TextureGuide.Load(int3(PixelCoord, 0));
+    SSRReceiver Receiver = GetReflectionReceiver(PixelCoord, Guide);
+    float2 Position = Receiver.Position;
+    float SurfaceDepth = 0.5 * (LoadDepth(Receiver.First) + LoadDepth(Receiver.Last));
+    float3 NormalWS = normalize(UnpackOctahedralNormal(Guide.xy));
+    float Roughness = GetGuideRoughness(Guide);
+#else
+    float2 Position = VSOut.f4PixelPos.xy;
     float SurfaceDepth = LoadDepth(PixelCoord);
-    float3 PositionWS = ScreenSpaceToWorldSpace(float3(ScreenCoordUV, SurfaceDepth));
     // Small length errors in FP16 normals can suppress the GGX peak on smooth surfaces.
     float3 NormalWS = normalize(LoadNormalWS(PixelCoord));
+    float Roughness = LoadRoughness(PixelCoord);
+#endif
+    float2 ScreenCoordUV = Position * g_Camera.f4ViewportSize.zw;
+    float3 PositionWS = ScreenSpaceToWorldSpace(float3(ScreenCoordUV, SurfaceDepth));
     float3 ViewWS = GetViewDirectionWS(PositionWS, g_Camera.f4Position.xyz, g_Camera.mViewInv, g_Camera.mProj);
     float NdotV = saturate(dot(NormalWS, ViewWS));
 
@@ -164,11 +180,13 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
         return Output;
     }
 
-    float Roughness = LoadRoughness(PixelCoord);
     float RoughnessFactor = saturate(float(SSR_SPATIAL_RECONSTRUCTION_ROUGHNESS_FACTOR) * Roughness);
     float Radius = lerp(0.0, g_SSRAttribs.SpatialReconstructionRadius, RoughnessFactor);
 
-#if !SSR_OPTION_HALF_RESOLUTION
+#if SSR_OPTION_HALF_RESOLUTION
+    Radius *= 0.5;
+#endif
+
     // All Poisson offsets are inside the unit disk. Within half a pixel every tap
     // reads the same texel, so the weights cancel and the variance is zero.
     if (abs(Radius) <= 0.5)
@@ -184,7 +202,6 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
         Output.ResolvedDepth    = ComputeResolvedDepth(PositionWS, SurfaceDepth, HitDistance);
         return Output;
     }
-#endif
 
     float4 Rotator = ComputeBlurKernelRotation(uint2(PixelCoord), g_Camera.uiFrameIndex);
 
@@ -200,11 +217,7 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     for (int SampleIdx = 0; SampleIdx < SSR_SPATIAL_RECONSTRUCTION_SAMPLES; SampleIdx++)
     {
         float2 Xi = RotateVector(Rotator, Poisson[SampleIdx].xy);
-#if SSR_OPTION_HALF_RESOLUTION
-        int2 SampleCoord = ClampScreenCoord(int2(0.5 * (floor(Position.xy) + Radius * Xi) + float2(0.5, 0.5)), int2(0.5 * g_Camera.f4ViewportSize.xy));
-#else
-        int2 SampleCoord = ClampScreenCoord(int2(Position.xy + Radius * Xi), int2(g_Camera.f4ViewportSize.xy));
-#endif
+        int2 SampleCoord = ClampScreenCoord(int2(VSOut.f4PixelPos.xy + Radius * Xi), Dimensions);
         float WeightS = ComputeSpatialWeight(Poisson[SampleIdx].z * Poisson[SampleIdx].z, SSR_SPATIAL_RECONSTRUCTION_SIGMA);
         float2 WeightLength = ComputeWeightRayLength(SampleCoord, ViewWS, NormalWS, Roughness, NdotV, WeightS);
         float4 SampleColor = g_TextureIntersectSpecular.Load(int3(SampleCoord, 0));

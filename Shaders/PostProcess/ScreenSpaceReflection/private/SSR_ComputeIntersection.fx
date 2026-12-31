@@ -24,7 +24,11 @@ struct PSOutput
 
 Texture2D<float3> g_TextureRadiance;
 Texture2D<float3> g_TextureNormal;
+#if SSR_OPTION_HALF_RESOLUTION
+Texture2D<float4> g_TextureGuide;
+#else
 Texture2D<float>  g_TextureRoughness;
+#endif
 Texture2D<float2> g_TextureMotion;
 
 Texture2D<float2> g_TextureBlueNoise;
@@ -40,10 +44,12 @@ float2 LoadRandomVector2D(int2 PixelCoord)
     return g_TextureBlueNoise.Load(int3(PixelCoord & 127, 0));
 }
 
+#if !SSR_OPTION_HALF_RESOLUTION
 float LoadRoughness(int2 PixelCoord)
 {
     return g_TextureRoughness.Load(int3(PixelCoord, 0));
 }
+#endif
 
 float3 LoadNormalWS(int2 PixelCoord)
 {
@@ -180,7 +186,14 @@ float3 HierarchicalRaymarch(float3 Origin, float3 Direction, float2 ScreenSize, 
     // Initially advance ray to avoid immediate self intersections.
     float CurrentT;
     float3 Position;
-    InitialAdvanceRay(Origin, Direction, InvDirection, CurrentMipResolution, InvCurrentMipResolution, FloorOffset, UVOffset, Position, CurrentT);
+    float2 InitialResolution = CurrentMipResolution;
+#if SSR_OPTION_HALF_RESOLUTION
+    // The centered ray starts on a full-resolution texel boundary. Leave the entire
+    // receiver cell before testing depth, then trace against the normal hierarchy.
+    if (MostDetailedMip == 0)
+        InitialResolution *= 0.5;
+#endif
+    InitialAdvanceRay(Origin, Direction, InvDirection, InitialResolution, rcp(InitialResolution), FloorOffset, UVOffset, Position, CurrentT);
 
     // If the first step leaves the frustum, use the midpoint to the exit.
     // A zero-length miss would lose its weight in spatial reconstruction.
@@ -303,23 +316,28 @@ float4 SampleReflectionVector(float3 View, float3 N, float NdotV, float Roughnes
 SSR_ATTRIBUTE_EARLY_DEPTH_STENCIL
 PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
 {
+    int2 PixelCoord = int2(VSOut.f4PixelPos.xy);
+    // Trace from the original depth samples. The guide's FP16 depth is for filtering only.
 #if SSR_OPTION_HALF_RESOLUTION
-    uint SampleIdx = ComputeHalfResolutionOffset(uint2(VSOut.f4PixelPos.xy));
-    float2 Position = 2.0 * floor(VSOut.f4PixelPos.xy) + float2(SampleIdx & 0x01u, SampleIdx >> 1u) + 0.5;
+    float4 Guide = g_TextureGuide.Load(int3(PixelCoord, 0));
+    SSRReceiver Receiver = GetReflectionReceiver(PixelCoord, Guide);
+    float2 Position = Receiver.Position;
+    float3 NormalWS = UnpackOctahedralNormal(Guide.xy);
+    float Roughness = GetGuideRoughness(Guide);
+    float Depth = 0.5 * (LoadDepthHierarchy(Receiver.First, 0) + LoadDepthHierarchy(Receiver.Last, 0));
 #else
     float2 Position = VSOut.f4PixelPos.xy;
+    float3 NormalWS = LoadNormalWS(PixelCoord);
+    float Roughness = LoadRoughness(PixelCoord);
+    float Depth = LoadDepthHierarchy(PixelCoord, 0);
 #endif
-
     float2 ScreenCoordUV = Position * g_Camera.f4ViewportSize.zw;
-    float3 NormalWS = LoadNormalWS(int2(Position));
     float3 NormalVS = normalize(mul(float4(NormalWS, 0.0), g_Camera.mView).xyz);
-    float Roughness = LoadRoughness(int2(Position));
 
     bool IsMirror = IsMirrorReflection(Roughness);
     int MostDetailedMip = IsMirror ? 0 : int(g_SSRAttribs.MostDetailedMip);
 
-    // A coarse mip can contain a nearer neighbor. Start the ray at the receiver's own depth.
-    float3 RayOriginSS = float3(ScreenCoordUV, LoadDepthHierarchy(int2(Position), 0));
+    float3 RayOriginSS = float3(ScreenCoordUV, Depth);
     float3 RayOriginVS = ScreenXYDepthToViewSpace(RayOriginSS, g_Camera.mProj);
 
     PSOutput Output;

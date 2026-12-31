@@ -70,20 +70,21 @@ public:
         // we make the corresponding offset by the velocity vector at the intersection point, for sampling from the color buffer.
         FEATURE_FLAG_PREVIOUS_FRAME = 1u << 0u,
 
-        // When this flag is used, ray tracing step is executed at half resolution
+        /// Trace and denoise at half resolution, then upsample to the full-resolution output.
         FEATURE_FLAG_HALF_RESOLUTION = 1u << 1u,
 
         /// The normal buffer stores world-space normals encoded by EncodeOctahedralNormal in RG.
         FEATURE_FLAG_OCTAHEDRAL_NORMALS = 1u << 2u
     };
 
-    /// Shared inputs to request from PostFXContext.
-    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources()
+    /// Shared inputs to request from PostFXContext for the flags passed to PrepareResources().
+    static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources(FEATURE_FLAGS FeatureFlags = FEATURE_FLAG_NONE)
     {
+        // Half-resolution SSR stores the previous receiver depth in its guide.
         return PostFXContext::RESOURCE_BLUE_NOISE |
             PostFXContext::RESOURCE_REPROJECTED_DEPTH |
-            PostFXContext::RESOURCE_PREVIOUS_DEPTH |
-            PostFXContext::RESOURCE_DEPTH_PYRAMID;
+            PostFXContext::RESOURCE_DEPTH_PYRAMID |
+            ((FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? PostFXContext::RESOURCE_NONE : PostFXContext::RESOURCE_PREVIOUS_DEPTH);
     }
 
     /// Render attributes.
@@ -185,6 +186,8 @@ private:
         RESOURCE_IDENTIFIER_RADIANCE_HISTORY1,
         RESOURCE_IDENTIFIER_VARIANCE_HISTORY0,
         RESOURCE_IDENTIFIER_VARIANCE_HISTORY1,
+        RESOURCE_IDENTIFIER_GUIDE0,
+        RESOURCE_IDENTIFIER_GUIDE1,
         RESOURCE_IDENTIFIER_OUTPUT,
         RESOURCE_IDENTIFIER_COUNT
     };
@@ -193,6 +196,8 @@ private:
 
     void ReleaseShaderBindings();
     void UpdateConstantBuffer(const RenderAttributes& RenderAttribs, bool ResetAccumulation);
+
+    ITextureView* GetReflectionMaskDSV() const;
 
     void ComputeHierarchicalDepthBuffer(const RenderAttributes& RenderAttribs);
 

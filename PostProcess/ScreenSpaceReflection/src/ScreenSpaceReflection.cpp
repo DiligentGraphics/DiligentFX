@@ -122,13 +122,15 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
 
     ReleaseShaderBindings();
 
+    const bool   HalfResolution   = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != 0;
+    const Uint32 ReflectionWidth  = HalfResolution ? (FrameDesc.Width + 1) / 2 : FrameDesc.Width;
+    const Uint32 ReflectionHeight = HalfResolution ? (FrameDesc.Height + 1) / 2 : FrameDesc.Height;
+
     if (UpdateTextures)
     {
         m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].Release();
         TextureDesc RayDesc{"ScreenSpaceReflection::RayDirectionPDF", RESOURCE_DIM_TEX_2D,
-                            (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Width / 2 : FrameDesc.Width,
-                            (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? FrameDesc.Height / 2 : FrameDesc.Height,
-                            1, TEX_FORMAT_RGBA16_FLOAT};
+                            ReflectionWidth, ReflectionHeight, 1, TEX_FORMAT_RGBA16_FLOAT};
         RayDesc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         // Intersection clears this texture. Other passes can reuse it after spatial reconstruction.
         m_Resources.Insert(RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF, TextureCache.Get(RayDesc));
@@ -188,13 +190,16 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
     m_DepthStencilMaskDSVReadOnlyHalfRes.Release();
     m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES].Release();
 
-    if (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    m_Resources[RESOURCE_IDENTIFIER_GUIDE0].Release();
+    m_Resources[RESOURCE_IDENTIFIER_GUIDE1].Release();
+
+    if (HalfResolution)
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::DepthStencilMaskHalfRes";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth / 2;
-        Desc.Height    = m_BackBufferHeight / 2;
+        Desc.Width     = ReflectionWidth;
+        Desc.Height    = ReflectionHeight;
         Desc.Format    = DepthStencilFormat;
         Desc.BindFlags = BIND_DEPTH_STENCIL | BIND_SHADER_RESOURCE;
         m_Resources.Insert(RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES, Device.CreateTexture(Desc));
@@ -202,14 +207,25 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         TextureViewDesc ViewDesc;
         ViewDesc.ViewType = TEXTURE_VIEW_READ_ONLY_DEPTH_STENCIL;
         m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES].AsTexture()->CreateView(ViewDesc, &m_DepthStencilMaskDSVReadOnlyHalfRes);
+
+        // Keep the previous frame's representative depth for temporal rejection.
+        TextureDesc GuideDesc{"ScreenSpaceReflection::Guide", RESOURCE_DIM_TEX_2D,
+                              ReflectionWidth, ReflectionHeight, 1, TEX_FORMAT_RGBA16_FLOAT};
+        GuideDesc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        for (Uint32 Idx = RESOURCE_IDENTIFIER_GUIDE0; Idx <= RESOURCE_IDENTIFIER_GUIDE1; ++Idx)
+        {
+            m_Resources.Insert(Idx, Device.CreateTexture(GuideDesc));
+            float Zero[4] = {};
+            pPostFXContext->ClearRenderTarget(pDeviceContext, m_Resources[Idx], Zero);
+        }
     }
 
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::Radiance";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferWidth / 2 : m_BackBufferWidth;
-        Desc.Height    = (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) ? m_BackBufferHeight / 2 : m_BackBufferHeight;
+        Desc.Width     = ReflectionWidth;
+        Desc.Height    = ReflectionHeight;
         Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_RADIANCE, Device.CreateTexture(Desc));
@@ -219,8 +235,8 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::ResolvedRadiance";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
+        Desc.Width     = ReflectionWidth;
+        Desc.Height    = ReflectionHeight;
         Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_RESOLVED_RADIANCE, Device.CreateTexture(Desc));
@@ -230,8 +246,8 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::ResolvedVariance";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
+        Desc.Width     = ReflectionWidth;
+        Desc.Height    = ReflectionHeight;
         Desc.Format    = TEX_FORMAT_R16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_RESOLVED_VARIANCE, Device.CreateTexture(Desc));
@@ -241,8 +257,8 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::ResolvedDepth";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
+        Desc.Width     = ReflectionWidth;
+        Desc.Height    = ReflectionHeight;
         Desc.Format    = TEX_FORMAT_R16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         m_Resources.Insert(RESOURCE_IDENTIFIER_RESOLVED_DEPTH, Device.CreateTexture(Desc));
@@ -254,8 +270,8 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::RadianceHistory";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
+        Desc.Width     = ReflectionWidth;
+        Desc.Height    = ReflectionHeight;
         Desc.Format    = TEX_FORMAT_RGBA16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
 
@@ -270,8 +286,8 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::VarianceHistory";
         Desc.Type      = RESOURCE_DIM_TEX_2D;
-        Desc.Width     = m_BackBufferWidth;
-        Desc.Height    = m_BackBufferHeight;
+        Desc.Width     = ReflectionWidth;
+        Desc.Height    = ReflectionHeight;
         Desc.Format    = TEX_FORMAT_R16_FLOAT;
         Desc.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
         Desc.ClearValue.SetColor(Desc.Format, VarianceHistoryClearColor);
@@ -281,7 +297,7 @@ void ScreenSpaceReflection::PrepareResources(IDeviceContext* pDeviceContext, Pos
 
     // Spatial reconstruction consumes the intersection radiance before bilateral cleanup
     // clears and writes the full-resolution output. Half-resolution rays need a separate target.
-    if (FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    if (HalfResolution)
     {
         TextureDesc Desc;
         Desc.Name      = "ScreenSpaceReflection::Output";
@@ -430,15 +446,18 @@ bool ScreenSpaceReflection::UpdateUI(HLSL::ScreenSpaceReflectionAttribs& SSRAttr
             AttribsChanged = true;
         ImGui::HelpMarker("Controls the accmulation of history values of radiance buffer. Higher values reduce noise, but are more likely to exhibit ghosting artefacts");
 
-        if (ImGui::SliderFloat("Variance Factor", &SSRAttribs.TemporalVarianceStabilityFactor, 0.0f, 1.0f))
-            AttribsChanged = true;
-        ImGui::HelpMarker("Controls the accmulation of history values of variance buffer. Higher values reduce noise, but are more likely to exhibit ghosting artefacts");
+        if (!FeatureHalfResolution)
+        {
+            if (ImGui::SliderFloat("Variance Factor", &SSRAttribs.TemporalVarianceStabilityFactor, 0.0f, 1.0f))
+                AttribsChanged = true;
+            ImGui::HelpMarker("Controls how much variance history contributes to bilateral filtering");
 
-        ImGui::Spacing();
-        ImGui::TextDisabled("Bilateral Cleanup");
-        if (ImGui::SliderFloat("Spatial Sigma Factor", &SSRAttribs.BilateralCleanupSpatialSigmaFactor, 0.0f, 4.0f))
-            AttribsChanged = true;
-        ImGui::HelpMarker("The standard deviation in the Gaussian kernel, which forms the spatial component of the bilateral filter");
+            ImGui::Spacing();
+            ImGui::TextDisabled("Bilateral Cleanup");
+            if (ImGui::SliderFloat("Spatial Sigma Factor", &SSRAttribs.BilateralCleanupSpatialSigmaFactor, 0.0f, 4.0f))
+                AttribsChanged = true;
+            ImGui::HelpMarker("The standard deviation in the Gaussian kernel, which forms the spatial component of the bilateral filter");
+        }
 
         ImGui::Spacing();
         if (ImGui::Checkbox("Enable Half Resolution", &FeatureHalfResolution))
@@ -475,11 +494,13 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
     const SHADER_COMPILE_FLAGS                    ShaderFlags       = PostFX.GetShaderCompileFlags(m_Settings.EnableAsyncCreation);
     const PSO_CREATE_FLAGS                        PSOFlags          = m_Settings.EnableAsyncCreation ? PSO_CREATE_FLAG_ASYNCHRONOUS : PSO_CREATE_FLAG_NONE;
 
+    const bool HalfResolution = (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != 0;
+
     ShaderMacroHelper Macros;
     Macros.Add("SUPPORTED_SHADER_SRV", SupportedFeatures.TextureSubresourceViews);
     Macros.Add("SSR_OPTION_INVERTED_DEPTH", m_UseReverseDepth);
     Macros.Add("SSR_OPTION_PREVIOUS_FRAME", (m_FeatureFlags & FEATURE_FLAG_PREVIOUS_FRAME) != 0);
-    Macros.Add("SSR_OPTION_HALF_RESOLUTION", (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION) != 0);
+    Macros.Add("SSR_OPTION_HALF_RESOLUTION", HalfResolution);
     Macros.Add("POSTFX_OPTION_OCTAHEDRAL_NORMALS", (m_FeatureFlags & FEATURE_FLAG_OCTAHEDRAL_NORMALS) != 0);
 
     // We clear depth to 0.0 and then write 1.0 to mask pixels with reflection.
@@ -555,13 +576,16 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
             AllPSOsReady = false;
     }
 
+    if (HalfResolution)
     {
         RenderTechnique& RenderTech = GetRenderTechnique(RENDER_TECH_COMPUTE_DOWNSAMPLED_STENCIL_MASK);
         if (!RenderTech.IsInitializedPSO())
         {
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
+                .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
@@ -577,8 +601,8 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
 
             RenderTech.InitializePSO(pDevice, pStateCache, "ScreenSpaceReflection::ComputeDownsampledStencilMask",
                                      VS, PS, ResourceLayout,
-                                     {},
-                                     m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK].AsTexture()->GetDesc().Format,
+                                     {m_Resources[RESOURCE_IDENTIFIER_GUIDE0].AsTexture()->GetDesc().Format},
+                                     m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES].AsTexture()->GetDesc().Format,
                                      DSS_WriteAlways, BS_Default, false, PSOFlags);
         }
         if (AllPSOsReady && !RenderTech.IsReady())
@@ -595,7 +619,6 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
                 .AddVariable(SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRadiance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureBlueNoise", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepthHierarchy", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
@@ -605,6 +628,11 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
             // OpenGL requires a mipmapped minification filter for texelFetch above the base level.
             if (pDevice->GetDeviceInfo().IsGLDevice())
                 ResourceLayout.AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureDepthHierarchy", Sam_PointClamp);
+
+            if (HalfResolution)
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureGuide", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+            else
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
                 pDevice, pStateCache,
@@ -637,12 +665,17 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRayDirectionPDF", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureIntersectSpecular", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRayLength", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureIntersectSpecular", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+
+            if (HalfResolution)
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureGuide", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+            else
+            {
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
+            }
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
                 pDevice, pStateCache,
@@ -681,10 +714,17 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCurrDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCurrVariance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevRadiance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevVariance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureHitDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TexturePrevRadiance", Sam_LinearClamp);
+
+            if (HalfResolution)
+            {
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureGuide", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevGuide", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+            }
+            else
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TexturePrevDepth", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
                 pDevice, pStateCache,
@@ -723,6 +763,9 @@ bool ScreenSpaceReflection::PrepareShadersAndPSO(const PostFXContext& PostFX)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureRadiance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureVariance", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
+
+            if (HalfResolution)
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_TextureGuide", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC);
 
             RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
                 pDevice, pStateCache,
@@ -831,23 +874,32 @@ void ScreenSpaceReflection::ComputeDownsampledStencilMask(const RenderAttributes
     if (!RenderTech.IsInitializedSRB())
     {
         RenderTech.InitializeSRB();
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "cbCameraAttribs"}.Set(RenderAttribs.pPostFXContext->GetCameraAttribsCB());
         ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
     }
 
+    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal"}.Set(RenderAttribs.pNormalBufferSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRoughness"}.Set(m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(RenderAttribs.pDepthBufferSRV);
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "ComputeDownsampledStencilMask"};
 
-    ITextureView* pDSV = m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES].GetTextureDSV();
+    const Uint32  CurrFrameIdx = RenderAttribs.pPostFXContext->GetFrameDesc().Index & 1u;
+    ITextureView* pRTV         = m_Resources[RESOURCE_IDENTIFIER_GUIDE0 + CurrFrameIdx].GetTextureRTV();
+    ITextureView* pDSV         = m_Resources[RESOURCE_IDENTIFIER_DEPTH_STENCIL_MASK_HALF_RES].GetTextureDSV();
 
-    RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, pDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    RenderAttribs.pDeviceContext->SetRenderTargets(1, &pRTV, pDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     // Clear depth to 0.0. Pixels that are not discarded write 1.0.
     RenderAttribs.pDeviceContext->ClearDepthStencil(pDSV, CLEAR_DEPTH_FLAG, 0.0, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
     RenderAttribs.pDeviceContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_NONE);
+}
+
+ITextureView* ScreenSpaceReflection::GetReflectionMaskDSV() const
+{
+    return m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION ? m_DepthStencilMaskDSVReadOnlyHalfRes : m_DepthStencilMaskDSVReadOnly;
 }
 
 void ScreenSpaceReflection::ComputeIntersection(const RenderAttributes& RenderAttribs)
@@ -861,9 +913,18 @@ void ScreenSpaceReflection::ComputeIntersection(const RenderAttributes& RenderAt
         ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
     }
 
+    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    {
+        const Uint32 CurrFrameIdx = RenderAttribs.pPostFXContext->GetFrameDesc().Index & 1u;
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureGuide"}.Set(m_Resources[RESOURCE_IDENTIFIER_GUIDE0 + CurrFrameIdx].GetTextureSRV());
+    }
+    else
+    {
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRoughness"}.Set(m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].GetTextureSRV());
+    }
+
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRadiance"}.Set(RenderAttribs.pColorBufferSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal"}.Set(RenderAttribs.pNormalBufferSRV);
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRoughness"}.Set(m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureBlueNoise"}.Set(RenderAttribs.pPostFXContext->Get2DBlueNoiseSRV(PostFXContext::BLUE_NOISE_DIMENSION_XY));
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepthHierarchy"}.Set(m_pDepthPyramid->GetSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureMotion"}.Set(RenderAttribs.pMotionVectorsSRV);
@@ -875,11 +936,9 @@ void ScreenSpaceReflection::ComputeIntersection(const RenderAttributes& RenderAt
         m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].GetTextureRTV(),
     };
 
-    ITextureView* pDSV = m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION ? m_DepthStencilMaskDSVReadOnlyHalfRes : m_DepthStencilMaskDSVReadOnly;
-
     constexpr float4 RTVClearColor = float4(0.0, 0.0, 0.0, 0.0);
 
-    RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, pDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, GetReflectionMaskDSV(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[0], RTVClearColor.Data(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[1], RTVClearColor.Data(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
@@ -899,8 +958,17 @@ void ScreenSpaceReflection::ComputeSpatialReconstruction(const RenderAttributes&
         ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "cbScreenSpaceReflectionAttribs"}.Set(m_Resources[RESOURCE_IDENTIFIER_CONSTANT_BUFFER]);
     }
 
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRoughness"}.Set(m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].GetTextureSRV());
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal"}.Set(RenderAttribs.pNormalBufferSRV);
+    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    {
+        const Uint32 CurrFrameIdx = RenderAttribs.pPostFXContext->GetFrameDesc().Index & 1u;
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureGuide"}.Set(m_Resources[RESOURCE_IDENTIFIER_GUIDE0 + CurrFrameIdx].GetTextureSRV());
+    }
+    else
+    {
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRoughness"}.Set(m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].GetTextureSRV());
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal"}.Set(RenderAttribs.pNormalBufferSRV);
+    }
+
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(RenderAttribs.pDepthBufferSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRayDirectionPDF"}.Set(m_Resources[RESOURCE_IDENTIFIER_RAY_DIRECTION_PDF].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureIntersectSpecular"}.Set(m_Resources[RESOURCE_IDENTIFIER_RADIANCE].GetTextureSRV());
@@ -915,7 +983,7 @@ void ScreenSpaceReflection::ComputeSpatialReconstruction(const RenderAttributes&
 
     // Only radiance is sampled outside the current mask by the temporal neighborhood filter.
     constexpr float RadianceClearColor[4] = {};
-    RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, m_DepthStencilMaskDSVReadOnly, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, GetReflectionMaskDSV(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[0], RadianceClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
@@ -938,12 +1006,21 @@ void ScreenSpaceReflection::ComputeTemporalAccumulation(const RenderAttributes& 
     const Uint32 CurrFrameIdx = (FrameIndex + 0) & 0x01;
     const Uint32 PrevFrameIdx = (FrameIndex + 1) & 0x01;
 
+    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    {
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureGuide"}.Set(m_Resources[RESOURCE_IDENTIFIER_GUIDE0 + CurrFrameIdx].GetTextureSRV());
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevGuide"}.Set(m_Resources[RESOURCE_IDENTIFIER_GUIDE0 + PrevFrameIdx].GetTextureSRV());
+    }
+    else
+    {
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevDepth"}.Set(RenderAttribs.pPostFXContext->GetPreviousDepth());
+    }
+
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureMotion"}.Set(RenderAttribs.pMotionVectorsSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureHitDepth"}.Set(m_Resources[RESOURCE_IDENTIFIER_RESOLVED_DEPTH].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureCurrDepth"}.Set(RenderAttribs.pPostFXContext->GetReprojectedDepth());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureCurrRadiance"}.Set(m_Resources[RESOURCE_IDENTIFIER_RESOLVED_RADIANCE].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureCurrVariance"}.Set(m_Resources[RESOURCE_IDENTIFIER_RESOLVED_VARIANCE].GetTextureSRV());
-    ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevDepth"}.Set(RenderAttribs.pPostFXContext->GetPreviousDepth());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevRadiance"}.Set(m_Resources[RESOURCE_IDENTIFIER_RADIANCE_HISTORY0 + PrevFrameIdx].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TexturePrevVariance"}.Set(m_Resources[RESOURCE_IDENTIFIER_VARIANCE_HISTORY0 + PrevFrameIdx].GetTextureSRV());
 
@@ -955,8 +1032,13 @@ void ScreenSpaceReflection::ComputeTemporalAccumulation(const RenderAttributes& 
     };
 
     RenderAttribs.pDeviceContext->CommitShaderResources(RenderTech.SRB, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, m_DepthStencilMaskDSVReadOnly, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    // Invalidate skipped pixels without clearing the larger radiance history every frame.
+    RenderAttribs.pDeviceContext->SetRenderTargets(_countof(pRTVs), pRTVs, GetReflectionMaskDSV(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    // The half-resolution Catmull-Rom filter can also read outside the validated bilinear footprint.
+    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+    {
+        constexpr float Zero[4] = {};
+        RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[0], Zero, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    }
     RenderAttribs.pDeviceContext->ClearRenderTarget(pRTVs[1], VarianceHistoryClearColor, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     RenderAttribs.pDeviceContext->SetPipelineState(RenderTech.PSO);
     RenderAttribs.pDeviceContext->Draw({3, DRAW_FLAG_VERIFY_ALL, 1});
@@ -978,6 +1060,9 @@ void ScreenSpaceReflection::ComputeBilateralCleanup(const RenderAttributes& Rend
 
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRadiance"}.Set(m_Resources[RESOURCE_IDENTIFIER_RADIANCE_HISTORY0 + CurrFrameIdx].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureVariance"}.Set(m_Resources[RESOURCE_IDENTIFIER_VARIANCE_HISTORY0 + CurrFrameIdx].GetTextureSRV());
+    if (m_FeatureFlags & FEATURE_FLAG_HALF_RESOLUTION)
+        ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureGuide"}.Set(m_Resources[RESOURCE_IDENTIFIER_GUIDE0 + CurrFrameIdx].GetTextureSRV());
+
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureRoughness"}.Set(m_Resources[RESOURCE_IDENTIFIER_ROUGHNESS].GetTextureSRV());
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureNormal"}.Set(RenderAttribs.pNormalBufferSRV);
     ShaderResourceVariableX{RenderTech.SRB, SHADER_TYPE_PIXEL, "g_TextureDepth"}.Set(RenderAttribs.pDepthBufferSRV);
