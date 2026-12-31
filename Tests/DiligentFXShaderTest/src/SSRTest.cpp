@@ -121,6 +121,29 @@ TEST(SSRReconstruction, ConfidenceWeightedClipping)
     EXPECT_EQ(History.w, 1);
 }
 
+TEST(SSRReconstruction, IsolatedReflection)
+{
+    // Clipping should preserve matching history even when all eight neighbors disagree.
+    const float Stability = Diligent::HLSL::ScreenSpaceReflectionAttribs{}.TemporalRadianceStabilityFactor;
+    const auto  Check     = [Stability](float4 Current, float4 Neighbor) {
+        const float4 Expected = GrayReflection(Current.x * Current.w, Current.w);
+        float4       History  = Expected;
+        for (int Frame = 0; Frame < 64; ++Frame)
+        {
+            History = SSRReprojection::AccumulateIsolatedReflection(History, Current, Neighbor, Stability);
+            ASSERT_FLOAT_EQ(History.x, Expected.x);
+            ASSERT_FLOAT_EQ(History.w, Expected.w);
+        }
+    };
+
+    const float4 White = GrayReflection(1, 1);
+    const float4 Black = GrayReflection(0, 1);
+    Check(Black, White);
+    Check(White, Black);
+    Check(GrayReflection(0, 0.25f), White);
+    Check({}, White);
+}
+
 TEST(SSRReconstruction, EmptyHistory)
 {
     // At full temporal stability, a neighbor's color can persist indefinitely.

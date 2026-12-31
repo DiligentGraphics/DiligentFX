@@ -153,13 +153,14 @@ PixelStatistic ComputePixelStatistic(int2 PixelCoord)
     return Desc;
 }
 
-float4 ClipHistory(float4 History, float3 CurrRadiance, PixelStatistic Stat)
+float4 ClipHistory(float4 History, float4 Current, PixelStatistic Stat)
 {
     // Clip straight radiance so a change in confidence cannot change brightness.
     // Seed empty history from the current pixel to avoid retaining a neighbor's color.
-    float3 Radiance = History.a > 0.0 ? History.rgb / History.a : CurrRadiance;
+    float3 Radiance = History.a > 0.0 ? History.rgb / History.a : Current.rgb;
     float4 Extent   = SSR_TEMPORAL_VARIANCE_GAMMA * Stat.StdDev;
-    float4 Clipped  = clamp(float4(Radiance, History.a), Stat.Mean - Extent, Stat.Mean + Extent);
+    // An isolated hit or miss can lie outside the neighborhood bounds. Preserve matching history.
+    float4 Clipped  = clamp(float4(Radiance, History.a), min(Stat.Mean - Extent, Current), max(Stat.Mean + Extent, Current));
     return float4(Clipped.rgb * Clipped.a, Clipped.a);
 }
 
@@ -250,7 +251,7 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
     if (!History.IsSuccess || (Incident.IsSuccess && IncidentDistance < ReflectionDistance))
         History = Incident;
 
-    float4 PrevRadiance = ClipHistory(History.Color, Current.rgb, PixelStat);
+    float4 PrevRadiance = ClipHistory(History.Color, Current, PixelStat);
     Output.Radiance = lerp(Output.Radiance, PrevRadiance, g_SSRAttribs.TemporalRadianceStabilityFactor);
     Output.Variance = lerp(CurrentVariance, History.Variance, g_SSRAttribs.TemporalVarianceStabilityFactor);
     return Output;

@@ -15,6 +15,8 @@ struct TestTexture<T>
 
     T Load(int3 Coord)
     {
+        // Repeat the 2x2 tile so BottomRight can also represent an isolated center in a 3x3 neighborhood.
+        Coord.xy &= 1;
         if (Coord.y == 0)
             return Coord.x == 0 ? Left : Right;
         return Coord.x == 0 ? BottomLeft : BottomRight;
@@ -131,6 +133,24 @@ export __extern_cpp float4 AccumulateReflection(float4 History, float4 Current, 
 {
     float Variance;
     return AccumulateReflectionWithVariance(History, Current, Neighbor, Stability, false, 0.0, Variance);
+}
+
+export __extern_cpp float4 AccumulateIsolatedReflection(float4 History, float4 Current, float4 Neighbor, float Stability)
+{
+    TemporalContext Temporal = (TemporalContext)0;
+    Temporal.g_CurrCamera = PlaneCamera();
+    Temporal.g_CurrCamera.f4ViewportSize = float4(3, 3, 1.0 / 3.0, 1.0 / 3.0);
+    Temporal.g_PrevCamera = Temporal.g_CurrCamera;
+    Temporal.g_SSRAttribs.TemporalRadianceStabilityFactor = Stability;
+    Temporal.g_TextureCurrDepth.BottomRight = 0.25;
+    Temporal.g_TexturePrevDepth = {0.25, 0.25, 0.25, 0.25};
+    Temporal.g_TextureHitDepth.BottomRight = 0.25;
+    Temporal.g_TextureCurrRadiance = {Neighbor, Neighbor, Neighbor, Current};
+    Temporal.g_TexturePrevRadiance = {History, History, History, History};
+
+    TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(1.5, 1.5, 0, 1);
+    return Temporal.ComputeTemporalAccumulationPS(VSOut).Radiance;
 }
 
 // Reproject a black hit next to a white column so clipping admits all four history colors.
