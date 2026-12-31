@@ -347,15 +347,21 @@ PSOutput ComputeIntersectionPS(in FullScreenTriangleVSOutput VSOut)
                                               MostDetailedMip, int(g_SSRInternalAttribs.MaxHierarchyMip), g_SSRAttribs.MaxTraversalIntersections, ValidHit);
     float3 SurfaceHitVS = ScreenXYDepthToViewSpace(SurfaceHitSS, g_Camera.mProj);
 
+    // Explicit branches let the shader skip texture reads on misses and rejected hits.
+    float  Confidence         = 0.0;
+    float3 ReflectionRadiance = float3(0.0, 0.0, 0.0);
+    if (ValidHit)
+    {
+        float2 RadianceUV = SurfaceHitSS.xy;
 #if SSR_OPTION_PREVIOUS_FRAME
-    float2 Motion = ValidHit ? LoadMotion(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSS.xy)) : float2(0.0, 0.0);
-    float2 SurfaceHitSSPrev = SurfaceHitSS.xy - Motion;
-    float Confidence = ValidHit ? ValidateHit(SurfaceHitSS, SurfaceHitSSPrev, ScreenCoordUV, RayDirectionWS, g_Camera.f4ViewportSize.xy, g_SSRAttribs.DepthBufferThickness) : 0.0;
-    float3 ReflectionRadiance = Confidence > 0.0f ? LoadRadiance(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSSPrev)) : float3(0.0, 0.0, 0.0);
+        RadianceUV -= LoadMotion(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSS.xy));
+        Confidence = ValidateHit(SurfaceHitSS, RadianceUV, ScreenCoordUV, RayDirectionWS, g_Camera.f4ViewportSize.xy, g_SSRAttribs.DepthBufferThickness);
 #else
-    float Confidence = ValidHit ? ValidateHit(SurfaceHitSS, ScreenCoordUV, RayDirectionWS, g_Camera.f4ViewportSize.xy, g_SSRAttribs.DepthBufferThickness) : 0.0;
-    float3 ReflectionRadiance = Confidence > 0.0f ? LoadRadiance(int2(g_Camera.f4ViewportSize.xy * SurfaceHitSS.xy)) : float3(0.0, 0.0, 0.0);
+        Confidence = ValidateHit(SurfaceHitSS, ScreenCoordUV, RayDirectionWS, g_Camera.f4ViewportSize.xy, g_SSRAttribs.DepthBufferThickness);
 #endif
+        if (Confidence > 0.0)
+            ReflectionRadiance = LoadRadiance(int2(g_Camera.f4ViewportSize.xy * RadianceUV));
+    }
 
     // The GGX PDF can exceed FP16 range. Store 1 / sqrt(PDF) so reconstruction
     // can recover the inverse PDF with a single multiplication.
