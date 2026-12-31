@@ -240,6 +240,29 @@ TEST(SSRReconstruction, NonFacingNormals)
     }
 }
 
+TEST(SSRReconstruction, BelowSurfaceRays)
+{
+    const float3 Normal   = {0, 0, -1};
+    const float4 Bright   = GrayReflection(1024, 1);
+    float        Distance = 0;
+    float        Variance = 0;
+
+    // Even a tiny nonzero weight would normalize to full confidence here.
+    const float4 Empty = SSRReprojection::ReconstructReflectionWithVariance(Bright, Bright, {-0.25f, -0.5f}, Normal, &Distance, &Variance);
+    EXPECT_EQ(Empty.w, 0);
+    ExpectNear({Empty.x, Empty.y, Empty.z}, {0, 0, 0});
+    EXPECT_EQ(Distance, 0);
+    EXPECT_EQ(Variance, 0);
+
+    // The first tap is invalid. Only the valid hit should contribute to the running variance and depth.
+    const float4 Hit   = GrayReflection(1, 0.5f);
+    const float4 Mixed = SSRReprojection::ReconstructReflectionWithVariance(Bright, Hit, {-0.25f, 0.5f}, Normal, &Distance, &Variance);
+    EXPECT_FLOAT_EQ(Mixed.w, 0.5f);
+    ExpectNear({Mixed.x, Mixed.y, Mixed.z}, {2, 2, 2});
+    EXPECT_FLOAT_EQ(Distance, 0.5f);
+    EXPECT_EQ(Variance, 0);
+}
+
 TEST(SSRReprojection, Disocclusion)
 {
     const float2 Center = {0.5f, 0.5f};

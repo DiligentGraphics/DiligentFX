@@ -75,6 +75,7 @@ CameraAttribs PlaneCamera()
     return Camera;
 }
 
+// Signed distances along -Z let neighboring rays point below the receiver's surface.
 export __extern_cpp float4 ReconstructReflectionWithVariance(float4 Left, float4 Right, float2 Distances, float3 Normal,
                                                             out float HitDistance, out float Variance)
 {

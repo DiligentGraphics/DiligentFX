@@ -60,15 +60,15 @@ float4 ComputeBlurKernelRotation(uint2 PixelCoord, uint FrameIndex)
 float2 ComputeWeightRayLength(int2 PixelCoord, float3 V, float3 N, float Roughness, float NdotV, float Weight)
 {
     float4 RayDirectionPDF = g_TextureRayDirectionPDF.Load(int3(PixelCoord, 0));
-    float RayLength = length(RayDirectionPDF.xyz);
     float NdotRay = dot(N, RayDirectionPDF.xyz);
-    if (RayLength < 1e-6 || NdotRay <= 0.0)
+    if (NdotRay <= 0.0)
     {
-        // A ray below the surface has minimum weight and may have L + V == 0.
-        return float2(1e-6, max(RayLength, 1e-6));
+        // This also rejects empty samples with a zero-length direction.
+        return float2(0.0, 0.0);
     }
     else
     {
+        float RayLength = length(RayDirectionPDF.xyz);
         float3 RayDirection = RayDirectionPDF.xyz / RayLength;
         // The intersection pass stores the inverse square root of the PDF in FP16.
         float InvPDF = RayDirectionPDF.w * RayDirectionPDF.w;
@@ -98,7 +98,8 @@ void ComputeWeightedVariance(inout PixelAreaStatistic Stat, float4 SampleColor, 
     float Value = Luminance(SampleColor.rgb);
     float PrevMean = Stat.Mean;
 
-    Stat.Mean += Weight * rcp(Stat.WeightSum) * (Value - PrevMean);
+    // The first taps may all have zero weight. Valid rays weigh at least 1e-6.
+    Stat.Mean += Weight * rcp(max(Stat.WeightSum, 1e-6)) * (Value - PrevMean);
     Stat.Variance += Weight * (Value - PrevMean) * (Value - Stat.Mean);
 }
 
