@@ -441,6 +441,29 @@ TEST(SSRReconstruction, NoHits)
     ExpectNear({Result.x, Result.y, Result.z}, {0, 0, 0});
 }
 
+TEST(SSRReconstruction, ThinReflectors)
+{
+    for (bool HalfResolution : {false, true})
+    {
+        SCOPED_TRACE(HalfResolution);
+        const auto Reconstruct = HalfResolution ? SSRHalfResolution::ReconstructThinReflector : SSRReprojection::ReconstructThinReflector;
+        // Exercise every rotation of the Bayer kernel.
+        for (uint32_t Frame = 0; Frame < 16; ++Frame)
+        {
+            SCOPED_TRACE(Frame);
+            const auto Check = [&](bool Horizontal, bool Vertical) {
+                SCOPED_TRACE(Horizontal ? "Horizontal strip" : Vertical ? "Vertical strip" : "Isolated hit");
+                const float4 Result = Reconstruct(Frame, Horizontal, Vertical);
+                EXPECT_FLOAT_EQ(Result.w, 1.f);
+                ExpectNear({Result.x, Result.y, Result.z}, {1, 0.5f, 0.25f});
+            };
+            Check(false, false);
+            Check(true, false);
+            Check(false, true);
+        }
+    }
+}
+
 TEST(SSRReconstruction, SingleTexel)
 {
     const float3 Normal   = {0, 0, -1};

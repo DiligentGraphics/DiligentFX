@@ -141,14 +141,14 @@ float3 ScreenSpaceToWorldSpace(float3 ScreenCoordUV)
 SSR_ATTRIBUTE_EARLY_DEPTH_STENCIL
 PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
 {
-    // samples = 8, min distance = 0.5, average samples on radius = 2
+    // Always sample the center so isolated hits and thin reflectors survive every kernel rotation.
     float3 Poisson[SSR_SPATIAL_RECONSTRUCTION_SAMPLES];
     Poisson[0] = float3(-0.4706069, -0.4427112, +0.6461146);
     Poisson[1] = float3(-0.9057375, +0.3003471, +0.9542373);
     Poisson[2] = float3(-0.3487388, +0.4037880, +0.5335386);
     Poisson[3] = float3(+0.1023042, +0.6439373, +0.6520134);
     Poisson[4] = float3(+0.5699277, +0.3513750, +0.6695386);
-    Poisson[5] = float3(+0.2939128, -0.1131226, +0.3149309);
+    Poisson[5] = float3(0.0, 0.0, 0.0);
     Poisson[6] = float3(+0.7836658, -0.4208784, +0.8895339);
     Poisson[7] = float3(+0.1564120, -0.8198990, +0.8346850);
 

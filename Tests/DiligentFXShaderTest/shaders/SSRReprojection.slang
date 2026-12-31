@@ -78,6 +78,34 @@ CameraAttribs PlaneCamera()
     return Camera;
 }
 
+// On a 3x3 reflection grid, only the center reads BottomRight from the repeating 2x2 tile.
+// Extend that hit along either axis to form a one-texel-wide strip.
+export __extern_cpp float4 ReconstructThinReflector(uint FrameIndex, bool Horizontal, bool Vertical)
+{
+    SpatialContext Spatial = (SpatialContext)0;
+    Spatial.g_Camera = PlaneCamera();
+    Spatial.g_Camera.uiFrameIndex = FrameIndex;
+    Spatial.g_SSRAttribs.SpatialReconstructionRadius = 4.0;
+    Spatial.g_TextureDepth = {0.25, 0.25, 0.25, 0.25};
+    float3 Normal = float3(0, 0, -1);
+#if SSR_OPTION_HALF_RESOLUTION
+    Spatial.g_Camera.f4ViewportSize = float4(6, 6, 1.0 / 6.0, 1.0 / 6.0);
+    Spatial.g_TextureGuide.BottomRight = PackReflectionGuide(EncodeOctahedralNormal(Normal), 0.25, 0.2, 0, Spatial.g_Camera.mProj);
+#else
+    Spatial.g_Camera.f4ViewportSize = float4(3, 3, 1.0 / 3.0, 1.0 / 3.0);
+    Spatial.g_TextureNormal.BottomRight = Normal;
+    Spatial.g_TextureRoughness.BottomRight = 0.2;
+#endif
+    float4 Ray = float4(0, 0, -0.25, 1);
+    float4 Hit = float4(1, 0.5, 0.25, 1);
+    Spatial.g_TextureRayDirectionPDF = {0, Vertical ? Ray : 0, Horizontal ? Ray : 0, Ray};
+    Spatial.g_TextureIntersectSpecular = {0, Vertical ? Hit : 0, Horizontal ? Hit : 0, Hit};
+
+    SpatialContext.FullScreenTriangleVSOutput VSOut = (SpatialContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(1.5, 1.5, 0, 1);
+    return Spatial.ComputeSpatialReconstructionPS(VSOut).ResolvedRadiance;
+}
+
 #if !SSR_OPTION_HALF_RESOLUTION
 // Signed distances along -Z let neighboring rays point below the receiver's surface.
 export __extern_cpp float4 ReconstructReflectionWithVariance(float4 Left, float4 Right, float2 Distances, float3 Normal,
