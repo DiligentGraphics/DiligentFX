@@ -566,7 +566,7 @@ TEST_F(RadientRender, Bloom)
 }
 
 // Capture the same scene and camera motion at both SSAO resolutions.
-void RadientRenderTestFixture::RenderSSAO(bool HalfResolution)
+void RadientRenderTestFixture::RenderSSAO(RADIENT_QUALITY_PROFILE Profile)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
 
@@ -736,8 +736,8 @@ void RadientRenderTestFixture::RenderSSAO(bool HalfResolution)
     ViewDesc.ToneMapping.Mode             = RADIENT_TONE_MAPPING_MODE_NONE;
     ViewDesc.TemporalAntiAliasing.Enabled = False;
     ViewDesc.SSAO.Enabled                 = True;
-    ViewDesc.SSAO.HalfResolution          = HalfResolution;
     ViewDesc.SSAO.EffectRadius            = 1.f;
+    ASSERT_EQ(ApplyRadientSSAOQualitySettings(Profile, ViewDesc.SSAO), RADIENT_STATUS_OK);
 
     double Time = 0.0;
 
@@ -786,17 +786,17 @@ void RadientRenderTestFixture::RenderSSAO(bool HalfResolution)
     Capture.Capture(pTestingSwapChain);
 }
 
-TEST_F(RadientRender, SSAO)
+TEST_F(RadientRender, SSAO_Quality)
 {
-    RenderSSAO(false);
+    RenderSSAO(RADIENT_QUALITY_PROFILE_QUALITY);
 }
 
-TEST_F(RadientRender, SSAO_HalfResolution)
+TEST_F(RadientRender, SSAO_Balanced)
 {
-    RenderSSAO(true);
+    RenderSSAO(RADIENT_QUALITY_PROFILE_BALANCED);
 }
 
-void RadientRenderTestFixture::RenderSSR(bool HalfResolution)
+void RadientRenderTestFixture::RenderSSR(RADIENT_QUALITY_PROFILE Profile)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
 
@@ -1060,8 +1060,8 @@ void RadientRenderTestFixture::RenderSSR(bool HalfResolution)
     ViewDesc.ToneMapping.Mode             = RADIENT_TONE_MAPPING_MODE_NONE;
     ViewDesc.TemporalAntiAliasing.Enabled = False;
     ViewDesc.SSR.Enabled                  = True;
-    ViewDesc.SSR.HalfResolution           = HalfResolution;
     ViewDesc.SSR.RoughnessThreshold       = 0.7f;
+    ASSERT_EQ(ApplyRadientSSRQualitySettings(Profile, ViewDesc.SSR), RADIENT_STATUS_OK);
 
     double Time = 0.0;
 
@@ -1098,14 +1098,14 @@ void RadientRenderTestFixture::RenderSSR(bool HalfResolution)
     Capture.Capture(pTestingSwapChain);
 }
 
-TEST_F(RadientRender, SSR)
+TEST_F(RadientRender, SSR_Quality)
 {
-    RenderSSR(false);
+    RenderSSR(RADIENT_QUALITY_PROFILE_QUALITY);
 }
 
-TEST_F(RadientRender, SSR_HalfResolution)
+TEST_F(RadientRender, SSR_Balanced)
 {
-    RenderSSR(true);
+    RenderSSR(RADIENT_QUALITY_PROFILE_BALANCED);
 }
 
 } // namespace Testing

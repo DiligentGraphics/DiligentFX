@@ -26,6 +26,7 @@
 
 #pragma once
 
+#include "RadientView.h"
 #include "gtest/gtest.h"
 
 namespace Diligent
@@ -34,8 +35,6 @@ namespace Diligent
 typedef struct IRadientAssetManager IRadientAssetManager;
 typedef struct IRadientEngine       IRadientEngine;
 typedef struct IRadientRenderer     IRadientRenderer;
-typedef struct IRadientTextureAsset IRadientTextureAsset;
-typedef struct IRadientView         IRadientView;
 
 namespace Testing
 {
@@ -56,8 +55,8 @@ protected:
     static IRadientTextureAsset* GetEnvironmentMap();
     static IRadientView*         GetView();
 
-    void RenderSSAO(bool HalfResolution);
-    void RenderSSR(bool HalfResolution);
+    void RenderSSAO(RADIENT_QUALITY_PROFILE Profile);
+    void RenderSSR(RADIENT_QUALITY_PROFILE Profile);
 };
 
 // TEST_F uses the fixture token as the suite name. This alias lets regular and
