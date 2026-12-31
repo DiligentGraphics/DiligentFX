@@ -156,7 +156,7 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     if (NdotV <= 0.0)
     {
         Output.ResolvedRadiance = float4(0.0, 0.0, 0.0, 0.0);
-        Output.ResolvedVariance = 0.0;
+        Output.ResolvedVariance = -1.0; // Reject history even if the receiver's depth is unchanged.
         Output.ResolvedDepth    = SurfaceDepth;
         return Output;
     }

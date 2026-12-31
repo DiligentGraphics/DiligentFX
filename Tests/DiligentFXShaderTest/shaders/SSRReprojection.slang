@@ -75,7 +75,8 @@ CameraAttribs PlaneCamera()
     return Camera;
 }
 
-export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, float2 Distances, float3 Normal, out float HitDistance)
+export __extern_cpp float4 ReconstructReflectionWithVariance(float4 Left, float4 Right, float2 Distances, float3 Normal,
+                                                            out float HitDistance, out float Variance)
 {
     SpatialContext Spatial = (SpatialContext)0;
     Spatial.g_Camera = PlaneCamera();
@@ -90,12 +91,19 @@ export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, floa
     VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
     SpatialContext.PSOutput Output = Spatial.ComputeSpatialReconstructionPS(VSOut);
     HitDistance = Output.ResolvedDepth - Spatial.g_TextureDepth.Left;
+    Variance = Output.ResolvedVariance;
     return Output.ResolvedRadiance;
+}
+
+export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, float2 Distances, float3 Normal, out float HitDistance)
+{
+    float Variance;
+    return ReconstructReflectionWithVariance(Left, Right, Distances, Normal, HitDistance, Variance);
 }
 
 // At the left edge, six of the nine neighborhood taps see Current and three see Neighbor.
 export __extern_cpp float4 AccumulateReflectionWithVariance(float4 History, float4 Current, float4 Neighbor,
-                                                          float Stability, bool Reset, out float Variance)
+                                                          float Stability, bool Reset, float CurrentVariance, out float Variance)
 {
     TemporalContext Temporal = (TemporalContext)0;
     Temporal.g_CurrCamera = PlaneCamera();
@@ -107,6 +115,7 @@ export __extern_cpp float4 AccumulateReflectionWithVariance(float4 History, floa
     Temporal.g_TexturePrevDepth = {0.25, 0.25};
     Temporal.g_TextureHitDepth.Left = 0.25;
     Temporal.g_TextureCurrRadiance = {Current, Neighbor};
+    Temporal.g_TextureCurrVariance.Left = CurrentVariance;
     Temporal.g_TexturePrevRadiance = {History, History, History, History};
     Temporal.g_TexturePrevVariance = {0.25, 0.25, 0.25, 0.25};
 
@@ -120,7 +129,7 @@ export __extern_cpp float4 AccumulateReflectionWithVariance(float4 History, floa
 export __extern_cpp float4 AccumulateReflection(float4 History, float4 Current, float4 Neighbor, float Stability)
 {
     float Variance;
-    return AccumulateReflectionWithVariance(History, Current, Neighbor, Stability, false, Variance);
+    return AccumulateReflectionWithVariance(History, Current, Neighbor, Stability, false, 0.0, Variance);
 }
 
 // Reproject a black hit next to a white column so clipping admits all four history colors.

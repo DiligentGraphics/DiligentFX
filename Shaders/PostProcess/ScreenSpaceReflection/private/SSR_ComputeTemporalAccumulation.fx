@@ -116,7 +116,7 @@ float2 GetCompatibleDepthRange(float Depth)
 
 float IsHistoryTapValid(float2 DepthRange, float PrevDepth, float PrevVariance)
 {
-    // A masked pixel has negative variance. A traced ray that missed is still valid history.
+    // Masked and back-facing pixels have negative variance. A traced miss is still valid history.
     return PrevVariance >= 0.0 && !IsBackground(PrevDepth) && PrevDepth >= DepthRange.x && PrevDepth <= DepthRange.y ? 1.0 : 0.0;
 }
 
@@ -216,12 +216,15 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
     int2 PixelCoord = int2(VSOut.f4PixelPos.xy);
 
     // History and bilateral cleanup filter premultiplied radiance.
-    float4 Current = LoadCurrRadiance(PixelCoord);
+    float4 Current         = LoadCurrRadiance(PixelCoord);
+    float  CurrentVariance = LoadCurrVariance(PixelCoord);
 
+    // Preserve rejected receivers through cleanup and next-frame reprojection, even on reset.
+    bool Rejected = CurrentVariance < 0.0;
     PSOutput Output;
     Output.Radiance = float4(Current.rgb * Current.a, Current.a);
-    Output.Variance = 1.0;
-    if (g_SSRInternalAttribs.ResetAccumulation)
+    Output.Variance = Rejected ? CurrentVariance : 1.0;
+    if (Rejected || g_SSRInternalAttribs.ResetAccumulation)
         return Output;
 
     // PostFXContext already reprojected the receiver into the previous camera's depth range.
@@ -249,6 +252,6 @@ PSOutput ComputeTemporalAccumulationPS(in FullScreenTriangleVSOutput VSOut)
 
     float4 PrevRadiance = ClipHistory(History.Color, Current.rgb, PixelStat);
     Output.Radiance = lerp(Output.Radiance, PrevRadiance, g_SSRAttribs.TemporalRadianceStabilityFactor);
-    Output.Variance = lerp(LoadCurrVariance(PixelCoord), History.Variance, g_SSRAttribs.TemporalVarianceStabilityFactor);
+    Output.Variance = lerp(CurrentVariance, History.Variance, g_SSRAttribs.TemporalVarianceStabilityFactor);
     return Output;
 }

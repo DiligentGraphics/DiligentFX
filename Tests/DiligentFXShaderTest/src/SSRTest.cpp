@@ -163,12 +163,12 @@ TEST(SSRReconstruction, ResetHistory)
     const float4 Previous = GrayReflection(1, 1);
     const float4 Current  = GrayReflection(0.5f, 0.25f);
     float        Variance = 0;
-    const float4 Reused   = SSRReprojection::AccumulateReflectionWithVariance(Previous, Current, Previous, 1, false, &Variance);
+    const float4 Reused   = SSRReprojection::AccumulateReflectionWithVariance(Previous, Current, Previous, 1, false, 0, &Variance);
     EXPECT_FLOAT_EQ(Reused.x, 1.f);
     EXPECT_FLOAT_EQ(Reused.w, 1.f);
     EXPECT_FLOAT_EQ(Variance, 0.25f);
 
-    const float4 Reset = SSRReprojection::AccumulateReflectionWithVariance(Previous, Current, Previous, 1, true, &Variance);
+    const float4 Reset = SSRReprojection::AccumulateReflectionWithVariance(Previous, Current, Previous, 1, true, 0, &Variance);
     ExpectNear({Reset.x, Reset.y, Reset.z}, {0.125f, 0.125f, 0.125f});
     EXPECT_FLOAT_EQ(Reset.w, 0.25f);
     EXPECT_FLOAT_EQ(Variance, 1.f);
@@ -215,14 +215,28 @@ TEST(SSRReconstruction, NoHits)
 
 TEST(SSRReconstruction, NonFacingNormals)
 {
-    // A rejected receiver can still have a bright hit inside its reconstruction kernel.
+    // Both the previous frame and a neighboring pixel have a bright reflection.
+    const float4 Hit       = GrayReflection(1, 1);
+    const float  Stability = Diligent::HLSL::ScreenSpaceReflectionAttribs{}.TemporalRadianceStabilityFactor;
     for (float NormalZ : {0.f, 0.1f})
     {
         float        Distance = 0;
-        const float4 Resolved = SSRReprojection::ReconstructReflection({}, {1, 1, 1, 1}, {0, 0.5f}, {1, 0, NormalZ}, &Distance);
+        float        Variance = 0;
+        const float4 Resolved = SSRReprojection::ReconstructReflectionWithVariance({}, Hit, {0, 0.5f}, {1, 0, NormalZ}, &Distance, &Variance);
         EXPECT_EQ(Distance, 0);
         EXPECT_EQ(Resolved.w, 0);
         ExpectNear({Resolved.x, Resolved.y, Resolved.z}, {0, 0, 0});
+
+        for (bool Reset : {false, true})
+        {
+            float        HistoryVariance = 0;
+            const float4 History         = SSRReprojection::AccumulateReflectionWithVariance(Hit, Resolved, Hit, Stability, Reset, Variance, &HistoryVariance);
+            EXPECT_LT(HistoryVariance, 0);
+            EXPECT_EQ(History.w, 0);
+            const float4 Result = SSRReprojection::CleanupReflection(History, Hit, HistoryVariance, 1);
+            EXPECT_EQ(Result.w, 0);
+            ExpectNear({Result.x, Result.y, Result.z}, {0, 0, 0});
+        }
     }
 }
 
