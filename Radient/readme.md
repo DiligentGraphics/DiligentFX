@@ -35,6 +35,12 @@ pointer null to create these objects directly on the device.
 cache, or `nullptr` if none was supplied. The application controls loading, saving,
 and versioning the cache data.
 
+To compress newly archived shaders, set `RenderStateCacheCreateInfo::CompressionMode`
+before calling `CreateRenderStateCache`. Use `ARCHIVE_COMPRESSION_MODE_FAST` for
+faster writes or `ARCHIVE_COMPRESSION_MODE_HIGH` for smaller archives. The native
+default is `ARCHIVE_COMPRESSION_MODE_NONE`. Shaders loaded from an existing archive
+retain their original compression.
+
 ## Animation property names
 
 Animation channels and destination bindings identify properties with nonempty,

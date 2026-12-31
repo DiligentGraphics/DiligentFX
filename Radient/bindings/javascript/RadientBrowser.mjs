@@ -1,4 +1,4 @@
-import createRadient from "./Radient.mjs";
+import createRadient, {RADIENT_SHADER_CACHE_COMPRESSION_MODE as CompressionMode} from "./Radient.mjs";
 import {byteArray} from "./byte_access.mjs";
 
 // Match the optional WebGPU capabilities enabled by Diligent's browser samples.
@@ -22,9 +22,19 @@ function workerCount(name, requested, automatic) {
     return requested;
 }
 
+function shaderCacheCompressionMode(mode) {
+    switch (mode) {
+        case "none": return CompressionMode.RADIENT_SHADER_CACHE_COMPRESSION_MODE_NONE;
+        case "fast": return CompressionMode.RADIENT_SHADER_CACHE_COMPRESSION_MODE_FAST;
+        case "high": return CompressionMode.RADIENT_SHADER_CACHE_COMPRESSION_MODE_HIGH;
+        default: throw new TypeError('renderStateCacheCompression must be "none", "fast", or "high"');
+    }
+}
+
 /** Create a GPU-backed Radient engine in a new Wasm module. */
 export default async function createRadientBrowser({
     moduleOptions = {}, engineCreateInfo = {}, shaderWorkerCount, renderStateCache,
+    renderStateCacheCompression = "fast",
     powerPreference = "high-performance", forceFallbackAdapter = false,
     __prepareDevice,
 } = {}) {
@@ -35,6 +45,7 @@ export default async function createRadientBrowser({
         throw new Error("WebGPU is unavailable in this browser");
     }
     const cache = renderStateCache === undefined ? undefined : byteArray(renderStateCache);
+    const compression = shaderCacheCompressionMode(renderStateCacheCompression);
     // Resolve both pools before loading Wasm. Native shutdown joins them
     // synchronously, even if canvas setup fails in the same event-loop turn.
     const reported = navigator.hardwareConcurrency;
@@ -82,6 +93,7 @@ export default async function createRadientBrowser({
             NumShaderCompilationThreads: shaderWorkers,
             pRenderStateCacheData: cache ?? null,
             RenderStateCacheSize: cache?.byteLength ?? 0,
+            ShaderCacheCompressionMode: compression,
         });
         check(result.status, "Creating the WebGPU engine");
         engine = result.value;

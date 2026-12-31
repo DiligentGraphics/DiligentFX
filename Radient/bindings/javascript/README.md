@@ -517,10 +517,19 @@ If cache creation fails, rendering continues without caching and
 `exportRenderStateCache()` throws.
 
 ```js
-const browser = await createRadientBrowser({renderStateCache: savedBytes});
+const browser = await createRadientBrowser({
+    renderStateCache: savedBytes,
+    renderStateCacheCompression: "fast",
+});
 // Render the desired scenes and wait for pending pipelines to become ready.
 const updatedBytes = browser.exportRenderStateCache();
 ```
+
+`renderStateCacheCompression` controls how the engine stores newly archived
+shaders on export. The default `"fast"` favors compression speed. Use `"high"`
+to favor smaller archives or `"none"` to disable compression. Imported shaders
+retain their original compression, so start with an empty cache to apply a
+new mode to all shaders. The engine decompresses shaders automatically.
 
 The returned `Uint8Array` contains the imported shaders and pipelines together
 with newly cached ones. It remains valid after `browser.dispose()`. Export is
@@ -652,8 +661,9 @@ The browser test artifact contains the logs and `results.json` with capture,
 case, and total timings. A [separate comparison job](../../../Tests/README.md#comparing-ci-captures-again)
 checks the captured PNGs against the current references and uploads differences.
 
-The `Radient-Browser-GoldenImages` CTest exports the shared engine's render
-state cache once after all captures succeed. It writes
+The `Radient-Browser-GoldenImages` CTest uses `renderStateCacheCompression: "high"`
+and exports the shared engine's render state cache once after all captures
+succeed. It writes
 `<build>/DiligentFX/Radient/bindings/javascript/generated/RadientRenderStateCache.bin`
 alongside the SDK. The archive contains the shaders and pipelines used by the
 rendered cases. Each run removes the previous archive before rendering.

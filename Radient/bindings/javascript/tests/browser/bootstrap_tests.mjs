@@ -186,7 +186,7 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
     }
 }
 
-// Exercise the same texture shaders, pipeline and pixel readback in two independent engines.
+// Exercise the same texture shaders, pipeline and pixel readback in independent engines.
 async function drawCachedPreview(browser, assert) {
     const canvas = document.createElement("canvas");
     canvas.width = 48;
@@ -421,7 +421,7 @@ export function registerTests({test, assert, wasm: standalone}) {
     });
 
     // Use a fresh module so both workers are available when the raw factory checks the cache descriptor.
-    test("The raw browser factory rejects a cache size without data", async t => {
+    test("The raw browser factory rejects invalid cache data and compression settings", async t => {
         const {default: createRadient} = await import("/generated/Radient.mjs");
         const {default: createTestBrowser} = await import("./render/create_test_browser.mjs");
         const browser = await createTestBrowser({engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1});
@@ -431,29 +431,47 @@ export function registerTests({test, assert, wasm: standalone}) {
             radientWorkerCount: 2,
             onRuntimeInitialized() { t.after(() => this.PThread.terminateAllThreads()); },
         });
-        const result = raw.CreateRadientBrowserEngine({
-            Engine: {WorkerThreadCount: 1}, NumShaderCompilationThreads: 1,
-            pRenderStateCacheData: null, RenderStateCacheSize: 32,
-        });
-        result.value?.dispose();
-        assert.equal(result.status, browser.api.RADIENT_STATUS.RADIENT_STATUS_INVALID_ARGUMENT);
-        assert.equal(result.value, null);
+        for (const invalid of [
+            {pRenderStateCacheData: null, RenderStateCacheSize: 32},
+            {ShaderCacheCompressionMode: 255},
+        ]) {
+            const result = raw.CreateRadientBrowserEngine({
+                Engine: {WorkerThreadCount: 1}, NumShaderCompilationThreads: 1, ...invalid,
+            });
+            result.value?.dispose();
+            assert.equal(result.status, browser.api.RADIENT_STATUS.RADIENT_STATUS_INVALID_ARGUMENT);
+            assert.equal(result.value, null);
+        }
     });
 
-    // A restored archive must already contain the first engine's work before drawing again.
-    test("WebGPU exports and restores a render state cache across fresh engines", async () => {
+    test("WebGPU compresses and restores a render state cache across fresh engines", async () => {
         const {default: createBrowser} = await import("./render/create_test_browser.mjs");
         const options = {engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1};
-        const cold = await createBrowser({...options, renderStateCache: new Uint8Array()});
-        let cache;
-        try {
-            cache = await populateRenderStateCache(cold, assert);
-        } finally {
-            cold.dispose();
+        async function exportCache(renderStateCacheCompression) {
+            const cold = await createBrowser({
+                ...options, renderStateCache: new Uint8Array(), renderStateCacheCompression,
+            });
+            let cache;
+            try {
+                cache = await populateRenderStateCache(cold, assert);
+            } finally {
+                cold.dispose();
+            }
+            assert.throws(() => cold.exportRenderStateCache(), Error);
+            return cache;
         }
-        assert.throws(() => cold.exportRenderStateCache(), Error);
 
-        const warm = await createBrowser({...options, renderStateCache: cache});
+        // Each mode needs a fresh cache because imported shaders keep their original compression.
+        const uncompressedSize = (await exportCache("none")).byteLength;
+        const cache = await exportCache();
+        const fastSize = (await exportCache("fast")).byteLength;
+        const highSize = (await exportCache("high")).byteLength;
+        assert.equal(cache.byteLength, fastSize, "The default should use fast compression");
+        assert.ok(fastSize < uncompressedSize, "Fast compression did not shrink the preview shaders");
+        assert.ok(highSize < uncompressedSize, "High compression did not shrink the preview shaders");
+
+        // Disabling compression for new shaders must still allow reading compressed shaders.
+        const warm = await createBrowser({...options, renderStateCache: cache, renderStateCacheCompression: "none"});
         try {
             cache.fill(0); // The engine owns its copy independently of JavaScript.
             assert.equal(warm.exportRenderStateCache().byteLength, cache.byteLength);
@@ -471,6 +489,19 @@ export function registerTests({test, assert, wasm: standalone}) {
         const result = await createBrowser({renderStateCache: {}}).catch(error => error);
         result.dispose?.();
         assert.ok(result instanceof TypeError);
+        assert.equal(resources.devices.length, 0);
+    });
+
+    test("WebGPU rejects invalid render state cache compression before initialization", async t => {
+        const {default: createBrowser} = await import("/generated/RadientBrowser.mjs");
+        const resources = trackInitializationResources(t);
+        for (const renderStateCacheCompression of ["unknown", null, 1]) {
+            const result = await createBrowser({renderStateCacheCompression}).catch(error => error);
+            result.dispose?.();
+            assert.ok(result instanceof TypeError);
+            assert.ok(result.message.includes("renderStateCacheCompression"));
+        }
+        assert.equal(resources.workerCount, 0);
         assert.equal(resources.devices.length, 0);
     });
 

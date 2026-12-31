@@ -244,9 +244,12 @@ try {
     canvas.height = options.height;
     document.body.append(canvas);
     const environmentPath = "/assets/Environments/colosseum_1k.hdr";
-    browser = await createBrowser({moduleOptions: {
-        files: {[environmentPath]: await bytes(environmentPath)}, onRuntimeInitialized() { wasm = this; },
-    }});
+    browser = await createBrowser({
+        renderStateCacheCompression: "high",
+        moduleOptions: {
+            files: {[environmentPath]: await bytes(environmentPath)}, onRuntimeInitialized() { wasm = this; },
+        },
+    });
     browser.device.addEventListener("uncapturederror", event => gpuErrors.push(event.error.message));
     browser.device.lost.then(info => { if (info.reason !== "destroyed") void report(new Error(`WebGPU device lost: ${info.message}`)); });
     wasm.FS.mkdirTree("/output");

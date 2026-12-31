@@ -12,6 +12,8 @@ export interface BrowserOptions {
      * rejected, the engine starts with an empty cache.
      */
     renderStateCache?: Uint8Array;
+    /** Compression for newly exported shaders. Defaults to "fast". Imported shaders keep their original compression. */
+    renderStateCacheCompression?: "none" | "fast" | "high";
     powerPreference?: GPUPowerPreference;
     forceFallbackAdapter?: boolean;
 }

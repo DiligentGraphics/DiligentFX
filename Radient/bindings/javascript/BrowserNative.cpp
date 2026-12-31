@@ -145,7 +145,17 @@ RADIENT_STATUS CreateRadientBrowserEngine(const RadientBrowserEngineCreateInfo& 
         return RADIENT_STATUS_INVALID_ARGUMENT;
     }
 
-    const RenderStateCacheCreateInfo CacheCI{pDevice, LoadAndGetArchiverFactory(), RENDER_STATE_CACHE_LOG_LEVEL_DISABLED};
+    RenderStateCacheCreateInfo CacheCI{pDevice, LoadAndGetArchiverFactory(), RENDER_STATE_CACHE_LOG_LEVEL_DISABLED};
+    switch (CreateInfo.ShaderCacheCompressionMode)
+    {
+        case RADIENT_SHADER_CACHE_COMPRESSION_MODE_NONE: CacheCI.CompressionMode = ARCHIVE_COMPRESSION_MODE_NONE; break;
+        case RADIENT_SHADER_CACHE_COMPRESSION_MODE_FAST: CacheCI.CompressionMode = ARCHIVE_COMPRESSION_MODE_FAST; break;
+        case RADIENT_SHADER_CACHE_COMPRESSION_MODE_HIGH: CacheCI.CompressionMode = ARCHIVE_COMPRESSION_MODE_HIGH; break;
+        default:
+            LOG_ERROR_MESSAGE("Invalid shader cache compression mode.");
+            return RADIENT_STATUS_INVALID_ARGUMENT;
+    }
+
     RefCntAutoPtr<IRenderStateCache> pStateCache;
     CreateRenderStateCache(CacheCI, &pStateCache);
     if (!pStateCache)

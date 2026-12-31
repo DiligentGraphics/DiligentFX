@@ -33,6 +33,19 @@
 DILIGENT_BEGIN_NAMESPACE(Diligent)
 #include "../../../../DiligentCore/Primitives/interface/DefineRefMacro.h"
 
+/// Compression for newly archived shaders in the browser render state cache.
+DILIGENT_TYPED_ENUM(RADIENT_SHADER_CACHE_COMPRESSION_MODE, Uint8)
+{
+    /// Store shaders without compression.
+    RADIENT_SHADER_CACHE_COMPRESSION_MODE_NONE = 0,
+
+    /// Favor compression speed. This is the browser default.
+    RADIENT_SHADER_CACHE_COMPRESSION_MODE_FAST,
+
+    /// Favor smaller archives at the cost of slower compression.
+    RADIENT_SHADER_CACHE_COMPRESSION_MODE_HIGH
+};
+
 /// Browser engine settings resolved by RadientBrowser.mjs before Wasm startup.
 struct RadientBrowserEngineCreateInfo
 {
@@ -47,6 +60,9 @@ struct RadientBrowserEngineCreateInfo
     /// and ignores rejected archive contents.
     const void* pRenderStateCacheData DEFAULT_INITIALIZER(nullptr);
     Uint32 RenderStateCacheSize       DEFAULT_INITIALIZER(0);
+
+    /// Imported shaders retain their original compression.
+    RADIENT_SHADER_CACHE_COMPRESSION_MODE ShaderCacheCompressionMode DEFAULT_INITIALIZER(RADIENT_SHADER_CACHE_COMPRESSION_MODE_FAST);
 };
 typedef struct RadientBrowserEngineCreateInfo RadientBrowserEngineCreateInfo;
 
