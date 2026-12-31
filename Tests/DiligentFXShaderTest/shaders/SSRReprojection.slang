@@ -79,14 +79,14 @@ CameraAttribs PlaneCamera()
 
 // Signed distances along -Z let neighboring rays point below the receiver's surface.
 export __extern_cpp float4 ReconstructReflectionWithVariance(float4 Left, float4 Right, float2 Distances, float3 Normal,
-                                                            out float HitDistance, out float Variance)
+                                                            float Roughness, out float HitDistance, out float Variance)
 {
     SpatialContext Spatial = (SpatialContext)0;
     Spatial.g_Camera = PlaneCamera();
     Spatial.g_SSRAttribs.SpatialReconstructionRadius = 4.0;
     Spatial.g_TextureDepth.Left = 0.25;
     Spatial.g_TextureNormal.Left = Normal;
-    Spatial.g_TextureRoughness.Left = 0.2;
+    Spatial.g_TextureRoughness.Left = Roughness;
     Spatial.g_TextureRayDirectionPDF = {float4(0, 0, -Distances.x, 1), float4(0, 0, -Distances.y, 1)};
     Spatial.g_TextureIntersectSpecular = {Left, Right};
 
@@ -101,7 +101,7 @@ export __extern_cpp float4 ReconstructReflectionWithVariance(float4 Left, float4
 export __extern_cpp float4 ReconstructReflection(float4 Left, float4 Right, float2 Distances, float3 Normal, out float HitDistance)
 {
     float Variance;
-    return ReconstructReflectionWithVariance(Left, Right, Distances, Normal, HitDistance, Variance);
+    return ReconstructReflectionWithVariance(Left, Right, Distances, Normal, 0.2, HitDistance, Variance);
 }
 
 // At the left edge, six of the nine neighborhood taps see Current and three see Neighbor.

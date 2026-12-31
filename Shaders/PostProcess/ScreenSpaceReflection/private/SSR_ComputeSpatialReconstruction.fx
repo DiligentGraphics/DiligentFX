@@ -167,6 +167,25 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     float Roughness = LoadRoughness(PixelCoord);
     float RoughnessFactor = saturate(float(SSR_SPATIAL_RECONSTRUCTION_ROUGHNESS_FACTOR) * Roughness);
     float Radius = lerp(0.0, g_SSRAttribs.SpatialReconstructionRadius, RoughnessFactor);
+
+#if !SSR_OPTION_HALF_RESOLUTION
+    // All Poisson offsets are inside the unit disk. Within half a pixel every tap
+    // reads the same texel, so the weights cancel and the variance is zero.
+    if (abs(Radius) <= 0.5)
+    {
+        float3 Ray = g_TextureRayDirectionPDF.Load(int3(PixelCoord, 0)).xyz;
+        float4 Hit = g_TextureIntersectSpecular.Load(int3(PixelCoord, 0));
+        float  Confidence  = dot(NormalWS, Ray) > 0.0 ? Hit.a : 0.0;
+        float  HitDistance = Confidence > 0.0 ? length(Ray) : 0.0;
+        float3 Radiance    = Confidence > 0.0 ? min(Hit.rgb / Confidence, SSR_FLOAT16_MAX) : float3(0.0, 0.0, 0.0);
+
+        Output.ResolvedRadiance = float4(Radiance, Confidence);
+        Output.ResolvedVariance = 0.0;
+        Output.ResolvedDepth    = ComputeResolvedDepth(PositionWS, SurfaceDepth, HitDistance);
+        return Output;
+    }
+#endif
+
     float4 Rotator = ComputeBlurKernelRotation(uint2(PixelCoord), g_Camera.uiFrameIndex);
 
     PixelAreaStatistic PixelAreaStat;

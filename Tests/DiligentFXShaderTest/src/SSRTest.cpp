@@ -258,6 +258,33 @@ TEST(SSRReconstruction, NoHits)
     ExpectNear({Result.x, Result.y, Result.z}, {0, 0, 0});
 }
 
+TEST(SSRReconstruction, SingleTexel)
+{
+    const float3 Normal   = {0, 0, -1};
+    const float4 Hit      = {1, 0.5f, 0.25f, 0.25f};
+    const float4 Neighbor = GrayReflection(32, 1);
+
+    // At the default reconstruction radius these cover a mirror and a half-pixel footprint.
+    for (float Roughness : {0.f, 0.025f})
+    {
+        const auto Check = [&](float4 Sample, float SignedDistance, float4 Expected, float ExpectedDistance) {
+            float        Distance = 0;
+            float        Variance = 0;
+            const float4 Result   = SSRReprojection::ReconstructReflectionWithVariance(Sample, Neighbor, {SignedDistance, 0.5f}, Normal, Roughness, &Distance, &Variance);
+            ExpectNear({Result.x, Result.y, Result.z}, {Expected.x, Expected.y, Expected.z});
+            EXPECT_FLOAT_EQ(Result.w, Expected.w);
+            EXPECT_FLOAT_EQ(Distance, ExpectedDistance);
+            EXPECT_NEAR(Variance, 0, 1e-6f);
+        };
+
+        Check(Hit, 0.125f, {4, 2, 1, 0.25f}, 0.125f);
+
+        // Neither a miss nor a ray below the surface can borrow the neighboring reflection.
+        Check({}, 0.125f, {}, 0);
+        Check(Hit, -0.125f, {}, 0);
+    }
+}
+
 TEST(SSRReconstruction, NonFacingNormals)
 {
     // Both the previous frame and a neighboring pixel have a bright reflection.
@@ -267,7 +294,7 @@ TEST(SSRReconstruction, NonFacingNormals)
     {
         float        Distance = 0;
         float        Variance = 0;
-        const float4 Resolved = SSRReprojection::ReconstructReflectionWithVariance({}, Hit, {0, 0.5f}, {1, 0, NormalZ}, &Distance, &Variance);
+        const float4 Resolved = SSRReprojection::ReconstructReflectionWithVariance({}, Hit, {0, 0.5f}, {1, 0, NormalZ}, 0.2f, &Distance, &Variance);
         EXPECT_EQ(Distance, 0);
         EXPECT_EQ(Resolved.w, 0);
         ExpectNear({Resolved.x, Resolved.y, Resolved.z}, {0, 0, 0});
@@ -293,7 +320,7 @@ TEST(SSRReconstruction, BelowSurfaceRays)
     float        Variance = 0;
 
     // Even a tiny nonzero weight would normalize to full confidence here.
-    const float4 Empty = SSRReprojection::ReconstructReflectionWithVariance(Bright, Bright, {-0.25f, -0.5f}, Normal, &Distance, &Variance);
+    const float4 Empty = SSRReprojection::ReconstructReflectionWithVariance(Bright, Bright, {-0.25f, -0.5f}, Normal, 0.2f, &Distance, &Variance);
     EXPECT_EQ(Empty.w, 0);
     ExpectNear({Empty.x, Empty.y, Empty.z}, {0, 0, 0});
     EXPECT_EQ(Distance, 0);
@@ -301,7 +328,7 @@ TEST(SSRReconstruction, BelowSurfaceRays)
 
     // The first tap is invalid. Only the valid hit should contribute to the running variance and depth.
     const float4 Hit   = GrayReflection(1, 0.5f);
-    const float4 Mixed = SSRReprojection::ReconstructReflectionWithVariance(Bright, Hit, {-0.25f, 0.5f}, Normal, &Distance, &Variance);
+    const float4 Mixed = SSRReprojection::ReconstructReflectionWithVariance(Bright, Hit, {-0.25f, 0.5f}, Normal, 0.2f, &Distance, &Variance);
     EXPECT_FLOAT_EQ(Mixed.w, 0.5f);
     ExpectNear({Mixed.x, Mixed.y, Mixed.z}, {2, 2, 2});
     EXPECT_FLOAT_EQ(Distance, 0.5f);
