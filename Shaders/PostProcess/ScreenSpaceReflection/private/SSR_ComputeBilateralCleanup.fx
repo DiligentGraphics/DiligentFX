@@ -45,6 +45,28 @@ float LoadVariance(int2 PixelCoord)
     return g_TextureVariance.Load(int3(PixelCoord, 0));
 }
 
+void AccumulateBilateralTap(int2 PixelCoord, int2 Offset, float3 NormalWS, float CameraZ, float2 GradCamZ,
+                            float Sigma, inout float4 ColorSum, inout float WeightSum)
+{
+    int2   Location         = ClampScreenCoord(PixelCoord + Offset, int2(g_Camera.f4ViewportSize.xy));
+    float  SampledDepth     = LoadDepth(Location);
+    float  SampledRoughness = LoadRoughness(Location);
+    float4 SampledRadiance  = LoadRadiance(Location);
+    float3 SampledNormalWS  = LoadNormalWS(Location);
+
+    if (IsReflectionSample(SampledRoughness, SampledDepth, g_SSRAttribs.RoughnessThreshold))
+    {
+        float SampledCameraZ = DepthToCameraZ(SampledDepth, g_Camera.mProj);
+        float WeightS = exp(-0.5 * dot(float2(Offset), float2(Offset)) / (Sigma * Sigma));
+        float WeightZ = exp(-abs(CameraZ - SampledCameraZ) / (SSR_BILATERAL_SIGMA_DEPTH * (abs(dot(float2(Offset), GradCamZ)) + 1e-6)));
+        float WeightN = pow(max(0.0, dot(NormalWS, SampledNormalWS)), SSR_BILATERAL_SIGMA_NORMAL);
+        float Weight = WeightS * WeightN * WeightZ;
+
+        WeightSum += Weight;
+        ColorSum  += Weight * SampledRadiance;
+    }
+}
+
 SSR_ATTRIBUTE_EARLY_DEPTH_STENCIL
 float4 ComputeBilateralCleanupPS(in FullScreenTriangleVSOutput VSOut) : SV_Target0
 {
@@ -66,26 +88,24 @@ float4 ComputeBilateralCleanupPS(in FullScreenTriangleVSOutput VSOut) : SV_Targe
     {
         float4 ColorSum = float4(0.0, 0.0, 0.0, 0.0);
         float WeightSum = 0.0f;
-        for (int x = -EffectiveRadius; x <= EffectiveRadius; x++)
+        // Unroll three taps at a time for the common 3x3 kernel to overlap texture reads.
+        if (EffectiveRadius == 1)
         {
-            for (int y = -EffectiveRadius; y <= EffectiveRadius; y++)
+            [loop]
+            for (int x = -1; x <= 1; x++)
             {
-                int2 Location = ClampScreenCoord(PixelCoord + int2(x, y), int2(g_Camera.f4ViewportSize.xy));
-                float  SampledDepth     = LoadDepth(Location);
-                float  SampledRoughness = LoadRoughness(Location);
-                float4 SampledRadiance  = LoadRadiance(Location);
-                float3 SampledNormalWS  = LoadNormalWS(Location);
-
-                if (IsReflectionSample(SampledRoughness, SampledDepth, g_SSRAttribs.RoughnessThreshold))
+                AccumulateBilateralTap(PixelCoord, int2(x, -1), NormalWS, CameraZ, GradCamZ, Sigma, ColorSum, WeightSum);
+                AccumulateBilateralTap(PixelCoord, int2(x,  0), NormalWS, CameraZ, GradCamZ, Sigma, ColorSum, WeightSum);
+                AccumulateBilateralTap(PixelCoord, int2(x,  1), NormalWS, CameraZ, GradCamZ, Sigma, ColorSum, WeightSum);
+            }
+        }
+        else
+        {
+            for (int x = -EffectiveRadius; x <= EffectiveRadius; x++)
+            {
+                for (int y = -EffectiveRadius; y <= EffectiveRadius; y++)
                 {
-                    float SampledCameraZ = DepthToCameraZ(SampledDepth, g_Camera.mProj);
-                    float WeightS = exp(-0.5 * dot(float2(x, y), float2(x, y)) / (Sigma * Sigma));
-                    float WeightZ = exp(-abs(CameraZ - SampledCameraZ) / (SSR_BILATERAL_SIGMA_DEPTH * (abs(dot(float2(x, y), GradCamZ)) + 1e-6)));
-                    float WeightN = pow(max(0.0, dot(NormalWS, SampledNormalWS)), SSR_BILATERAL_SIGMA_NORMAL);
-                    float Weight = WeightS * WeightN * WeightZ;
-
-                    WeightSum += Weight;
-                    ColorSum  += Weight * SampledRadiance;
+                    AccumulateBilateralTap(PixelCoord, int2(x, y), NormalWS, CameraZ, GradCamZ, Sigma, ColorSum, WeightSum);
                 }
             }
         }

@@ -90,6 +90,23 @@ TEST(SSRReconstruction, PartialReflection)
     ExpectNear({Filtered.x, Filtered.y, Filtered.z}, Color);
 }
 
+TEST(SSRReconstruction, BilateralCleanup)
+{
+    // On a 2x1 plane, negative offsets clamp to the left pixel and positive ones to the right.
+    // The vertical Gaussian weights cancel during normalization.
+    for (float Sigma : {0.9f, 1.f})
+    {
+        const float4 Result = SSRReprojection::CleanupReflectionWithSigma({1, 0, 0, 1}, {0, 1, 0, 1}, 1, 1, Sigma);
+        float        Weight = std::exp(-0.5f / (Sigma * Sigma));
+        if (Sigma == 1.f)
+            Weight += std::exp(-2.f); // The 5x5 kernel also samples two pixels away.
+
+        const float Right = Weight / (1 + 2 * Weight);
+        ExpectNear({Result.x, Result.y, Result.z}, {1 - Right, Right, 0});
+        EXPECT_NEAR(Result.w, 1, 1e-6f);
+    }
+}
+
 float4 GrayReflection(float Radiance, float Confidence)
 {
     return {Radiance, Radiance, Radiance, Confidence};

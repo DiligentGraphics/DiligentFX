@@ -189,13 +189,13 @@ export __extern_cpp float2 ReprojectHistory(float2 Incident, float2 Reflection, 
     return ReprojectHistoryWithVariance(Incident, Reflection, ReprojectedDepth, PrevDepth, float4(0.75, 0.5, 0.25, 0.0));
 }
 
-export __extern_cpp float4 CleanupReflection(float4 Left, float4 Right, float Variance, float Fade)
+export __extern_cpp float4 CleanupReflectionWithSigma(float4 Left, float4 Right, float Variance, float Fade, float Sigma)
 {
     CleanupContext Cleanup = (CleanupContext)0;
     Cleanup.g_Camera = PlaneCamera();
     Cleanup.g_SSRAttribs.AlphaInterpolation = Fade;
     Cleanup.g_SSRAttribs.RoughnessThreshold = 0.3;
-    Cleanup.g_SSRAttribs.BilateralCleanupSpatialSigmaFactor = 1.0;
+    Cleanup.g_SSRAttribs.BilateralCleanupSpatialSigmaFactor = Sigma;
     Cleanup.g_TextureDepth = {0.25, 0.25};
     Cleanup.g_TextureNormal = {float3(0, 0, -1), float3(0, 0, -1)};
     Cleanup.g_TextureRoughness = {0.2, 0.2};
@@ -205,6 +205,11 @@ export __extern_cpp float4 CleanupReflection(float4 Left, float4 Right, float Va
     CleanupContext.FullScreenTriangleVSOutput VSOut = (CleanupContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(0.5, 0.5, 0, 1);
     return Cleanup.ComputeBilateralCleanupPS(VSOut);
+}
+
+export __extern_cpp float4 CleanupReflection(float4 Left, float4 Right, float Variance, float Fade)
+{
+    return CleanupReflectionWithSigma(Left, Right, Variance, Fade, 1.0);
 }
 
 // The current view is identity. Feed the resolved depth into the secondary reprojection.
