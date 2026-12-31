@@ -20,22 +20,23 @@ float ComputeHierarchicalDepthBufferPS(in FullScreenTriangleVSOutput VSOut) : SV
     UpdateClosestDepth(RemappedPosition + int2(1, 0), MipInfo, MinDepth);
     UpdateClosestDepth(RemappedPosition + int2(1, 1), MipInfo, MinDepth);
 
-    bool IsWidthOdd  = (MipInfo.x & 1) != 0;
-    bool IsHeightOdd = (MipInfo.y & 1) != 0;
-    
-    if (IsWidthOdd)
+    // Match the ray traversal grid. Only the last 2x2 tile absorbs an unpaired column or row.
+    bool ExtraColumn = RemappedPosition.x + 3 == MipInfo.x;
+    bool ExtraRow    = RemappedPosition.y + 3 == MipInfo.y;
+
+    if (ExtraColumn)
     {
         UpdateClosestDepth(RemappedPosition + int2(2, 0), MipInfo, MinDepth);
         UpdateClosestDepth(RemappedPosition + int2(2, 1), MipInfo, MinDepth);
     }
-    
-    if (IsHeightOdd)
+
+    if (ExtraRow)
     {
         UpdateClosestDepth(RemappedPosition + int2(0, 2), MipInfo, MinDepth);
         UpdateClosestDepth(RemappedPosition + int2(1, 2), MipInfo, MinDepth);
     }
-    
-    if (IsWidthOdd && IsHeightOdd)
+
+    if (ExtraColumn && ExtraRow)
     {
         UpdateClosestDepth(RemappedPosition + int2(2, 2), MipInfo, MinDepth);
     }

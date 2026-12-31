@@ -24,6 +24,7 @@
  *  of the possibility of such damages.
  */
 
+#include <algorithm>
 #include <cmath>
 
 #include "BasicMath.hpp"
@@ -889,6 +890,29 @@ TEST(SSRIntersection, CoarseRayOrigin)
     const float Confidence = SSR::TraceCoarseReflection(0.5f);
     ASSERT_GT(Confidence, 0.f);
     EXPECT_FLOAT_EQ(SSR::TraceCoarseReflection(0.25f), Confidence);
+}
+
+TEST(SSRIntersection, DepthPyramidReduction)
+{
+    // A single occluder must affect exactly one parent, including in the unpaired row or column.
+    for (const int2 Size : {int2{6, 4}, int2{7, 4}, int2{6, 5}, int2{7, 5}, int2{1, 5}, int2{7, 1}})
+    {
+        const int2 MipSize{std::max(Size.x / 2, 1), std::max(Size.y / 2, 1)};
+        for (int Src = 0; Src < Size.x * Size.y; ++Src)
+        {
+            const int2 Occluder{Src % Size.x, Src / Size.x};
+            const int2 Parent{std::min(Occluder.x / 2, MipSize.x - 1), std::min(Occluder.y / 2, MipSize.y - 1)};
+            for (int Dst = 0; Dst < MipSize.x * MipSize.y; ++Dst)
+            {
+                const int2 Texel{Dst % MipSize.x, Dst / MipSize.x};
+                SCOPED_TRACE(::testing::Message() << Size.x << "x" << Size.y << " source (" << Occluder.x << ", " << Occluder.y
+                                                  << ") destination (" << Texel.x << ", " << Texel.y << ")");
+                const bool Covered = Texel.x == Parent.x && Texel.y == Parent.y;
+                EXPECT_EQ(SSR::ReduceDepth(Size, Occluder, Texel), Covered ? 0.5f : 1.f);
+                EXPECT_EQ(SSRReversedDepth::ReduceDepth(Size, Occluder, Texel), Covered ? 0.5f : 0.f);
+            }
+        }
+    }
 }
 
 // Rays along the bottom and right edges must find the occluder without reading past any mip.

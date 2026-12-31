@@ -3,7 +3,6 @@
 #include "SSR_InternalAttribs.fxh"
 #include "BasicStructures.fxh"
 #include "PBR_Common.fxh"
-#include "SSR_Common.fxh"
 
 // Count depth hierarchy reads to distinguish early rejection from a miss after traversal.
 struct TestTexture<T>
@@ -17,6 +16,12 @@ struct TestTexture<T>
     uint* InvalidReads;
     int   WallX;
     T     Wall;
+
+    void GetDimensions(out int Width, out int Height)
+    {
+        Width  = Size.x;
+        Height = Size.y;
+    }
 
     T Load(int3 Coord)
     {
@@ -45,6 +50,16 @@ struct TestTexture<T>
     }
 };
 
+#define Texture2D TestTexture
+#define SUPPORTED_SHADER_SRV 1
+#include "SSR_Common.fxh"
+#undef SUPPORTED_SHADER_SRV
+
+struct DepthPyramidContext
+{
+#include "SSR_ComputeHierarchicalDepthBuffer.fx"
+};
+
 struct IntersectionContext
 {
     CameraAttribs                g_Camera;
@@ -52,11 +67,21 @@ struct IntersectionContext
     SSRInternalAttribs           g_SSRInternalAttribs;
 
 #define cbuffer struct
-#define Texture2D TestTexture
 #include "SSR_ComputeIntersection.fx"
-#undef Texture2D
 #undef cbuffer
 };
+#undef Texture2D
+
+export __extern_cpp float ReduceDepth(int2 Size, int2 Occluder, int2 Texel)
+{
+    DepthPyramidContext Context = (DepthPyramidContext)0;
+    uint InvalidReads = 0;
+    Context.g_SourceDepth = {0.5, nullptr, Size, Occluder, DepthFarPlane, &InvalidReads};
+    DepthPyramidContext.FullScreenTriangleVSOutput VSOut = (DepthPyramidContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(float2(Texel) + 0.5, 0, 1);
+    float Depth = Context.ComputeHierarchicalDepthBufferPS(VSOut);
+    return InvalidReads == 0 ? Depth : -1.0;
+}
 
 export __extern_cpp bool TraceDepthPlane(float3 Origin, float3 Direction, uint MaxSteps)
 {
