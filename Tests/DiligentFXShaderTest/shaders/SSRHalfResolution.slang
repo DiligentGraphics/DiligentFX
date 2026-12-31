@@ -7,7 +7,10 @@ struct DownsampleContext
 #define cbuffer struct
 #define Texture2D TestTexture
 #define discard return float4(0, 0, 0, -1)
+#pragma warning(push)
+#pragma warning(disable: 41000) // The CPU discard returns before the shader's explicit early exit.
 #include "SSR_ComputeDownsampledStencilMask.fx"
+#pragma warning(pop)
 #undef discard
 #undef Texture2D
 #undef cbuffer
@@ -45,17 +48,18 @@ export __extern_cpp float ResolveReceiverDepth(float4 Depth)
     return Spatial.ComputeSpatialReconstructionPS(VSOut).ResolvedDepth;
 }
 
-// Only one normal faces the camera. The other pixels are equally smooth and coplanar.
-export __extern_cpp float ReflectorConfidence(int Front)
+// Only one normal faces the camera. All pixels have the same roughness and depth.
+export __extern_cpp float ReflectorConfidence(int Front, float Roughness)
 {
     SpatialContext Spatial = (SpatialContext)0;
     Spatial.g_Camera = PlaneCamera();
     Spatial.g_Camera.f4ViewportSize = float4(2, 2, 0.5, 0.5);
+    Spatial.g_SSRAttribs.SpatialReconstructionRadius = 4.0;
     float3 Back = float3(0, 0, 1);
     float3 Facing = -Back;
     TestTexture<float3> Normals = {Front == 0 ? Facing : Back, Front == 1 ? Facing : Back,
                                    Front == 2 ? Facing : Back, Front == 3 ? Facing : Back};
-    float4 Guide = MakeGuide(Spatial.g_Camera, 0.5, 0.25, Normals, 0.0);
+    float4 Guide = MakeGuide(Spatial.g_Camera, 0.5, 0.25, Normals, Roughness);
     if (Guide.w < 0.0)
         return 0.0;
 
@@ -219,6 +223,27 @@ export __extern_cpp float2 ReprojectThinReflector(int Receiver, int PrevReceiver
     TemporalContext.FullScreenTriangleVSOutput VSOut = (TemporalContext.FullScreenTriangleVSOutput)0;
     VSOut.f4PixelPos = float4(float(CellX) + 0.5, 0.5, 0, 1);
     return float2(Hit.ResolvedDepth, Temporal.ComputeTemporalAccumulationPS(VSOut).Radiance.r);
+}
+
+// A flat surface with red, green and blue hits and a miss in the lower-right corner.
+export __extern_cpp float4 UpsampleReflectionTile(float2 Position)
+{
+    CleanupContext Cleanup = (CleanupContext)0;
+    CameraAttribs Camera = PlaneCamera();
+    Camera.f4ViewportSize = float4(4, 4, 0.25, 0.25);
+    Cleanup.g_Camera = Camera;
+    Cleanup.g_SSRAttribs.AlphaInterpolation = 1.0;
+    float3 Normal = float3(0, 0, -1);
+    float4 Guide = MakeGuide(Camera, 0.5, 0.25, Normal, 0.0);
+    Cleanup.g_TextureDepth = {0.25, 0.25, 0.25, 0.25};
+    Cleanup.g_TextureNormal = {Normal, Normal, Normal, Normal};
+    Cleanup.g_TextureGuide = {Guide, Guide, Guide, Guide};
+    Cleanup.g_TextureRadiance = {float4(1, 0, 0, 1), float4(0, 1, 0, 1),
+                                 float4(0, 0, 1, 1), float4(0, 0, 0, 0)};
+
+    CleanupContext.FullScreenTriangleVSOutput VSOut = (CleanupContext.FullScreenTriangleVSOutput)0;
+    VSOut.f4PixelPos = float4(Position, 0, 1);
+    return Cleanup.ComputeBilateralCleanupPS(VSOut);
 }
 
 // The final column of a 3x2 viewport has its own half-resolution sample.

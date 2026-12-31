@@ -86,8 +86,13 @@ float4 ComputeDownsampledStencilMaskPS(in FullScreenTriangleVSOutput VSOut) : SV
         SampleRoughness[i] = g_TextureRoughness.Load(Location);
         Eligible[i]        = all(LessEqual(Coord, Last)) && IsReflectionSample(SampleRoughness[i], SampleDepth[i], g_SSRAttribs.RoughnessThreshold);
     }
+    // An explicit return lets the shader skip receiver selection after discard.
+    [branch]
     if (!any(Eligible))
+    {
         discard;
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
 
     float3 Ray, StepX, StepY;
     GetCellRays(Base, Ray, StepX, StepY);

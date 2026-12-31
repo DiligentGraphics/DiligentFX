@@ -112,16 +112,19 @@ float4 ComputeBilateralCleanupPS(in FullScreenTriangleVSOutput VSOut) : SV_Targe
     // Allow for the local slope over the four taps, limiting the tolerance at silhouettes.
     float DepthTolerance    = clamp(3.0 * (abs(GradCamZ.x) + abs(GradCamZ.y)), 0.025 * abs(CameraZ), 0.08 * abs(CameraZ));
     float InvDepthTolerance = rcp(max(DepthTolerance, FLT_MIN));
-    int4 Coords;
-    float4 Weights;
-    GetBilinearSamplingInfoUC(0.5 * VSOut.f4PixelPos.xy, GetReflectionDimensions(g_Camera.f4ViewportSize.xy), Coords, Weights);
+
+    // Each pixel center is a quarter texel from its half-resolution cell center
+    // on each axis. Parity selects the neighbor, with weights of 3/4 and 1/4.
+    int2 Center   = PixelCoord >> 1;
+    int2 Offset   = (PixelCoord & 1) * 2 - 1;
+    int2 Neighbor = ClampScreenCoord(Center + Offset, GetReflectionDimensions(g_Camera.f4ViewportSize.xy));
 
     float4 ColorSum = float4(0.0, 0.0, 0.0, 0.0);
     float WeightSum = 0.0;
-    AccumulateUpsampleTap(Coords.xy, Weights.x, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
-    AccumulateUpsampleTap(Coords.zy, Weights.y, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
-    AccumulateUpsampleTap(Coords.xw, Weights.z, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
-    AccumulateUpsampleTap(Coords.zw, Weights.w, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
+    AccumulateUpsampleTap(Center,                     9.0 / 16.0, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
+    AccumulateUpsampleTap(int2(Neighbor.x, Center.y), 3.0 / 16.0, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
+    AccumulateUpsampleTap(int2(Center.x, Neighbor.y), 3.0 / 16.0, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
+    AccumulateUpsampleTap(Neighbor,                   1.0 / 16.0, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
     float4 RadianceResult = ColorSum / max(WeightSum, 1.0e-3);
 #else
     float Variance = LoadVariance(PixelCoord);

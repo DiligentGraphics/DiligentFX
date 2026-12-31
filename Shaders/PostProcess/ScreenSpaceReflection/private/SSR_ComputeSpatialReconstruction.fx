@@ -94,19 +94,22 @@ float2 ComputeWeightRayLength(int2 PixelCoord, float3 V, float3 N, float Roughne
     }
 }
 
-// Weighted incremental variance
-// https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance
-void ComputeWeightedVariance(inout PixelAreaStatistic Stat, float4 SampleColor, float Weight)
+void AccumulateSpatialSample(inout PixelAreaStatistic Stat, float4 SampleColor, float Weight)
 {
     Stat.ColorSum += Weight * SampleColor;
     Stat.WeightSum += Weight;
 
+#if !SSR_OPTION_HALF_RESOLUTION
+    // Only full-resolution cleanup uses the variance magnitude. At half resolution
+    // the sign alone marks rejected receivers, so valid samples can keep zero variance.
+    // https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance
     float Value = Luminance(SampleColor.rgb);
     float PrevMean = Stat.Mean;
 
     // The first taps may all have zero weight. Valid rays weigh at least 1e-6.
     Stat.Mean += Weight * rcp(max(Stat.WeightSum, 1e-6)) * (Value - PrevMean);
     Stat.Variance += Weight * (Value - PrevMean) * (Value - Stat.Mean);
+#endif
 }
 
 float ComputeResolvedDepth(float3 PositionWS, float SurfaceDepth, float SurfaceHitDistance)
@@ -221,7 +224,7 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
         float WeightS = ComputeSpatialWeight(Poisson[SampleIdx].z * Poisson[SampleIdx].z, SSR_SPATIAL_RECONSTRUCTION_SIGMA);
         float2 WeightLength = ComputeWeightRayLength(SampleCoord, ViewWS, NormalWS, Roughness, NdotV, WeightS);
         float4 SampleColor = g_TextureIntersectSpecular.Load(int3(SampleCoord, 0));
-        ComputeWeightedVariance(PixelAreaStat, SampleColor, WeightLength.x);
+        AccumulateSpatialSample(PixelAreaStat, SampleColor, WeightLength.x);
 
         // Misses lower confidence but have no hit distance to reproject.
         HitDistanceSum += WeightLength.x * SampleColor.a * WeightLength.y;

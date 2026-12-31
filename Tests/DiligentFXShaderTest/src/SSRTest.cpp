@@ -75,9 +75,15 @@ TEST(SSRHalfResolution, ReceiverDepth)
 
 TEST(SSRHalfResolution, FrontFacingReceiver)
 {
+    using SSRHalfResolution::ReflectorConfidence;
     for (int Receiver = 0; Receiver < 4; ++Receiver)
-        EXPECT_EQ(SSRHalfResolution::ReflectorConfidence(Receiver), 1);
-    EXPECT_EQ(SSRHalfResolution::ReflectorConfidence(-1), 0);
+    {
+        EXPECT_EQ(ReflectorConfidence(Receiver, 0.f), 1);
+        // All taps of the wider reconstruction kernel see the same hit.
+        EXPECT_NEAR(ReflectorConfidence(Receiver, 0.2f), 1.f, 1e-6f);
+    }
+    EXPECT_EQ(ReflectorConfidence(-1, 0.f), 0);
+    EXPECT_EQ(ReflectorConfidence(0, 0.5f), 0); // All pixels exceed the roughness threshold.
 }
 
 TEST(SSRHalfResolution, PerspectiveReceiver)
@@ -201,6 +207,21 @@ TEST(SSRHalfResolution, OrthographicDepthPrecision)
         Check(Z, 0.1f, 1.e6f);
     for (float Z : {-0.1f, 0.f, 0.1f})
         Check(Z, -1000.f, 1000.f);
+}
+
+TEST(SSRHalfResolution, BilinearUpsampling)
+{
+    // Check all four pixel positions between the hits. The miss reduces confidence
+    // while the three hits determine the reflected color.
+    const auto Check = [](float2 Position, float3 Color, float Confidence) {
+        const float4 Result = SSRHalfResolution::UpsampleReflectionTile(Position);
+        ExpectNear({Result.x, Result.y, Result.z}, Color);
+        EXPECT_NEAR(Result.w, Confidence, 1e-6f);
+    };
+    Check({1.5f, 1.5f}, {9.f / 15, 3.f / 15, 3.f / 15}, 15.f / 16);
+    Check({2.5f, 1.5f}, {3.f / 13, 9.f / 13, 1.f / 13}, 13.f / 16);
+    Check({1.5f, 2.5f}, {3.f / 13, 1.f / 13, 9.f / 13}, 13.f / 16);
+    Check({2.5f, 2.5f}, {1.f / 7, 3.f / 7, 3.f / 7}, 7.f / 16);
 }
 
 TEST(SSRHalfResolution, EdgeAwareUpsampling)
