@@ -280,7 +280,7 @@ TEST(SSRReconstruction, BilateralCleanup)
     // The vertical Gaussian weights cancel during normalization.
     for (float Sigma : {0.9f, 1.f})
     {
-        const float4 Result = SSRReprojection::CleanupReflectionWithSigma({1, 0, 0, 1}, {0, 1, 0, 1}, 1, 1, Sigma);
+        const float4 Result = SSRReprojection::CleanupReflectionWithSigma({1, 0, 0, 1}, {0, 1, 0, 1}, 1, 1, Sigma, 0.25f);
         float        Weight = std::exp(-0.5f / (Sigma * Sigma));
         if (Sigma == 1.f)
             Weight += std::exp(-2.f); // The 5x5 kernel also samples two pixels away.
@@ -288,6 +288,11 @@ TEST(SSRReconstruction, BilateralCleanup)
         const float Right = Weight / (1 + 2 * Weight);
         ExpectNear({Result.x, Result.y, Result.z}, {1 - Right, Right, 0});
         EXPECT_NEAR(Result.w, 1, 1e-6f);
+
+        // A silhouette inside the derivative quad must not expand the filter across the depth step.
+        const float4 Edge = SSRReprojection::CleanupReflectionWithSigma({1, 0, 0, 1}, {0, 1, 0, 1}, 1, 1, Sigma, 0.3f);
+        // The Gaussian tail can still contribute a small amount at the outer taps.
+        ExpectNear({Edge.x, Edge.y, Edge.z}, {1, 0, 0}, 1e-3f);
     }
 }
 
@@ -461,6 +466,51 @@ TEST(SSRReconstruction, ThinReflectors)
             Check(false, false);
             Check(true, false);
             Check(false, true);
+        }
+    }
+}
+
+TEST(SSRReconstruction, ReceiverDepth)
+{
+    for (bool HalfResolution : {false, true})
+    {
+        SCOPED_TRACE(HalfResolution);
+        const auto Reconstruct = HalfResolution ? SSRHalfResolution::ReconstructDepthStrip : SSRReprojection::ReconstructDepthStrip;
+        for (bool Vertical : {false, true})
+        {
+            SCOPED_TRACE(Vertical);
+            float TrimNeighborWeight = 0;
+            for (uint32_t Frame = 0; Frame < 16; ++Frame)
+            {
+                SCOPED_TRACE(Frame);
+                // A continuous slope should preserve all neighbors even when the shading normal stays flat.
+                constexpr float Slope = -1.f / 64.f;
+                const float4    Flat  = Reconstruct(Frame, Vertical, 0, {}, 0);
+                const float4    Plane = Reconstruct(Frame, Vertical, Slope, {}, 0);
+                EXPECT_GT(Flat.y, 0);
+                EXPECT_GT(Flat.z, 0);
+                ExpectNear({Plane.x, Plane.y, Plane.z}, {Flat.x, Flat.y, Flat.z});
+
+                // The step cancels the slope three pixels away. That sample has the center depth
+                // but belongs to the other surface. Only the green side should still contribute.
+                constexpr float Step = -3 * Slope;
+                const float4    Edge = Reconstruct(Frame, Vertical, Slope, {0, Step}, 0);
+                EXPECT_GT(Edge.y, 0);
+                EXPECT_EQ(Edge.z, 0);
+                EXPECT_FLOAT_EQ(Edge.w, 1);
+
+                // A thin reflector has a depth discontinuity on both sides.
+                const float4 Strip = Reconstruct(Frame, Vertical, Slope, {Step, Step}, 0);
+                ExpectNear({Strip.x, Strip.y, Strip.z}, {1, 0, 0});
+                EXPECT_FLOAT_EQ(Strip.w, 1);
+
+                // The surfaces on opposite sides of a three-pixel trim suggest a false slope.
+                const float4 Trim = Reconstruct(Frame, Vertical, Slope, {-Step, Step}, 1);
+                EXPECT_EQ(Trim.z, 0);
+                EXPECT_FLOAT_EQ(Trim.w, 1);
+                TrimNeighborWeight += Trim.y;
+            }
+            EXPECT_GT(TrimNeighborWeight, 0);
         }
     }
 }

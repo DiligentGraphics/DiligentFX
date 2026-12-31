@@ -127,6 +127,10 @@ float4 ComputeBilateralCleanupPS(in FullScreenTriangleVSOutput VSOut) : SV_Targe
     AccumulateUpsampleTap(Neighbor,                   1.0 / 16.0, NormalWS, CameraZ, InvDepthTolerance, Roughness, ColorSum, WeightSum);
     float4 RadianceResult = ColorSum / max(WeightSum, 1.0e-3);
 #else
+    // A derivative across a silhouette can make the filter accept the depth jump itself.
+    float MaxDepthGradient = 0.02 * abs(CameraZ);
+    GradCamZ = clamp(GradCamZ, -MaxDepthGradient, MaxDepthGradient);
+
     float Variance = LoadVariance(PixelCoord);
     float RoughnessTarget = saturate(float(SSR_BILATERAL_ROUGHNESS_FACTOR) * Roughness);
     float Radius = lerp(0.0, Variance > SSS_BILATERAL_VARIANCE_ESTIMATE_THRESHOLD ? 2.0 : 0.0, RoughnessTarget);

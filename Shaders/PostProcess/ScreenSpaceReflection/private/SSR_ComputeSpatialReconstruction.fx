@@ -57,6 +57,51 @@ float LoadDepth(int2 PixelCoord)
     return g_TextureDepth.Load(int3(PixelCoord, 0));
 }
 
+float2 LoadDepthAlongAxes(int2 PixelCoord, int2 Neighbor)
+{
+    return float2(LoadDepth(int2(Neighbor.x, PixelCoord.y)), LoadDepth(int2(PixelCoord.x, Neighbor.y)));
+}
+
+float SelectDepthGradient(float Backward, float Forward, float Backward2, float Forward2, float Tolerance)
+{
+    // Device depth is affine on a projected plane. Prefer the side with the smaller second difference.
+    float BackwardError = abs(Backward2 - 2.0 * Backward);
+    float ForwardError  = abs(Forward2 - 2.0 * Forward);
+    float Gradient      = BackwardError <= ForwardError ? Backward : Forward;
+
+    // Both outer samples can lie beyond a narrow strip. Prefer the immediate neighbors
+    // when they agree on the slope, otherwise estimate it across the outer samples.
+    float Fallback = abs(Backward - Forward) <= Tolerance ? (Backward + Forward) * 0.5 : (Backward2 + Forward2) * 0.25;
+    return min(BackwardError, ForwardError) <= Tolerance ? Gradient : Fallback;
+}
+
+float2 ComputeDepthGradient(int2 PixelCoord, float Depth, float Tolerance)
+{
+    int2 Last = int2(g_Camera.f4ViewportSize.xy) - 1;
+    float2 Backward  = Depth - LoadDepthAlongAxes(PixelCoord, max(PixelCoord - 1, int2(0, 0)));
+    float2 Forward   = LoadDepthAlongAxes(PixelCoord, min(PixelCoord + 1, Last)) - Depth;
+    float2 Backward2 = Depth - LoadDepthAlongAxes(PixelCoord, max(PixelCoord - 2, int2(0, 0)));
+    float2 Forward2  = LoadDepthAlongAxes(PixelCoord, min(PixelCoord + 2, Last)) - Depth;
+
+    float2 Gradient;
+    Gradient.x = SelectDepthGradient(Backward.x, Forward.x, Backward2.x, Forward2.x, Tolerance);
+    Gradient.y = SelectDepthGradient(Backward.y, Forward.y, Backward2.y, Forward2.y, Tolerance);
+
+    // At the viewport boundary only the inward difference is available.
+    Gradient.x = PixelCoord.x == 0 ? Forward.x : (PixelCoord.x == Last.x ? Backward.x : Gradient.x);
+    Gradient.y = PixelCoord.y == 0 ? Forward.y : (PixelCoord.y == Last.y ? Backward.y : Gradient.y);
+    return Gradient;
+}
+
+float ComputeDepthTolerance(float Depth)
+{
+    // Convert a 2.5% change in view-space Z to device depth using the local slope of A + B/Z or A + B*Z.
+    bool  Perspective = MATRIX_ELEMENT(g_Camera.mProj, 3, 3) == 0.0;
+    float CameraZ     = DepthToCameraZ(Depth, g_Camera.mProj);
+    float Scale       = Perspective ? MATRIX_ELEMENT(g_Camera.mProj, 3, 2) : MATRIX_ELEMENT(g_Camera.mProj, 2, 2);
+    return 0.025 * abs(Scale * F3NDC_XYZ_TO_UVD_SCALE.z * (Perspective ? rcp(CameraZ) : CameraZ));
+}
+
 float4 ComputeBlurKernelRotation(uint2 PixelCoord, uint FrameIndex)
 {
     float Angle = Bayer4x4(PixelCoord, FrameIndex);
@@ -158,7 +203,8 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     float4 Guide = g_TextureGuide.Load(int3(PixelCoord, 0));
     SSRReceiver Receiver = GetReflectionReceiver(PixelCoord, Guide);
     float2 Position = Receiver.Position;
-    float SurfaceDepth = 0.5 * (LoadDepth(Receiver.First) + LoadDepth(Receiver.Last));
+    float FirstDepth = LoadDepth(Receiver.First);
+    float SurfaceDepth = 0.5 * (FirstDepth + LoadDepth(Receiver.Last));
     float3 NormalWS = normalize(UnpackOctahedralNormal(Guide.xy));
     float Roughness = GetGuideRoughness(Guide);
 #else
@@ -206,6 +252,19 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
         return Output;
     }
 
+    // Normal maps can tilt the shading normal away from the plane that produced the depth buffer.
+    float DepthTolerance = ComputeDepthTolerance(SurfaceDepth);
+#if SSR_OPTION_HALF_RESOLUTION
+    float2 DepthGradient = ComputeDepthGradient(Receiver.First, FirstDepth, DepthTolerance);
+    // Compare guide depths directly. Their common origin cancels in the difference.
+    float CenterDepth = Guide.z;
+    DepthGradient  *= SSR_GUIDE_DEPTH_SCALE;
+    DepthTolerance *= SSR_GUIDE_DEPTH_SCALE;
+#else
+    float2 DepthGradient = ComputeDepthGradient(PixelCoord, SurfaceDepth, DepthTolerance);
+    float CenterDepth = SurfaceDepth;
+#endif
+
     float4 Rotator = ComputeBlurKernelRotation(uint2(PixelCoord), g_Camera.uiFrameIndex);
 
     PixelAreaStatistic PixelAreaStat;
@@ -221,8 +280,20 @@ PSOutput ComputeSpatialReconstructionPS(in FullScreenTriangleVSOutput VSOut)
     {
         float2 Xi = RotateVector(Rotator, Poisson[SampleIdx].xy);
         int2 SampleCoord = ClampScreenCoord(int2(VSOut.f4PixelPos.xy + Radius * Xi), Dimensions);
+#if SSR_OPTION_HALF_RESOLUTION
+        float4 SampleGuide = g_TextureGuide.Load(int3(SampleCoord, 0));
+        SSRReceiver SampleReceiver = GetReflectionReceiver(SampleCoord, SampleGuide);
+        float2 SamplePosition = SampleReceiver.Position;
+        float SampleDepth = SampleGuide.z;
+#else
+        float2 SamplePosition = float2(SampleCoord) + 0.5;
+        float SampleDepth = LoadDepth(SampleCoord);
+#endif
+        float DepthDelta = SampleDepth - CenterDepth;
+        float ExpectedDelta = dot(DepthGradient, SamplePosition - Position);
         float WeightS = ComputeSpatialWeight(Poisson[SampleIdx].z * Poisson[SampleIdx].z, SSR_SPATIAL_RECONSTRUCTION_SIGMA);
         float2 WeightLength = ComputeWeightRayLength(SampleCoord, ViewWS, NormalWS, Roughness, NdotV, WeightS);
+        WeightLength.x = abs(DepthDelta - ExpectedDelta) <= DepthTolerance ? WeightLength.x : 0.0;
         float4 SampleColor = g_TextureIntersectSpecular.Load(int3(SampleCoord, 0));
         AccumulateSpatialSample(PixelAreaStat, SampleColor, WeightLength.x);
 

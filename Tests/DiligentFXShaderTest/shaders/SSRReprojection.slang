@@ -45,7 +45,8 @@ struct CleanupContext
 {
     CameraAttribs                g_Camera;
     ScreenSpaceReflectionAttribs g_SSRAttribs;
-#define ddx(Z) 0.0
+    float                        DepthGradientX;
+#define ddx(Z) DepthGradientX
 #define ddy(Z) 0.0
 #include "SSR_ComputeBilateralCleanup.fx"
 #undef ddy
@@ -78,6 +79,72 @@ CameraAttribs PlaneCamera()
     return Camera;
 }
 
+// A single row or column with enough space for the reconstruction kernel on both sides.
+struct StripTexture<T>
+{
+    T Texels[14];
+    T Load(int3 Coord) { return Texels[Coord.x + Coord.y]; }
+};
+
+struct StripContext
+{
+    CameraAttribs                g_Camera;
+    ScreenSpaceReflectionAttribs g_SSRAttribs;
+#define cbuffer struct
+#define Texture2D StripTexture
+#include "SSR_ComputeSpatialReconstruction.fx"
+#undef Texture2D
+#undef cbuffer
+};
+
+// Keep the shading normal fixed as the geometric slope changes.
+export __extern_cpp float4 ReconstructDepthStrip(uint FrameIndex, bool Vertical, float Slope, float2 Steps, int StripRadius)
+{
+    StripContext Spatial = (StripContext)0;
+    Spatial.g_Camera = PlaneCamera();
+    Spatial.g_Camera.uiFrameIndex = FrameIndex;
+    float2 Size = Vertical ? float2(1, 14) : float2(14, 1);
+    Spatial.g_Camera.f4ViewportSize = float4(Size, 1.0 / Size);
+    Spatial.g_SSRAttribs.SpatialReconstructionRadius = 4.0;
+    float3 Normal = float3(0, 0, -1);
+    for (int i = 0; i < 14; ++i)
+    {
+        float Step = i < 6 - StripRadius ? Steps.x : (i > 6 + StripRadius ? Steps.y : 0.0);
+        Spatial.g_TextureDepth.Texels[i] = 0.25 + (i - 6) * Slope + Step;
+    }
+#if SSR_OPTION_HALF_RESOLUTION
+    int Scale = 2;
+#else
+    int Scale = 1;
+#endif
+    for (int j = 0; j < 14 / Scale; ++j)
+    {
+        int Position = j * Scale;
+#if SSR_OPTION_HALF_RESOLUTION
+        // Alternate corners so the selected receivers are not uniformly spaced.
+        int Offset = (j + 1) & 1;
+        int Index = Vertical ? 2 * Offset : Offset;
+        Position += Offset;
+        float Depth = Spatial.g_TextureDepth.Texels[Position];
+        Spatial.g_TextureGuide.Texels[j] = PackReflectionGuide(EncodeOctahedralNormal(Normal), Depth, 0.2, Index, Spatial.g_Camera.mProj);
+#else
+        Spatial.g_TextureNormal.Texels[j] = Normal;
+        Spatial.g_TextureRoughness.Texels[j] = 0.2;
+#endif
+        Spatial.g_TextureRayDirectionPDF.Texels[j] = float4(0, 0, -0.25, 1);
+        // Red marks the center. For a wide strip, distinguish neighbors on the strip
+        // from foreign surfaces. For a single texel, distinguish the two sides.
+        bool Green = StripRadius > 0 ? abs(Position - 6) <= StripRadius : Position < 6;
+        Spatial.g_TextureIntersectSpecular.Texels[j] = Position == 6 ? float4(1, 0, 0, 1) :
+                                                     (Green ? float4(0, 1, 0, 1) : float4(0, 0, 1, 1));
+    }
+
+    StripContext.FullScreenTriangleVSOutput VSOut = (StripContext.FullScreenTriangleVSOutput)0;
+    float2 Axis = Vertical ? float2(0, 1) : float2(1, 0);
+    VSOut.f4PixelPos = float4(0.5 + Axis * (6 / Scale), 0, 1);
+    return Spatial.ComputeSpatialReconstructionPS(VSOut).ResolvedRadiance;
+}
+
 // On a 3x3 reflection grid, only the center reads BottomRight from the repeating 2x2 tile.
 // Extend that hit along either axis to form a one-texel-wide strip.
 export __extern_cpp float4 ReconstructThinReflector(uint FrameIndex, bool Horizontal, bool Vertical)
@@ -90,7 +157,8 @@ export __extern_cpp float4 ReconstructThinReflector(uint FrameIndex, bool Horizo
     float3 Normal = float3(0, 0, -1);
 #if SSR_OPTION_HALF_RESOLUTION
     Spatial.g_Camera.f4ViewportSize = float4(6, 6, 1.0 / 6.0, 1.0 / 6.0);
-    Spatial.g_TextureGuide.BottomRight = PackReflectionGuide(EncodeOctahedralNormal(Normal), 0.25, 0.2, 0, Spatial.g_Camera.mProj);
+    float4 Guide = PackReflectionGuide(EncodeOctahedralNormal(Normal), 0.25, 0.2, 0, Spatial.g_Camera.mProj);
+    Spatial.g_TextureGuide = {Guide, Guide, Guide, Guide};
 #else
     Spatial.g_Camera.f4ViewportSize = float4(3, 3, 1.0 / 3.0, 1.0 / 3.0);
     Spatial.g_TextureNormal.BottomRight = Normal;
@@ -114,7 +182,7 @@ export __extern_cpp float4 ReconstructReflectionWithVariance(float4 Left, float4
     SpatialContext Spatial = (SpatialContext)0;
     Spatial.g_Camera = PlaneCamera();
     Spatial.g_SSRAttribs.SpatialReconstructionRadius = 4.0;
-    Spatial.g_TextureDepth.Left = 0.25;
+    Spatial.g_TextureDepth = {0.25, 0.25};
     Spatial.g_TextureNormal.Left = Normal;
     Spatial.g_TextureRoughness.Left = Roughness;
     Spatial.g_TextureRayDirectionPDF = {float4(0, 0, -Distances.x, 1), float4(0, 0, -Distances.y, 1)};
@@ -219,14 +287,15 @@ export __extern_cpp float2 ReprojectHistory(float2 Incident, float2 Reflection, 
     return ReprojectHistoryWithVariance(Incident, Reflection, ReprojectedDepth, PrevDepth, float4(0.75, 0.5, 0.25, 0.0));
 }
 
-export __extern_cpp float4 CleanupReflectionWithSigma(float4 Left, float4 Right, float Variance, float Fade, float Sigma)
+export __extern_cpp float4 CleanupReflectionWithSigma(float4 Left, float4 Right, float Variance, float Fade, float Sigma, float RightDepth)
 {
     CleanupContext Cleanup = (CleanupContext)0;
     Cleanup.g_Camera = PlaneCamera();
     Cleanup.g_SSRAttribs.AlphaInterpolation = Fade;
     Cleanup.g_SSRAttribs.RoughnessThreshold = 0.3;
     Cleanup.g_SSRAttribs.BilateralCleanupSpatialSigmaFactor = Sigma;
-    Cleanup.g_TextureDepth = {0.25, 0.25};
+    Cleanup.g_TextureDepth = {0.25, RightDepth};
+    Cleanup.DepthGradientX = RightDepth - 0.25;
     Cleanup.g_TextureNormal = {float3(0, 0, -1), float3(0, 0, -1)};
     Cleanup.g_TextureRoughness = {0.2, 0.2};
     Cleanup.g_TextureVariance.Left = Variance;
@@ -239,7 +308,7 @@ export __extern_cpp float4 CleanupReflectionWithSigma(float4 Left, float4 Right,
 
 export __extern_cpp float4 CleanupReflection(float4 Left, float4 Right, float Variance, float Fade)
 {
-    return CleanupReflectionWithSigma(Left, Right, Variance, Fade, 1.0);
+    return CleanupReflectionWithSigma(Left, Right, Variance, Fade, 1.0, 0.25);
 }
 
 // The current view is identity. Feed the resolved depth into the secondary reprojection.
