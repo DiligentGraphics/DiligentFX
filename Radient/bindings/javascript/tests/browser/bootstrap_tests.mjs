@@ -482,6 +482,84 @@ export function registerTests({test, assert, wasm: standalone}) {
         }
     });
 
+    // A cache supplier can finish after Wasm loads. The engine must wait for its bytes
+    // before claiming the preloaded workers, or start cold if it returns undefined.
+    test("WebGPU awaits the render state cache callback between Wasm and engine creation", async () => {
+        const {default: createBrowser} = await import("./render/create_test_browser.mjs");
+        const options = {engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1};
+        const cold = await createBrowser({...options, renderStateCache: async () => undefined});
+        let cache;
+        try {
+            cache = await populateRenderStateCache(cold, assert);
+        } finally {
+            cold.dispose();
+        }
+
+        let wasm;
+        let calls = 0;
+        let initialized;
+        let idleWorkers;
+        const warm = await createBrowser({
+            ...options,
+            moduleOptions: {onRuntimeInitialized() { wasm = this; }},
+            async renderStateCache() {
+                ++calls;
+                initialized = !!wasm;
+                await Promise.resolve();
+                idleWorkers = wasm?.PThread.unusedWorkers.length;
+                return cache;
+            },
+        });
+        try {
+            assert.equal(calls, 1);
+            assert.ok(initialized, "The callback ran before Wasm initialization");
+            assert.equal(idleWorkers, 2, "The engine started before the cache resolved");
+            assert.equal(warm.exportRenderStateCache().byteLength, cache.byteLength);
+        } finally {
+            warm.dispose();
+        }
+    });
+
+    // Both synchronous errors and rejected promises should warn and leave a usable cache.
+    test("WebGPU starts with an empty cache when the cache callback fails", async t => {
+        const {default: createBrowser} = await import("./render/create_test_browser.mjs");
+        const warn = console.warn;
+        t.after(() => { console.warn = warn; });
+        const failure = new TypeError("Cache read failed");
+        for (const renderStateCache of [() => { throw failure; }, () => Promise.reject(failure)]) {
+            const warnings = [];
+            console.warn = (...args) => warnings.push(args);
+            const browser = await createBrowser({
+                engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1,
+                renderStateCache,
+            });
+            try {
+                assert.ok(warnings.some(([message, cause]) =>
+                    cause === failure && message.includes("Starting with an empty cache")));
+                await populateRenderStateCache(browser, assert);
+            } finally {
+                browser.dispose();
+            }
+        }
+    });
+
+    // A successfully resolved value of the wrong type must still release the device and workers.
+    test("WebGPU rejects an invalid render state cache callback result", async t => {
+        const {default: createBrowser} = await import("./render/create_test_browser.mjs");
+        const resources = trackInitializationResources(t);
+        const result = await createBrowser({
+            engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1,
+            async renderStateCache() { return null; },
+        }).catch(error => error);
+        result.dispose?.();
+        assert.ok(result instanceof TypeError);
+        assert.ok(result.message.includes("Uint8Array"));
+        assert.ok(resources.workerCount > 0);
+        assert.equal(resources.workers.size, 0);
+        assert.ok(resources.devices.length > 0);
+        assert.equal(resources.destroyedDevices.size, resources.devices.length);
+    });
+
     // A caller passing the wrong JavaScript type still gets a diagnostic before GPU setup.
     test("WebGPU requires a Uint8Array for the render state cache", async t => {
         const {default: createBrowser} = await import("/generated/RadientBrowser.mjs");

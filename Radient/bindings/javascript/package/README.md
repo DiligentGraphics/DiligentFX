@@ -44,15 +44,19 @@ URL when upgrading, so cached files from different releases cannot be mixed.
 
 The published SDK includes `RadientRenderStateCache.bin` alongside the Wasm
 module. To reuse the shaders and pipelines from the golden-image suite, fetch
-the archive from the same deployment and pass its bytes to the browser factory.
-The download is optional. The browser can start with an empty cache if it fails.
+the archive from the same deployment while the browser initializes. Radient
+invokes the callback once after Wasm initialization, just before creating the
+native engine. Resolve with `undefined` to skip the archive. If the callback
+throws or rejects, Radient warns and starts with an empty cache. Any result
+other than a `Uint8Array` or `undefined` raises a `TypeError`. You can also pass
+a `Uint8Array` directly.
 
 ```ts
 const assetBaseURL = new URL("/radient/", location.href);
-const renderStateCache = await fetch(new URL("RadientRenderStateCache.bin", assetBaseURL))
+const download = fetch(new URL("RadientRenderStateCache.bin", assetBaseURL))
     .then(async response => response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined)
     .catch(() => undefined);
-const browser = await createRadientBrowser({assetBaseURL, renderStateCache});
+const browser = await createRadientBrowser({assetBaseURL, renderStateCache: () => download});
 ```
 
 `browser.exportRenderStateCache()` returns the imported states together with

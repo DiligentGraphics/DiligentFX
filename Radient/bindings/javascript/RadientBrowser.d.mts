@@ -8,10 +8,13 @@ export interface BrowserOptions {
     /** Shader workers default to one fewer than the logical processor count, clamped to 1-8. Zero selects this default. */
     shaderWorkerCount?: number;
     /**
-     * Trusted archive from the same SDK build. If the archive is empty or
-     * rejected, the engine starts with an empty cache.
+     * Trusted archive from the same SDK build, or a callback invoked once after
+     * Wasm initialization and awaited immediately before engine creation.
+     * Resolve with undefined to skip the archive. If the callback throws or rejects,
+     * Radient logs a warning and starts with an empty cache. Other return types
+     * cause a TypeError. Empty or incompatible archives also start with an empty cache.
      */
-    renderStateCache?: Uint8Array;
+    renderStateCache?: Uint8Array | (() => Promise<Uint8Array | undefined>);
     /** Compression for newly exported shaders. Defaults to "fast". Imported shaders keep their original compression. */
     renderStateCacheCompression?: "none" | "fast" | "high";
     powerPreference?: GPUPowerPreference;

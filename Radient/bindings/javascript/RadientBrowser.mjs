@@ -31,6 +31,22 @@ function shaderCacheCompressionMode(mode) {
     }
 }
 
+function cacheBytes(value) {
+    return value === undefined ? undefined : byteArray(value);
+}
+
+async function loadRenderStateCache(callback) {
+    let bytes;
+    try {
+        bytes = await callback();
+    } catch (error) {
+        console.warn("Radient renderStateCache callback failed. Starting with an empty cache.", error);
+        return undefined;
+    }
+    // Validate outside the catch so incorrect return types remain caller errors.
+    return cacheBytes(bytes);
+}
+
 /** Create a GPU-backed Radient engine in a new Wasm module. */
 export default async function createRadientBrowser({
     moduleOptions = {}, engineCreateInfo = {}, shaderWorkerCount, renderStateCache,
@@ -44,7 +60,8 @@ export default async function createRadientBrowser({
     if (!navigator.gpu) {
         throw new Error("WebGPU is unavailable in this browser");
     }
-    const cache = renderStateCache === undefined ? undefined : byteArray(renderStateCache);
+    const deferredCache = typeof renderStateCache === "function";
+    let cache = deferredCache ? undefined : cacheBytes(renderStateCache);
     const compression = shaderCacheCompressionMode(renderStateCacheCompression);
     // Resolve both pools before loading Wasm. Native shutdown joins them
     // synchronously, even if canvas setup fails in the same event-loop turn.
@@ -88,6 +105,10 @@ export default async function createRadientBrowser({
                 moduleOptions.onRuntimeInitialized?.call(this);
             },
         });
+        // Let the application overlap archive loading with WebGPU and Wasm setup.
+        if (deferredCache) {
+            cache = await loadRenderStateCache(renderStateCache);
+        }
         const result = api.CreateRadientBrowserEngine({
             Engine: {...engineCreateInfo, WorkerThreadCount: assetWorkers},
             NumShaderCompilationThreads: shaderWorkers,

@@ -513,6 +513,15 @@ If the archive is missing, empty, corrupt, or incompatible, the engine starts
 with an empty cache and collects shaders and pipelines as it renders. A later
 export can replace the saved archive.
 
+To overlap loading with startup, start reading the archive before calling
+`createRadientBrowser()` and pass `renderStateCache: () => download`, where
+`download` is the pending promise. Radient calls the function once after Wasm
+initialization and awaits it immediately before creating the native engine.
+The callback can limit the remaining wait and resolve with `undefined` to
+skip the archive. If the callback throws or rejects, Radient logs a warning
+and starts with an empty cache. Returning a value other than a `Uint8Array`
+or `undefined` raises a `TypeError`.
+
 If cache creation fails, rendering continues without caching and
 `exportRenderStateCache()` throws.
 
