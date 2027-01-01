@@ -13,7 +13,12 @@ struct TestTexture<T>
 
 extension TestTexture<float4>
 {
-    float4 SampleLevel(int Sampler, float2 UV, float Level) { return Center; }
+    float4 SampleLevel(int Sampler, float2 UV, float Level)
+    {
+        // Bilinear footprint of the center texel in the 3x3 image.
+        float2 Weight = saturate(1.0 - abs(UV * 3.0 - 1.5));
+        return lerp(Neighbor, Center, Weight.x * Weight.y);
+    }
 }
 
 struct TemporalContext
@@ -37,8 +42,7 @@ export __extern_cpp float3 ClipHistory(float3 History, float3 Current, float3 Me
     return Context.ClipToAABB(History, Current, Mean, Extent);
 }
 
-// Resolve the center of a stationary 3x3 neighborhood with matching depth and uniform history.
-export __extern_cpp float3 Resolve(float3 Current, float3 Neighbor, float3 History)
+TemporalContext MakeContext()
 {
     TemporalContext Context = (TemporalContext)0;
     Context.g_CurrCamera.f4ViewportSize = float4(3, 3, 1.0 / 3.0, 1.0 / 3.0);
@@ -46,11 +50,49 @@ export __extern_cpp float3 Resolve(float3 Current, float3 Neighbor, float3 Histo
     Context.g_PrevCamera = Context.g_CurrCamera;
     Context.g_TextureCurrDepth = {0.5, 0.5};
     Context.g_TexturePrevDepth = Context.g_TextureCurrDepth;
-    Context.g_TextureCurrColor = {Current, Neighbor};
-    Context.g_TexturePrevColor.Center = float4(History, 15.0 / 16.0);
     Context.g_TAAAttribs.TemporalStabilityFactor = 15.0 / 16.0;
+    return Context;
+}
 
+float4 ResolveCenter(TemporalContext Context)
+{
     TemporalContext.FullScreenTriangleVSOutput Input = (TemporalContext.FullScreenTriangleVSOutput)0;
     Input.f4PixelPos = float4(1.5, 1.5, 0, 1);
-    return Context.ComputeTemporalAccumulationPS(Input).rgb;
+    return Context.ComputeTemporalAccumulationPS(Input);
+}
+
+// Resolve the center of a stationary 3x3 neighborhood with matching depth and uniform history.
+export __extern_cpp float3 Resolve(float3 Current, float3 Neighbor, float3 History)
+{
+    TemporalContext Context = MakeContext();
+    Context.g_TextureCurrColor = {Current, Neighbor};
+    float4 PrevColor = float4(History, 15.0 / 16.0);
+    Context.g_TexturePrevColor = {PrevColor, PrevColor};
+    return ResolveCenter(Context).rgb;
+}
+
+export __extern_cpp float DepthMatch(float2 Position, float Center, float Neighbor)
+{
+    TemporalContext Context = MakeContext();
+    Context.g_TexturePrevDepth = {Center, Neighbor};
+    return Context.ComputeDepthDisocclusion(Position, Position);
+}
+
+export __extern_cpp float SampleHistory(float2 Position)
+{
+    TemporalContext Context = MakeContext();
+    Context.g_TexturePrevColor.Center = float4(1, 1, 1, 1);
+    return Context.SamplePrevColor(Position).x;
+}
+
+export __extern_cpp float4 ResolveFastMotion(bool SkipRejection)
+{
+    TemporalContext Context = MakeContext();
+    Context.g_TextureMotion.Center = float2(0.25, 0);
+    Context.g_TextureCurrColor.Center = float3(4, 2, 1);
+    float4 PrevColor = float4(0, 0, 0, 0.5);
+    Context.g_TexturePrevColor = {PrevColor, PrevColor};
+    Context.g_TAAAttribs.TemporalStabilityFactor = 0.25;
+    Context.g_TAAAttribs.SkipRejection = SkipRejection;
+    return ResolveCenter(Context);
 }

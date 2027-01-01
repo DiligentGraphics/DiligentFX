@@ -68,4 +68,40 @@ TEST(TAA, PreserveIsolatedHighlight)
     ExpectNear(TAA::Resolve(Highlight, {0, 0, 0}, {4, 2, 9}), Highlight, 1e-5f);
 }
 
+TEST(TAA, ReprojectedDepthNeighborhood)
+{
+    // At depth 0.5, a 10% difference passes the exponential threshold, but 12% fails.
+    // Only the image center matches. Move the footprint so each tap is the sole match in turn.
+    for (float Y : {0.5f, 1.5f, 2.5f})
+    {
+        for (float X : {0.5f, 1.5f, 2.5f})
+        {
+            EXPECT_EQ(TAA::DepthMatch({X, Y}, 0.45f, 0.44f), 1.f) << "Position (" << X << ", " << Y << ")";
+        }
+    }
+    EXPECT_EQ(TAA::DepthMatch({1.5f, 1.5f}, 0.44f, 0.45f), 1.f);
+    EXPECT_EQ(TAA::DepthMatch({1.5f, 1.5f}, 0.44f, 0.44f), 0.f);
+}
+
+TEST(TAA, ReprojectedHistoryFilter)
+{
+    // A single white texel has Catmull-Rom weight 9/16 at a half-pixel offset.
+    EXPECT_FLOAT_EQ(TAA::SampleHistory({1.5f, 1.5f}), 1.f);
+    EXPECT_FLOAT_EQ(TAA::SampleHistory({0.5f, 1.5f}), 0.f);
+    EXPECT_NEAR(TAA::SampleHistory({1.f, 1.5f}), 9.f / 16.f, 1e-6f);
+    EXPECT_NEAR(TAA::SampleHistory({1.5f, 2.f}), 9.f / 16.f, 1e-6f);
+}
+
+TEST(TAA, FastMotionRejection)
+{
+    const float4 Current = TAA::ResolveFastMotion(false);
+    ExpectNear({Current.x, Current.y, Current.z}, {4, 2, 1}, 1e-5f);
+    EXPECT_FLOAT_EQ(Current.w, 0.25f);
+
+    // With rejection disabled, black history still contributes half the color in SDR.
+    const float4 Blended = TAA::ResolveFastMotion(true);
+    ExpectNear({Blended.x, Blended.y, Blended.z}, {2.f / 3.f, 0.5f, 1.f / 3.f});
+    EXPECT_FLOAT_EQ(Blended.w, 0.25f);
+}
+
 } // namespace
