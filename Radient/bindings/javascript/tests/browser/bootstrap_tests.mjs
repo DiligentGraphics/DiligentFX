@@ -186,8 +186,8 @@ async function checkPixelReadback(browser, renderer, target, preview, source, as
     }
 }
 
-// Exercise the same texture shaders, pipeline and pixel readback in independent engines.
-async function drawCachedPreview(browser, assert) {
+// Each fresh engine requests one vertex shader, one pixel shader and one graphics pipeline.
+async function renderCachedPreview(browser, assert, {restored = false} = {}) {
     const canvas = document.createElement("canvas");
     canvas.width = 48;
     canvas.height = 32;
@@ -203,16 +203,20 @@ async function drawCachedPreview(browser, assert) {
         renderer?.dispose();
         target.dispose();
     }
-}
+    // Pixel readback completes before we inspect the asynchronous pipeline lookup.
+    const lookups = count => ({
+        NumMemoryHits: 0n,
+        NumArchiveHits: restored ? count : 0n,
+        NumMisses: restored ? 0n : count,
+    });
+    assert.deepEqual(browser.getRenderStateCacheStats(), {Shaders: lookups(2n), Pipelines: lookups(1n)});
 
-// The first draw must add render states to the initially empty archive.
-async function populateRenderStateCache(browser, assert) {
-    const emptySize = browser.exportRenderStateCache().byteLength;
-    await drawCachedPreview(browser, assert);
     const cache = browser.exportRenderStateCache();
     assert.ok(cache instanceof Uint8Array);
-    assert.ok(cache.byteLength > emptySize, "The preview did not add any render states to the cache");
-    return cache;
+    const stats = browser.getArchiveStats(cache);
+    assert.equal(stats.NumStandaloneShaders, 2);
+    assert.equal(stats.NumGraphicsPipelines, 1);
+    return {cache, stats};
 }
 
 export function registerTests({test, assert, wasm: standalone}) {
@@ -451,32 +455,45 @@ export function registerTests({test, assert, wasm: standalone}) {
             const cold = await createBrowser({
                 ...options, renderStateCache: new Uint8Array(), renderStateCacheCompression,
             });
-            let cache;
+            let result;
             try {
-                cache = await populateRenderStateCache(cold, assert);
+                const empty = cold.getArchiveStats(cold.exportRenderStateCache());
+                assert.equal(empty.NumStandaloneShaders, 0);
+                assert.equal(empty.NumGraphicsPipelines, 0);
+                result = await renderCachedPreview(cold, assert);
             } finally {
                 cold.dispose();
             }
             assert.throws(() => cold.exportRenderStateCache(), Error);
-            return cache;
+            assert.throws(() => cold.getRenderStateCacheStats(), Error);
+            assert.throws(() => cold.getArchiveStats(result.cache), Error);
+            return result;
         }
 
         // Each mode needs a fresh cache because imported shaders keep their original compression.
-        const uncompressedSize = (await exportCache("none")).byteLength;
-        const cache = await exportCache();
-        const fastSize = (await exportCache("fast")).byteLength;
-        const highSize = (await exportCache("high")).byteLength;
-        assert.equal(cache.byteLength, fastSize, "The default should use fast compression");
-        assert.ok(fastSize < uncompressedSize, "Fast compression did not shrink the preview shaders");
-        assert.ok(highSize < uncompressedSize, "High compression did not shrink the preview shaders");
+        const {stats: none} = await exportCache("none");
+        const {cache, stats: defaults} = await exportCache();
+        const {stats: fast} = await exportCache("fast");
+        const {stats: high} = await exportCache("high");
+        assert.equal(none.CompressedShaders.NumShaders, 0);
+        assert.equal(none.UncompressedShaders.DataSize, none.OriginalShaderDataSize);
+        assert.deepEqual(defaults.CompressedShaders, fast.CompressedShaders, "The default should use fast compression");
+        for (const stats of [fast, high]) {
+            // Standalone and patched pipeline shaders can share records. Small records may stay uncompressed.
+            assert.equal(stats.CompressedShaders.NumShaders + stats.UncompressedShaders.NumShaders,
+                none.UncompressedShaders.NumShaders);
+            assert.equal(stats.OriginalShaderDataSize, none.OriginalShaderDataSize);
+            assert.ok(stats.CompressedShaders.NumShaders > 0);
+            assert.ok(stats.CompressedShaders.DataSize + stats.UncompressedShaders.DataSize < stats.OriginalShaderDataSize);
+        }
 
         // Disabling compression for new shaders must still allow reading compressed shaders.
         const warm = await createBrowser({...options, renderStateCache: cache, renderStateCacheCompression: "none"});
         try {
             cache.fill(0); // The engine owns its copy independently of JavaScript.
-            assert.equal(warm.exportRenderStateCache().byteLength, cache.byteLength);
-            await drawCachedPreview(warm, assert);
-            assert.equal(warm.exportRenderStateCache().byteLength, cache.byteLength);
+            const {stats} = await renderCachedPreview(warm, assert, {restored: true});
+            assert.deepEqual(stats.CompressedShaders, defaults.CompressedShaders);
+            assert.deepEqual(stats.UncompressedShaders, defaults.UncompressedShaders);
         } finally {
             warm.dispose();
         }
@@ -490,7 +507,7 @@ export function registerTests({test, assert, wasm: standalone}) {
         const cold = await createBrowser({...options, renderStateCache: async () => undefined});
         let cache;
         try {
-            cache = await populateRenderStateCache(cold, assert);
+            ({cache} = await renderCachedPreview(cold, assert));
         } finally {
             cold.dispose();
         }
@@ -514,7 +531,7 @@ export function registerTests({test, assert, wasm: standalone}) {
             assert.equal(calls, 1);
             assert.ok(initialized, "The callback ran before Wasm initialization");
             assert.equal(idleWorkers, 2, "The engine started before the cache resolved");
-            assert.equal(warm.exportRenderStateCache().byteLength, cache.byteLength);
+            await renderCachedPreview(warm, assert, {restored: true});
         } finally {
             warm.dispose();
         }
@@ -536,7 +553,7 @@ export function registerTests({test, assert, wasm: standalone}) {
             try {
                 assert.ok(warnings.some(([message, cause]) =>
                     cause === failure && message.includes("Starting with an empty cache")));
-                await populateRenderStateCache(browser, assert);
+                await renderCachedPreview(browser, assert);
             } finally {
                 browser.dispose();
             }
@@ -596,7 +613,8 @@ export function registerTests({test, assert, wasm: standalone}) {
         });
         try {
             assert.ok(messages.some(line => line.includes("Starting with an empty cache")));
-            await populateRenderStateCache(browser, assert);
+            assert.throws(() => browser.getArchiveStats(new Uint8Array(32)), Error);
+            await renderCachedPreview(browser, assert);
         } finally {
             browser.dispose();
         }

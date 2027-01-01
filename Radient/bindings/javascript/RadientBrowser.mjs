@@ -162,6 +162,19 @@ export default async function createRadientBrowser({
             };
             return target;
         },
+        getRenderStateCacheStats() {
+            alive();
+            const result = api.GetRadientRenderStateCacheStats(engine);
+            check(result.status, "Reading render state cache statistics");
+            return result.value;
+        },
+        getArchiveStats(archive) {
+            alive();
+            const data = byteArray(archive);
+            const result = api.GetRadientArchiveStats(data, data.byteLength);
+            check(result.status, "Reading archive statistics");
+            return result.value;
+        },
         exportRenderStateCache() {
             alive();
             const archive = api.ExportRadientRenderStateCache(engine);

@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -29,6 +29,7 @@
 // Private bridge used by RadientBrowser.mjs. Native graphics interfaces do not
 // cross the JavaScript boundary; ordinary Radient interfaces use generated glue.
 #include "../../interface/RadientEngine.h"
+#include "../../../../DiligentCore/Graphics/GraphicsTools/interface/RenderStateCache.h"
 
 DILIGENT_BEGIN_NAMESPACE(Diligent)
 #include "../../../../DiligentCore/Primitives/interface/DefineRefMacro.h"
@@ -75,6 +76,15 @@ RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientBrowserEngine)(const Radien
 /// Call between frames after pending shader and pipeline creation has finished.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ExportRadientRenderStateCache)(IRadientEngine*    pEngine,
                                                                        IRadientDataBlob** ppBlob);
+
+/// Reads cumulative shader and pipeline lookup counters without serializing the cache.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(GetRadientRenderStateCacheStats)(IRadientEngine*           pEngine,
+                                                                         RenderStateCacheStats REF Stats);
+
+/// Inspects a serialized render state cache without loading it into an engine.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(GetRadientArchiveStats)(const void*      pData,
+                                                                Uint32           Size,
+                                                                ArchiveStats REF Stats);
 
 /// Creates a render target for the canvas temporarily registered by RadientBrowser.mjs.
 RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(CreateRadientCanvasRenderTarget)(IRadientEngine*        pEngine,

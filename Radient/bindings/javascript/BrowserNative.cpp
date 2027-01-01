@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -28,15 +28,12 @@
 #include "Errors.hpp"
 #include "RefCntAutoPtr.hpp"
 
-#if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
-#    include "RenderStateCache.h"
-#endif
-
 #if WEBGPU_SUPPORTED
 #    include "EngineFactoryWebGPU.h"
 #    if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
 #        include "ArchiverFactoryLoader.h"
 #        include "DataBlobImpl.hpp"
+#        include "ProxyDataBlob.hpp"
 #    endif
 #    include <webgpu/webgpu.h>
 #    include <emscripten/em_js.h>
@@ -61,6 +58,18 @@ namespace Diligent
 #if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
 // Version of the browser's cache contents, independent of Core's archive format.
 static constexpr Uint32 RenderStateCacheContentVersion = 1;
+
+// The engine retains the backend and its cache for the duration of the call.
+static RADIENT_STATUS GetBrowserRenderStateCache(IRadientEngine* pEngine, IRenderStateCache*& pCache)
+{
+    RefCntAutoPtr<IRadientBackend> pBackend;
+    const RADIENT_STATUS           Status = pEngine->GetBackend(&pBackend);
+    if (RADIENT_FAILED(Status))
+        return Status;
+
+    pCache = pBackend->GetNativeRenderStateCache();
+    return pCache != nullptr ? RADIENT_STATUS_OK : RADIENT_STATUS_UNSUPPORTED;
+}
 
 #    if WEBGPU_SUPPORTED
 static bool LoadBrowserRenderStateCache(IRenderStateCache& Cache, const RadientBrowserEngineCreateInfo& CreateInfo)
@@ -189,14 +198,10 @@ RADIENT_STATUS ExportRadientRenderStateCache(IRadientEngine* pEngine, IRadientDa
         return RADIENT_STATUS_INVALID_ARGUMENT;
 
 #if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
-    RefCntAutoPtr<IRadientBackend> pBackend;
-    const RADIENT_STATUS           Status = pEngine->GetBackend(&pBackend);
+    IRenderStateCache*   pStateCache = nullptr;
+    const RADIENT_STATUS Status      = GetBrowserRenderStateCache(pEngine, pStateCache);
     if (RADIENT_FAILED(Status))
         return Status;
-
-    IRenderStateCache* const pStateCache = pBackend->GetNativeRenderStateCache();
-    if (pStateCache == nullptr)
-        return RADIENT_STATUS_UNSUPPORTED;
 
     RefCntAutoPtr<IDataBlob> pData;
     const Bool               Serialized = pStateCache->WriteToBlob(RenderStateCacheContentVersion, &pData);
@@ -221,6 +226,44 @@ RADIENT_STATUS ExportRadientRenderStateCache(IRadientEngine* pEngine, IRadientDa
         pData.Detach();
     }
     return Result;
+#else
+    return RADIENT_STATUS_UNSUPPORTED;
+#endif
+}
+
+RADIENT_STATUS GetRadientRenderStateCacheStats(IRadientEngine* pEngine, RenderStateCacheStats& Stats)
+{
+    Stats = {};
+    if (pEngine == nullptr)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+#if DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+    IRenderStateCache*   pStateCache = nullptr;
+    const RADIENT_STATUS Status      = GetBrowserRenderStateCache(pEngine, pStateCache);
+    if (RADIENT_FAILED(Status))
+        return Status;
+
+    pStateCache->GetStats(Stats);
+    return RADIENT_STATUS_OK;
+#else
+    return RADIENT_STATUS_UNSUPPORTED;
+#endif
+}
+
+RADIENT_STATUS GetRadientArchiveStats(const void* pData, Uint32 Size, ArchiveStats& Stats)
+{
+    Stats = {};
+    if (pData == nullptr || Size == 0)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+#if WEBGPU_SUPPORTED && DILIGENT_RENDER_STATE_CACHE_SUPPORTED
+    IArchiverFactory* const pFactory = LoadAndGetArchiverFactory();
+    if (pFactory == nullptr)
+        return RADIENT_STATUS_UNSUPPORTED;
+
+    // GetArchiveStats only borrows the binding's byte span during this call.
+    const auto pArchive = ProxyDataBlob::Create(pData, Size);
+    return pFactory->GetArchiveStats(pArchive, Stats) ? RADIENT_STATUS_OK : RADIENT_STATUS_FAILED;
 #else
     return RADIENT_STATUS_UNSUPPORTED;
 #endif

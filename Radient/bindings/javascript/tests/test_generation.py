@@ -140,10 +140,14 @@ class RadientGenerationTest(unittest.TestCase):
         # Import through a call-scoped byte span and export an owned, read-only blob.
         self.assertIn("pRenderStateCacheData?: Uint8Array | null;", types)
         self.assertIn("RenderStateCacheSize?: number;", types)
-        # The browser can choose shader compression without exposing Core archive types.
+        # The browser selects compression and can inspect both lookups and serialized records.
         self.assertIn("ShaderCacheCompressionMode?: number;", types)
         self.assertIn("readonly RADIENT_SHADER_CACHE_COMPRESSION_MODE_HIGH: 2;", types)
         self.assertIn("ExportRadientRenderStateCache(pEngine: IRadientEngine): Result<IRadientDataBlob | null>", types)
+        self.assertIn("GetRadientRenderStateCacheStats(pEngine: IRadientEngine): Result<StructSnapshot<RenderStateCacheStats>>", types)
+        self.assertIn("GetRadientArchiveStats(pData: Uint8Array, Size: number): Result<StructSnapshot<ArchiveStats>>", types)
+        self.assertIn("NumArchiveHits: bigint;", types)
+        self.assertIn("NumStandaloneShaders: number;", types)
         self.assertIn("CreateRadientBrowserEngine(CreateInfo: RadientBrowserEngineCreateInfo): "
                       "Result<IRadientEngine | null>", types)
         self.assertIn("CreateRadientCanvasRenderTarget(pEngine: IRadientEngine, "

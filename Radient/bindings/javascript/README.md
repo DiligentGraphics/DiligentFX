@@ -539,8 +539,8 @@ skip the archive. If the callback throws or rejects, Radient logs a warning
 and starts with an empty cache. Returning a value other than a `Uint8Array`
 or `undefined` raises a `TypeError`.
 
-If cache creation fails, rendering continues without caching and
-`exportRenderStateCache()` throws.
+If cache creation fails, rendering continues without caching.
+`exportRenderStateCache()` and `getRenderStateCacheStats()` then throw.
 
 ```js
 const browser = await createRadientBrowser({
@@ -562,6 +562,19 @@ with newly cached ones. It remains valid after `browser.dispose()`. Export is
 synchronous and can wait for compilation. Call it between frames at an
 occasional checkpoint. The application controls storage and should discard
 saved archives when updating the SDK.
+
+`browser.getRenderStateCacheStats()` returns cumulative lookup counts for
+`Shaders` and `Pipelines`. Each has `NumMemoryHits`, `NumArchiveHits`, and
+`NumMisses` as `bigint` values. The query does not wait for pending work.
+For an exact interval, take snapshots before and after the workload with
+all outstanding pipelines ready at both points.
+
+`browser.getArchiveStats(updatedBytes)` inspects a trusted archive without
+loading it into the engine. `NumStandaloneShaders` counts named shaders.
+`CompressedShaders` and `UncompressedShaders` report the number and stored
+data size of shader records, including those used by pipelines. Records
+can be shared. Compare the sum of their `DataSize` fields with
+`OriginalShaderDataSize` to measure compression independently of metadata.
 
 ### Texture previews
 

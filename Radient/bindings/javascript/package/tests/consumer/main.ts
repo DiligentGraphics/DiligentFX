@@ -40,22 +40,10 @@ async function bytes(url: URL | string) {
     return new Uint8Array(await response.arrayBuffer());
 }
 
-// A rejected archive falls back to an empty cache, which still has a serialized header.
-async function emptyCacheSize() {
-    const browser = await createRadientBrowser({assetBaseURL, engineCreateInfo: {WorkerThreadCount: 1}, shaderWorkerCount: 1});
-    try {
-        return browser.exportRenderStateCache().byteLength;
-    } finally {
-        browser.dispose();
-    }
-}
-
 // Load the packaged archive in the same WebGPU engine that exercises both scene imports.
 await test("installed browser loads the packaged cache, renders local/network GLTF and extends the cache", async () => {
     const base = config.test.networkBase;
     const renderStateCache = await bytes(new URL("RadientRenderStateCache.bin", assetBaseURL));
-    if (!renderStateCache.byteLength) throw new Error("Empty packaged render state cache");
-    const emptySize = await emptyCacheSize();
     // Use the shared HTTP fixture bytes for local-file loading as well.
     const files = Object.fromEntries(await Promise.all(["scene.gltf", "mesh.bin", "image.tga"].map(async name =>
         [`/local/${name}`, await bytes(`${base}/model/${name}`)])));
@@ -68,9 +56,13 @@ await test("installed browser loads the packaged cache, renders local/network GL
     const errors: string[] = [];
     browser.device.addEventListener("uncapturederror", event => errors.push(event.error.message));
     try {
-        // Re-serialization can reorder resources and change padding even when every record is preserved.
-        const loadedSize = browser.exportRenderStateCache().byteLength;
-        if (loadedSize <= emptySize) {
+        const packaged = browser.getArchiveStats(renderStateCache);
+        if (!packaged.NumStandaloneShaders || !packaged.NumGraphicsPipelines) {
+            throw new Error("The packaged archive must contain shaders and graphics pipelines");
+        }
+        const loaded = browser.getArchiveStats(browser.exportRenderStateCache());
+        if (loaded.NumStandaloneShaders !== packaged.NumStandaloneShaders ||
+            loaded.NumGraphicsPipelines !== packaged.NumGraphicsPipelines) {
             throw new Error("The browser did not load the packaged render state cache");
         }
         const {api, engine} = browser;
@@ -130,9 +122,22 @@ await test("installed browser loads the packaged cache, renders local/network GL
                 value(scene.GetChildCount(imported.RootEntity)) === 0) {
                 throw new Error("Scene hierarchy was not instantiated");
             }
-            if (uri === "/local/scene.gltf") await renderPreview(asset);
+            if (uri === "/local/scene.gltf") {
+                const before = browser.getRenderStateCacheStats();
+                if (before.Shaders.NumArchiveHits === 0n || before.Pipelines.NumArchiveHits === 0n) {
+                    throw new Error("The scene must reuse both shaders and pipelines from the packaged archive");
+                }
+                await renderPreview(asset);
+                const after = browser.getRenderStateCacheStats();
+                const misses = after.Pipelines.NumMisses - before.Pipelines.NumMisses;
+                if (misses !== 1n) {
+                    throw new Error(`Expected one texture preview pipeline miss, got ${misses}`);
+                }
+            }
         }
-        if (browser.exportRenderStateCache().byteLength <= loadedSize) {
+        const extended = browser.getArchiveStats(browser.exportRenderStateCache());
+        if (extended.NumStandaloneShaders <= loaded.NumStandaloneShaders ||
+            extended.NumGraphicsPipelines <= loaded.NumGraphicsPipelines) {
             throw new Error("The exported cache is missing newly rendered states");
         }
         target.resize(80, 48);

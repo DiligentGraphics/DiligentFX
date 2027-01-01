@@ -54,8 +54,10 @@ class PublicAPITest(unittest.TestCase):
         self.assertIn("Diligent::CreateRadientBrowserEngine", browser)
         for name, declaration in shared.items():
             self.assertEqual(browser[name], declaration, name)
-        self.assertTrue(all(d["source"]["file"].endswith("BrowserNative.h")
-                            for name, d in browser.items() if name not in shared))
+        # Only explicitly selected Core statistics may extend the browser API outside BrowserNative.h.
+        external = {name for name, d in browser.items()
+                    if name not in shared and not d["source"]["file"].endswith("BrowserNative.h")}
+        self.assertEqual(external, set(extension["exports"]["include"]))
 
         # Portable adapter contracts work on native targets without a JS emitter.
         api = BindingAPI(shared_model, load_config(ROOT / "Radient/bindings/Adapters.json"))

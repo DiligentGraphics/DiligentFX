@@ -2,12 +2,23 @@
   "extends": "../API.json",
   "headers": ["Radient/bindings/javascript/BrowserNative.h"],
   "exports": {
-    "headers": ["Radient/bindings/javascript/BrowserNative.h"]
+    "headers": ["Radient/bindings/javascript/BrowserNative.h"],
+    "include": [
+      "Diligent::RenderStateCacheLookupStats",
+      "Diligent::RenderStateCacheStats",
+      "Diligent::ArchiveShaderStats",
+      "Diligent::ArchiveStats"
+    ]
   },
   "declarations": {
     "Diligent::RadientBrowserEngineCreateInfo": {
       "fields": {
         "pRenderStateCacheData": {"length": "RenderStateCacheSize"}
+      }
+    },
+    "Diligent::GetRadientArchiveStats": {
+      "parameters": {
+        "pData": {"length": "Size"}
       }
     },
     "Diligent::PresentRadientFrame": {

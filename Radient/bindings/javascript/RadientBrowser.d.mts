@@ -1,5 +1,5 @@
 import type {Bindings, ModuleOptions, RadientEngineCreateInfo, IRadientEngine,
-    IRadientRenderTarget} from "./Radient.mjs";
+    IRadientRenderTarget, ArchiveStats, RenderStateCacheStats} from "./Radient.mjs";
 
 export interface BrowserOptions {
     moduleOptions?: ModuleOptions;
@@ -54,6 +54,10 @@ export interface RadientBrowser {
      * Pass each canvas target used by the batch exactly once. Omit targets for offscreen work.
      */
     present(...targets: RadientCanvasRenderTarget[]): void;
+    /** Cumulative shader and pipeline lookups. Pending lookups count when resolved. */
+    getRenderStateCacheStats(): RenderStateCacheStats;
+    /** Inspect a trusted serialized archive without loading it into the engine. */
+    getArchiveStats(archive: Uint8Array): ArchiveStats;
     /**
      * Return an independent copy of the loaded and newly created shaders and pipelines.
      * Call between frames after compilation finishes. Serialization is synchronous.
