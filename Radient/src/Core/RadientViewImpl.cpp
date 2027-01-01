@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -93,7 +93,9 @@ bool IsValidBloom(const RadientBloomDesc& Bloom)
 bool IsValidTemporalAntiAliasing(const RadientTemporalAntiAliasingDesc& TemporalAntiAliasing)
 {
     return RadientMath::IsFiniteNonNegative(TemporalAntiAliasing.TemporalStabilityFactor) &&
-        TemporalAntiAliasing.TemporalStabilityFactor <= 1.f;
+        TemporalAntiAliasing.TemporalStabilityFactor <= 1.f &&
+        TemporalAntiAliasing.HistoryFilter < RADIENT_TAA_HISTORY_FILTER_COUNT &&
+        TemporalAntiAliasing.ClippingNeighborhood < RADIENT_TAA_CLIPPING_NEIGHBORHOOD_COUNT;
 }
 
 bool IsValidSSAO(const RadientSSAODesc& SSAO)

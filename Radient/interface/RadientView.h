@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -123,6 +123,32 @@ DILIGENT_TYPED_ENUM(RADIENT_TONE_MAPPING_MODE, Uint8)
     RADIENT_TONE_MAPPING_MODE_PBR_NEUTRAL,
     RADIENT_TONE_MAPPING_MODE_COMMERCE,
     RADIENT_TONE_MAPPING_MODE_COUNT
+};
+
+/// Filter used to sample reprojected TAA history.
+DILIGENT_TYPED_ENUM(RADIENT_TAA_HISTORY_FILTER, Uint8)
+{
+    /// Catmull-Rom interpolation preserves more detail during motion.
+    RADIENT_TAA_HISTORY_FILTER_CATMULL_ROM = 0,
+
+    /// Bilinear interpolation reduces filtering cost.
+    RADIENT_TAA_HISTORY_FILTER_BILINEAR,
+
+    /// Number of selectable history filters.
+    RADIENT_TAA_HISTORY_FILTER_COUNT
+};
+
+/// Current-frame pixels used to determine TAA history color bounds.
+DILIGENT_TYPED_ENUM(RADIENT_TAA_CLIPPING_NEIGHBORHOOD, Uint8)
+{
+    /// The center pixel and all eight neighbors.
+    RADIENT_TAA_CLIPPING_NEIGHBORHOOD_FULL_3X3 = 0,
+
+    /// The center pixel and its four horizontal and vertical neighbors.
+    RADIENT_TAA_CLIPPING_NEIGHBORHOOD_CROSS,
+
+    /// Number of selectable clipping neighborhoods.
+    RADIENT_TAA_CLIPPING_NEIGHBORHOOD_COUNT
 };
 
 /// Screen-space ambient occlusion algorithm.
@@ -317,11 +343,19 @@ struct RadientTemporalAntiAliasingDesc
     /// Historical-frame contribution, in the [0, 1] range.
     Float32 TemporalStabilityFactor DEFAULT_INITIALIZER(0.9375f);
 
+    /// Filter used to sample the previous frame.
+    RADIENT_TAA_HISTORY_FILTER HistoryFilter DEFAULT_INITIALIZER(RADIENT_TAA_HISTORY_FILTER_CATMULL_ROM);
+
+    /// Neighborhood used for color clipping. This setting does not affect depth rejection.
+    RADIENT_TAA_CLIPPING_NEIGHBORHOOD ClippingNeighborhood DEFAULT_INITIALIZER(RADIENT_TAA_CLIPPING_NEIGHBORHOOD_FULL_3X3);
+
 #if DILIGENT_CPP_INTERFACE
     constexpr bool operator==(const RadientTemporalAntiAliasingDesc& Rhs) const
     {
         return Enabled == Rhs.Enabled &&
-            TemporalStabilityFactor == Rhs.TemporalStabilityFactor;
+            TemporalStabilityFactor == Rhs.TemporalStabilityFactor &&
+            HistoryFilter == Rhs.HistoryFilter &&
+            ClippingNeighborhood == Rhs.ClippingNeighborhood;
     }
 
     constexpr bool operator!=(const RadientTemporalAntiAliasingDesc& Rhs) const
@@ -461,6 +495,14 @@ struct RadientSSRDesc
 typedef struct RadientSSRDesc RadientSSRDesc;
 
 #include "../../../DiligentCore/Primitives/interface/DefineGlobalFuncHelperMacros.h"
+
+/// Applies the selected TAA quality profile in place, preserving Enabled and TemporalStabilityFactor.
+/// The caller may override individual settings before creating a view or calling SetTemporalAntiAliasing().
+/// Returns RADIENT_STATUS_OK on success. An invalid profile or a null descriptor in C
+/// returns RADIENT_STATUS_INVALID_ARGUMENT without modifying the descriptor.
+RADIENT_STATUS DILIGENT_GLOBAL_FUNCTION(ApplyRadientTAAQualitySettings)(
+    RADIENT_QUALITY_PROFILE             Profile,
+    RadientTemporalAntiAliasingDesc REF TAA);
 
 /// Applies the selected quality profile to the descriptor in place without enabling or disabling SSAO.
 /// The caller may override individual settings before creating a view or calling SetSSAO().

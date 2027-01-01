@@ -1,4 +1,4 @@
-// Copyright 2026 Diligent Graphics LLC. Licensed under the Apache License, Version 2.0.
+// Copyright 2026-2027 Diligent Graphics LLC. Licensed under the Apache License, Version 2.0.
 package diligent.radient.tests;
 
 import java.util.Arrays;
@@ -166,6 +166,31 @@ public final class RendererTest {
                 result.SSR.MaxTraversalIntersections = Fixtures.integer("renderer.ssrIntersections");
                 ok(f.view.SetSSR(result.SSR));
                 descriptorEqual(result.SSR, f.snapshot().SSR);
+            }
+        });
+
+        run("TAA quality settings return a copy that supports manual overrides", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                RadientTemporalAntiAliasingDesc input = new RadientTemporalAntiAliasingDesc();
+                input.Enabled = true;
+                input.TemporalStabilityFactor = Fixtures.number("renderer.taaStability");
+                var result = ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_PERFORMANCE, input);
+                ok(result.returnValue);
+                equal(RADIENT_TAA_HISTORY_FILTER.RADIENT_TAA_HISTORY_FILTER_CATMULL_ROM, input.HistoryFilter);
+                equal(RADIENT_TAA_CLIPPING_NEIGHBORHOOD.RADIENT_TAA_CLIPPING_NEIGHBORHOOD_FULL_3X3, input.ClippingNeighborhood);
+                equal(RADIENT_TAA_HISTORY_FILTER.RADIENT_TAA_HISTORY_FILTER_BILINEAR, result.TAA.HistoryFilter);
+                equal(RADIENT_TAA_CLIPPING_NEIGHBORHOOD.RADIENT_TAA_CLIPPING_NEIGHBORHOOD_CROSS, result.TAA.ClippingNeighborhood);
+                equal(true, result.TAA.Enabled);
+                equal(input.TemporalStabilityFactor, result.TAA.TemporalStabilityFactor);
+                ok(f.view.SetTemporalAntiAliasing(result.TAA));
+                descriptorEqual(result.TAA, f.snapshot().TemporalAntiAliasing);
+
+                result.TAA.HistoryFilter = input.HistoryFilter;
+                ok(f.view.SetTemporalAntiAliasing(result.TAA));
+                descriptorEqual(result.TAA, f.snapshot().TemporalAntiAliasing);
+                result.TAA.ClippingNeighborhood = input.ClippingNeighborhood;
+                ok(f.view.SetTemporalAntiAliasing(result.TAA));
+                descriptorEqual(result.TAA, f.snapshot().TemporalAntiAliasing);
             }
         });
 

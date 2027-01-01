@@ -140,6 +140,33 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         assert.deepEqual(snapshot().SSR, value);
     });
 
+    test("TAA quality settings return a copy that supports manual overrides", t => {
+        const {view, snapshot} = fixture(t);
+        const filter = constants.RADIENT_TAA_HISTORY_FILTER;
+        const neighborhood = constants.RADIENT_TAA_CLIPPING_NEIGHBORHOOD;
+        const input = {Enabled: true, TemporalStabilityFactor: data.number("renderer.taaStability"),
+            HistoryFilter: filter.RADIENT_TAA_HISTORY_FILTER_CATMULL_ROM,
+            ClippingNeighborhood: neighborhood.RADIENT_TAA_CLIPPING_NEIGHBORHOOD_FULL_3X3};
+        const {status, value} = api.ApplyRadientTAAQualitySettings(
+            constants.RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_PERFORMANCE, input);
+        assert.equal(status, OK);
+        assert.equal(input.HistoryFilter, filter.RADIENT_TAA_HISTORY_FILTER_CATMULL_ROM);
+        assert.equal(input.ClippingNeighborhood, neighborhood.RADIENT_TAA_CLIPPING_NEIGHBORHOOD_FULL_3X3);
+        assert.equal(value.HistoryFilter, filter.RADIENT_TAA_HISTORY_FILTER_BILINEAR);
+        assert.equal(value.ClippingNeighborhood, neighborhood.RADIENT_TAA_CLIPPING_NEIGHBORHOOD_CROSS);
+        assert.equal(value.Enabled, true);
+        assert.equal(value.TemporalStabilityFactor, input.TemporalStabilityFactor);
+        assert.equal(view.SetTemporalAntiAliasing(value), OK);
+        assert.deepEqual(snapshot().TemporalAntiAliasing, value);
+
+        value.HistoryFilter = input.HistoryFilter;
+        assert.equal(view.SetTemporalAntiAliasing(value), OK);
+        assert.deepEqual(snapshot().TemporalAntiAliasing, value);
+        value.ClippingNeighborhood = input.ClippingNeighborhood;
+        assert.equal(view.SetTemporalAntiAliasing(value), OK);
+        assert.deepEqual(snapshot().TemporalAntiAliasing, value);
+    });
+
     test("SSAO resolution, slice count and samples per slice can change independently", t => {
         const {view, snapshot} = fixture(t);
         assert.equal(snapshot().SSAO.SliceCount, 3);

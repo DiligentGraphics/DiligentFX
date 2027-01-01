@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -37,6 +37,23 @@ namespace Diligent
 
 // Radient and PostFX use the same ordering, from performance to ultra.
 static_assert(RADIENT_QUALITY_PROFILE_COUNT == static_cast<Uint8>(POST_FX_QUALITY_PROFILE::COUNT));
+
+RADIENT_STATUS ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE Profile, RadientTemporalAntiAliasingDesc& TAA)
+{
+    if (Profile >= RADIENT_QUALITY_PROFILE_COUNT)
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    TemporalAntiAliasing::FEATURE_FLAGS Flags = TemporalAntiAliasing::FEATURE_FLAG_NONE;
+    TemporalAntiAliasing::ApplyQualitySettings(static_cast<POST_FX_QUALITY_PROFILE>(Profile), Flags);
+
+    TAA.HistoryFilter        = (Flags & TemporalAntiAliasing::FEATURE_FLAG_BICUBIC_FILTER) != 0 ?
+        RADIENT_TAA_HISTORY_FILTER_CATMULL_ROM :
+        RADIENT_TAA_HISTORY_FILTER_BILINEAR;
+    TAA.ClippingNeighborhood = (Flags & TemporalAntiAliasing::FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD) != 0 ?
+        RADIENT_TAA_CLIPPING_NEIGHBORHOOD_CROSS :
+        RADIENT_TAA_CLIPPING_NEIGHBORHOOD_FULL_3X3;
+    return RADIENT_STATUS_OK;
+}
 
 RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile, RadientSSAODesc& SSAO)
 {
@@ -164,6 +181,16 @@ HLSL::TemporalAntiAliasingAttribs MakeTemporalAntiAliasingAttribs(const RadientT
     return Attribs;
 }
 
+TemporalAntiAliasing::FEATURE_FLAGS GetTemporalAntiAliasingFeatureFlags(const RadientTemporalAntiAliasingDesc& Desc)
+{
+    TemporalAntiAliasing::FEATURE_FLAGS Flags = TemporalAntiAliasing::FEATURE_FLAG_NONE;
+    if (Desc.HistoryFilter == RADIENT_TAA_HISTORY_FILTER_CATMULL_ROM)
+        Flags |= TemporalAntiAliasing::FEATURE_FLAG_BICUBIC_FILTER;
+    if (Desc.ClippingNeighborhood == RADIENT_TAA_CLIPPING_NEIGHBORHOOD_CROSS)
+        Flags |= TemporalAntiAliasing::FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD;
+    return Flags;
+}
+
 HLSL::ScreenSpaceAmbientOcclusionAttribs MakeSSAOAttribs(const RadientSSAODesc& Desc)
 {
     HLSL::ScreenSpaceAmbientOcclusionAttribs Attribs;
@@ -239,6 +266,14 @@ DepthOfField::FEATURE_FLAGS GetDepthOfFieldFeatureFlags(const RadientDepthOfFiel
 
 extern "C"
 {
+    Diligent::RADIENT_STATUS Diligent_ApplyRadientTAAQualitySettings(Diligent::RADIENT_QUALITY_PROFILE Profile, Diligent::RadientTemporalAntiAliasingDesc* pTAA)
+    {
+        if (pTAA == nullptr)
+            return Diligent::RADIENT_STATUS_INVALID_ARGUMENT;
+
+        return Diligent::ApplyRadientTAAQualitySettings(Profile, *pTAA);
+    }
+
     Diligent::RADIENT_STATUS Diligent_ApplyRadientSSAOQualitySettings(Diligent::RADIENT_QUALITY_PROFILE Profile, Diligent::RadientSSAODesc* pSSAO)
     {
         if (pSSAO == nullptr)

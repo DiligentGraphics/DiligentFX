@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -28,6 +28,7 @@
 
 #include "RadientView.h"
 #include "DepthOfField.hpp"
+#include "TemporalAntiAliasing.hpp"
 
 namespace Diligent
 {
@@ -59,6 +60,9 @@ HLSL::DepthOfFieldAttribs                MakeDepthOfFieldAttribs(const RadientDe
 
 /// Returns the largest unquantized roughness that passes SSR's UNORM8 threshold test.
 float GetSSRRoughnessCutoff(float Threshold);
+
+/// Returns the Diligent TAA feature flags selected by the view settings.
+TemporalAntiAliasing::FEATURE_FLAGS GetTemporalAntiAliasingFeatureFlags(const RadientTemporalAntiAliasingDesc& Desc);
 
 /// Returns the Diligent depth-of-field feature flags selected by the view settings.
 DepthOfField::FEATURE_FLAGS GetDepthOfFieldFeatureFlags(const RadientDepthOfFieldDesc& Desc);

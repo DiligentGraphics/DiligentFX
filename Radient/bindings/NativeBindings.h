@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -49,6 +49,10 @@ RADIENT_STATUS ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE Profile,
 RADIENT_STATUS ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE Profile,
                                               const RadientSSRDesc&   Input,
                                               RadientSSRDesc&         SSR);
+
+RADIENT_STATUS ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE                Profile,
+                                              const RadientTemporalAntiAliasingDesc& Input,
+                                              RadientTemporalAntiAliasingDesc&       TAA);
 } // namespace RadientBindings
 #endif
 

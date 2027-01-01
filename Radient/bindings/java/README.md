@@ -127,12 +127,16 @@ transparency. Only sRGB target views encode the output as sRGB.
 Java-created targets have no backing color view or swap chain, so passing one
 returns `RADIENT_STATUS_INVALID_ARGUMENT`.
 
-## SSAO and SSR quality profiles
+## Post-processing quality profiles
 
-`ApplyRadientSSAOQualitySettings` and `ApplyRadientSSRQualitySettings` each
-return a copy of the descriptor with the selected quality profile applied.
-They preserve whether the effect is enabled. You can override individual
-settings before passing the result to `SetSSAO` or `SetSSR`.
+`ApplyRadientSSAOQualitySettings`, `ApplyRadientSSRQualitySettings` and
+`ApplyRadientTAAQualitySettings` each return a copy of the descriptor with the
+selected quality profile applied. They preserve whether the effect is enabled.
+You can override individual settings before passing the result to `SetSSAO`,
+`SetSSR` or `SetTemporalAntiAliasing`.
+
+For TAA, you can override `HistoryFilter` and `ClippingNeighborhood`
+independently. The profile preserves `TemporalStabilityFactor`.
 
 ```java
 var profile = RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED;
@@ -146,6 +150,12 @@ var reflections = ApplyRadientSSRQualitySettings(profile, ssr);
 if (reflections.returnValue == RADIENT_STATUS.RADIENT_STATUS_OK) {
     reflections.SSR.Enabled = true;
     view.SetSSR(reflections.SSR);
+}
+
+var antiAliasing = ApplyRadientTAAQualitySettings(profile, taa);
+if (antiAliasing.returnValue == RADIENT_STATUS.RADIENT_STATUS_OK) {
+    antiAliasing.TAA.Enabled = true;
+    view.SetTemporalAntiAliasing(antiAliasing.TAA);
 }
 ```
 

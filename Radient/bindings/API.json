@@ -18,6 +18,7 @@
     "exclude": [
       "Diligent::ApplyRadientSSAOQualitySettings",
       "Diligent::ApplyRadientSSRQualitySettings",
+      "Diligent::ApplyRadientTAAQualitySettings",
       "Diligent::RadientDataBlobReadReleaseCallbackType",
       "Diligent::RadientDataBlobDestroyCallbackType",
       "Diligent::RadientAnimationPropertyBindingDesc",

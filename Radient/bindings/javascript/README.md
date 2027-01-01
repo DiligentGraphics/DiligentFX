@@ -250,12 +250,16 @@ discovered by CMake and run unchanged in Node and a browser. They check public A
 selection, metadata, marshalling, ownership, and a few connected scene operations;
 native tests remain responsible for exhaustive scene behavior.
 
-## SSAO and SSR quality profiles
+## Post-processing quality profiles
 
-`ApplyRadientSSAOQualitySettings` and `ApplyRadientSSRQualitySettings` each
-return a copy of the descriptor with the selected quality profile applied.
-They preserve whether the effect is enabled. You can override individual
-settings before passing the result to `SetSSAO` or `SetSSR`.
+`ApplyRadientSSAOQualitySettings`, `ApplyRadientSSRQualitySettings` and
+`ApplyRadientTAAQualitySettings` each return a copy of the descriptor with the
+selected quality profile applied. They preserve whether the effect is enabled.
+You can override individual settings before passing the result to `SetSSAO`,
+`SetSSR` or `SetTemporalAntiAliasing`.
+
+For TAA, you can override `HistoryFilter` and `ClippingNeighborhood`
+independently. The profile preserves `TemporalStabilityFactor`.
 
 ```js
 const profile = api.RADIENT_QUALITY_PROFILE.RADIENT_QUALITY_PROFILE_BALANCED;
@@ -269,6 +273,12 @@ const reflections = api.ApplyRadientSSRQualitySettings(profile, ssr);
 if (reflections.status === api.RADIENT_STATUS.RADIENT_STATUS_OK) {
     reflections.value.Enabled = true;
     view.SetSSR(reflections.value);
+}
+
+const antiAliasing = api.ApplyRadientTAAQualitySettings(profile, taa);
+if (antiAliasing.status === api.RADIENT_STATUS.RADIENT_STATUS_OK) {
+    antiAliasing.value.Enabled = true;
+    view.SetTemporalAntiAliasing(antiAliasing.value);
 }
 ```
 

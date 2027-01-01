@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -49,6 +49,7 @@ void RadientViewHeader_C_TestMacros(IRadientView* pView)
     Status = IRadientView_SetEnvironment(pView, &Environment);
     Status = IRadientView_SetToneMapping(pView, &ToneMapping);
     Status = IRadientView_SetBloom(pView, &Bloom);
+    Status = Diligent_ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE_BALANCED, &TemporalAntiAliasing);
     Status = IRadientView_SetTemporalAntiAliasing(pView, &TemporalAntiAliasing);
     Status = Diligent_ApplyRadientSSAOQualitySettings(RADIENT_QUALITY_PROFILE_BALANCED, &SSAO);
     Status = IRadientView_SetSSAO(pView, &SSAO);

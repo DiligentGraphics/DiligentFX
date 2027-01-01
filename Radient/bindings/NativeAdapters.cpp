@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -69,6 +69,14 @@ RADIENT_STATUS ApplyRadientSSRQualitySettings(RADIENT_QUALITY_PROFILE Profile, c
 {
     SSR = Input;
     return Diligent::ApplyRadientSSRQualitySettings(Profile, SSR);
+}
+
+RADIENT_STATUS ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE                Profile,
+                                              const RadientTemporalAntiAliasingDesc& Input,
+                                              RadientTemporalAntiAliasingDesc&       TAA)
+{
+    TAA = Input;
+    return Diligent::ApplyRadientTAAQualitySettings(Profile, TAA);
 }
 
 Uint64 GetMaterialDefaultByteCount(const RadientMaterialParameterDesc& Desc)

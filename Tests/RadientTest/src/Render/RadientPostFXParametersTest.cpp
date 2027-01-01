@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -121,6 +121,49 @@ TEST(RadientPostFXParametersTest, ConvertsTemporalAntiAliasingParameters)
     EXPECT_EQ(Attribs.ResetAccumulation, FALSE);
     EXPECT_EQ(Attribs.SkipRejection, FALSE);
     EXPECT_FLOAT_EQ(Attribs.Padding0, 0.f);
+}
+
+TEST(RadientPostFXParametersTest, AppliesTAAQualityProfiles)
+{
+    using TAA = TemporalAntiAliasing;
+
+    constexpr TAA::FEATURE_FLAGS OtherFlags = TAA::FEATURE_FLAG_GAUSSIAN_WEIGHTING | TAA::FEATURE_FLAG_YCOCG_COLOR_SPACE;
+    TAA::FEATURE_FLAGS           Flags      = OtherFlags;
+
+    RadientTemporalAntiAliasingDesc Desc;
+    Desc.Enabled                 = True;
+    Desc.TemporalStabilityFactor = 0.8f;
+
+    const RadientTemporalAntiAliasingDesc Original = Desc;
+    for (const auto Profile : {RADIENT_QUALITY_PROFILE_PERFORMANCE, RADIENT_QUALITY_PROFILE_BALANCED,
+                               RADIENT_QUALITY_PROFILE_QUALITY, RADIENT_QUALITY_PROFILE_ULTRA})
+    {
+        TAA::ApplyQualitySettings(static_cast<POST_FX_QUALITY_PROFILE>(Profile), Flags);
+        ASSERT_EQ(ApplyRadientTAAQualitySettings(Profile, Desc), RADIENT_STATUS_OK);
+        EXPECT_EQ(Flags, OtherFlags | RadientPostFX::GetTemporalAntiAliasingFeatureFlags(Desc));
+        EXPECT_EQ(Desc.Enabled, Original.Enabled);
+        EXPECT_EQ(Desc.TemporalStabilityFactor, Original.TemporalStabilityFactor);
+    }
+}
+
+TEST(RadientPostFXParametersTest, AppliesQualityToTAADesc)
+{
+    RadientTemporalAntiAliasingDesc Desc;
+    const auto                      Original = Desc;
+    ASSERT_EQ(ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE_PERFORMANCE, Desc), RADIENT_STATUS_OK);
+    EXPECT_EQ(Desc.HistoryFilter, RADIENT_TAA_HISTORY_FILTER_BILINEAR);
+    EXPECT_EQ(Desc.ClippingNeighborhood, RADIENT_TAA_CLIPPING_NEIGHBORHOOD_CROSS);
+
+    const auto Performance = Desc;
+    EXPECT_EQ(ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE_COUNT, Desc), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(Desc, Performance);
+
+    ASSERT_EQ(ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE_BALANCED, Desc), RADIENT_STATUS_OK);
+    EXPECT_EQ(Desc.HistoryFilter, Original.HistoryFilter);
+    EXPECT_EQ(Desc.ClippingNeighborhood, Performance.ClippingNeighborhood);
+
+    ASSERT_EQ(ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE_QUALITY, Desc), RADIENT_STATUS_OK);
+    EXPECT_EQ(Desc, Original);
 }
 
 TEST(RadientPostFXParametersTest, ConvertsSSAOParameters)

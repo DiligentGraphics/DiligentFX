@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -78,7 +78,7 @@ RADIENT_STATUS RadientTesseraImageFXPipeline::Prepare(IDeviceContext*           
 
         m_pTemporalAntiAliasing->PrepareResources(pContext,
                                                   pPostFXContext,
-                                                  TemporalAntiAliasing::FEATURE_FLAG_BICUBIC_FILTER);
+                                                  RadientPostFX::GetTemporalAntiAliasingFeatureFlags(TemporalAntiAliasingDesc));
         if (m_pTemporalAntiAliasing->GetAccumulatedFrameSRV() == nullptr)
             return RADIENT_STATUS_FAILED;
     }

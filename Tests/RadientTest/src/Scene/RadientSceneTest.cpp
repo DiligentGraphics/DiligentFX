@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -2013,6 +2013,14 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(pView->GetDesc().TemporalAntiAliasing, TemporalAntiAliasing);
     EXPECT_EQ(pView->SetTemporalAntiAliasing(TemporalAntiAliasing), RADIENT_STATUS_NO_CHANGE);
 
+    TemporalAntiAliasing.HistoryFilter = RADIENT_TAA_HISTORY_FILTER_BILINEAR;
+    EXPECT_EQ(pView->SetTemporalAntiAliasing(TemporalAntiAliasing), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().TemporalAntiAliasing, TemporalAntiAliasing);
+
+    TemporalAntiAliasing.ClippingNeighborhood = RADIENT_TAA_CLIPPING_NEIGHBORHOOD_CROSS;
+    EXPECT_EQ(pView->SetTemporalAntiAliasing(TemporalAntiAliasing), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().TemporalAntiAliasing, TemporalAntiAliasing);
+
     const RadientSSAODesc& DefaultSSAO = pView->GetDesc().SSAO;
     EXPECT_EQ(DefaultSSAO.Enabled, False);
     EXPECT_EQ(DefaultSSAO.Algorithm, RADIENT_SSAO_ALGORITHM_GTAO);
@@ -2401,11 +2409,19 @@ TEST(RadientRendererTest, RejectsInvalidTemporalAntiAliasingSettings)
     const Float32 NaN      = std::numeric_limits<Float32>::quiet_NaN();
     const Float32 Infinity = std::numeric_limits<Float32>::infinity();
 
+    RadientTemporalAntiAliasingDesc Invalid = StoredTemporalAntiAliasing;
+    Invalid.HistoryFilter                   = RADIENT_TAA_HISTORY_FILTER_COUNT;
+    ExpectInvalid(Invalid);
+
+    Invalid                      = StoredTemporalAntiAliasing;
+    Invalid.ClippingNeighborhood = RADIENT_TAA_CLIPPING_NEIGHBORHOOD_COUNT;
+    ExpectInvalid(Invalid);
+
     const Float32 InvalidUnitValues[] = {-0.1f, 1.1f, NaN, Infinity};
     for (Float32 Value : InvalidUnitValues)
     {
-        RadientTemporalAntiAliasingDesc Invalid = StoredTemporalAntiAliasing;
-        Invalid.TemporalStabilityFactor         = Value;
+        Invalid                         = StoredTemporalAntiAliasing;
+        Invalid.TemporalStabilityFactor = Value;
         ExpectInvalid(Invalid);
     }
 }
