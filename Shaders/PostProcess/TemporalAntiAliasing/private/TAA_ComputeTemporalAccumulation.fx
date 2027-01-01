@@ -3,8 +3,6 @@
 #include "PostFX_Common.fxh"
 #include "TemporalAntiAliasingStructures.fxh"
 
-#define FLT_EPS 5.960464478e-8
-
 cbuffer cbCameraAttribs
 {
     CameraAttribs g_CurrCamera;
@@ -97,12 +95,15 @@ float2 SampleMotion(int2 PixelCoord)
 
 float3 ClipToAABB(float3 ColorPrev, float3 ColorCurr, float3 AABBCentre, float3 AABBExtents)
 {
-    float MaxT = TAA_VARIANCE_INTERSECTION_MAX_T;
-    float3 Direction = ColorCurr - ColorPrev;
-    float3 Intersection = ((AABBCentre - sign(Direction) * AABBExtents) - ColorPrev) / Direction;
-    float3 PossibleT = lerp(float3(MaxT + 1.0, MaxT + 1.0, MaxT + 1.0), Intersection, GreaterEqual(Intersection, float3(0.0, 0.0, 0.0)));
-    float T = min(MaxT, min(PossibleT.x, min(PossibleT.y, PossibleT.z)));
-    return lerp(ColorPrev, ColorPrev + Direction * T, Less(float3(T, T, T), float3(MaxT, MaxT, MaxT)));
+    // Include the current sample so clipping never moves history past an isolated highlight.
+    float3 Lower = min(AABBCentre - AABBExtents, ColorCurr);
+    float3 Upper = max(AABBCentre + AABBExtents, ColorCurr);
+
+    // The segment enters the box when the last channel reaches its bound.
+    float3 Outside = abs(ColorPrev - clamp(ColorPrev, Lower, Upper));
+    float3 Entry   = Outside / max(abs(ColorCurr - ColorPrev), FLT_MIN);
+    float  T       = saturate(max(Entry.x, max(Entry.y, Entry.z)));
+    return lerp(ColorPrev, ColorCurr, T);
 }
 
 float ComputeDepthDisocclusionWeight(float CurrDepth, float PrevDepth)

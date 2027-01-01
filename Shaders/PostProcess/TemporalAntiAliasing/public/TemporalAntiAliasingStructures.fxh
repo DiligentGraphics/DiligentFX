@@ -28,10 +28,6 @@
 // which can help in maintaining the stability of the image but may ignore some smaller, yet visually important changes.
 #define TAA_DEPTH_DISOCCLUSION_THRESHOLD 0.9
 
-// This parameter sets the max "distance" between source colour and target colour.
-// Setting this to a larger value allows more bright pixels from the history buffer to be leaved unchanged.
-#define TAA_VARIANCE_INTERSECTION_MAX_T  10.0
-
 struct TemporalAntiAliasingAttribs
 {
     // The value is responsible for interpolating between the current and previous frame. Increasing the value increases temporal stability but may introduce ghosting
