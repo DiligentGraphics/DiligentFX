@@ -125,7 +125,7 @@ float ComputeDepthDisocclusion(float2 Position, float2 PrevPosition)
     {
         for (int x = -SearchRadius; x <= SearchRadius; x++)
         {
-            int2 Location = PrevPositioni + int2(x, y);
+            int2 Location = ClampScreenCoord(PrevPositioni + int2(x, y), int2(g_CurrCamera.f4ViewportSize.xy));
             float PrevDepth = SamplePrevDepth(Location);
             float Weight = ComputeDepthDisocclusionWeight(CurrDepth, PrevDepth);
             Disocclusion = max(Disocclusion, Weight);
