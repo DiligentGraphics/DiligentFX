@@ -83,6 +83,23 @@ TEST(TAA, ReprojectedDepthNeighborhood)
     EXPECT_EQ(TAA::DepthMatch({1.5f, 1.5f}, 0.44f, 0.44f), 0.f);
 }
 
+TEST(TAA, NearPlaneChange)
+{
+    for (bool Reversed : {false, true})
+    {
+        SCOPED_TRACE(Reversed);
+        const auto Projection = [Reversed](float NearZ) {
+            return ToShaderMatrix(Diligent::float4x4::Projection(Diligent::PI_F / 2, 1, Reversed ? 1000.f : NearZ, Reversed ? NearZ : 1000.f, false));
+        };
+        const auto CurrProj = Projection(0.12f);
+        const auto PrevProj = Projection(0.10f);
+
+        // Using the current projection to decode the reprojected 5 m surface places it near 6 m.
+        EXPECT_EQ(TAA::ReprojectedDepthMatch(CurrProj, PrevProj, 5.f, 5.f), 1.f);
+        EXPECT_EQ(TAA::ReprojectedDepthMatch(CurrProj, PrevProj, 5.f, 6.f), 0.f);
+    }
+}
+
 TEST(TAA, ReprojectedHistoryFilter)
 {
     // A single white texel has Catmull-Rom weight 9/16 at a half-pixel offset.

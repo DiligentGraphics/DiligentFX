@@ -78,6 +78,18 @@ export __extern_cpp float DepthMatch(float2 Position, float Center, float Neighb
     return Context.ComputeDepthDisocclusion(Position, Position);
 }
 
+export __extern_cpp float ReprojectedDepthMatch(float4x4 CurrProj, float4x4 PrevProj, float CurrZ, float PrevZ)
+{
+    TemporalContext Context = MakeContext();
+    Context.g_CurrCamera.mProj = CurrProj;
+    Context.g_PrevCamera.mProj = PrevProj;
+    float ReprojectedDepth = CameraZToDepth(CurrZ, PrevProj);
+    float PrevDepth = CameraZToDepth(PrevZ, PrevProj);
+    Context.g_TextureCurrDepth = {ReprojectedDepth, ReprojectedDepth};
+    Context.g_TexturePrevDepth = {PrevDepth, PrevDepth};
+    return Context.ComputeDepthDisocclusion(float2(1.5, 1.5), float2(1.5, 1.5));
+}
+
 export __extern_cpp float SampleHistory(float2 Position)
 {
     TemporalContext Context = MakeContext();

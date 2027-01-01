@@ -116,8 +116,9 @@ bool IsDepthCompatible(float CurrZ, int2 PrevPixel)
 
 float ComputeDepthDisocclusion(float2 Position, float2 PrevPosition)
 {
+    // The current depth has already been reprojected into the previous camera's clip space.
     int2  PrevPixel = int2(PrevPosition);
-    float CurrZ     = abs(DepthToCameraZ(SampleCurrDepth(int2(Position)), g_CurrCamera.mProj));
+    float CurrZ     = abs(DepthToCameraZ(SampleCurrDepth(int2(Position)), g_PrevCamera.mProj));
 
     // Any matching depth in the 3x3 footprint suffices. Try the reprojected pixel first.
     float DepthFactor = IsDepthCompatible(CurrZ, PrevPixel) ? 1.0 : 0.0;
