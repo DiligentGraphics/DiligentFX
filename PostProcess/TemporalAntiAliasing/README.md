@@ -4,6 +4,7 @@
 - [Introduction](#introduction)
 - [Integration guidelines](#integration-guidelines)
     - [Input resources](#input-resources)
+    - [Quality profiles](#quality-profiles)
     - [Host API](#host-api)
 - [Implementation details](#implementation-details)
 - [References](#references)
@@ -37,7 +38,20 @@ The effect can be configured using the `TemporalAntiAliasing::FEATURE_FLAGS` enu
 | -----------------------------------------|-----------|
 | `FEATURE_FLAG_GAUSSIAN_WEIGHTING`        | Use Gaussian weighting in the variance clipping step |
 | `FEATURE_FLAG_BICUBIC_FILTER`            | Use Catmull-Rom filter to sample from the history buffer |
+| `FEATURE_FLAG_YCOCG_COLOR_SPACE`         | Clip colors in YCoCg space |
+| `FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD`     | Exclude diagonal neighbors from the color statistics used for clipping |
 
+### Quality profiles
+
+`TemporalAntiAliasing::ApplyQualitySettings()` selects the history filter and the neighborhood used for color clipping.
+It preserves the weighting and color space flags. All profiles use the same 3×3 depth search for disocclusion.
+
+| Profile | History filter | Color samples |
+| --- | --- | --- |
+| `PERFORMANCE` | Bilinear | Center and four axial neighbors |
+| `BALANCED` | Catmull-Rom | Center and four axial neighbors |
+| `QUALITY` | Catmull-Rom | Full 3×3 neighborhood |
+| `ULTRA` | Catmull-Rom | Full 3×3 neighborhood |
 
 ### Host API
 
@@ -76,7 +90,8 @@ This needs to be done every frame before starting the rendering process.
     FrameDesc.Height = SCDesc.Height;        // Current screen height.
     m_PostFXContext->PrepareResources(FrameDesc, PostFXContext::FEATURE_FLAG_NONE);
 
-    TemporalAntiAliasing::FEATURE_FLAGS ActiveFeatures = ...;
+    TemporalAntiAliasing::FEATURE_FLAGS ActiveFeatures = TemporalAntiAliasing::FEATURE_FLAG_NONE;
+    TemporalAntiAliasing::ApplyQualitySettings(POST_FX_QUALITY_PROFILE::BALANCED, ActiveFeatures);
     m_TAA->PrepareResources(m_pImmediateContext, m_PostFXContext.get(), ActiveFeatures);
 }
 ```
@@ -150,7 +165,7 @@ After this, you can pass the TAA result to the tone mapping stage.
 
 In general, all TAA implementations use similar core concepts. For a brief introduction to how the initial implementation of temporal anti-aliasing works, refer to [**[Emilio López, 2022]**](https://www.elopezr.com/temporal-aa-and-the-quest-for-the-holy-trail/). We based our implementation on the one described in the article, but we made some modifications:
 * We use linear weighting instead of exponential weighting, meaning we keep track of the number of accumulated samples for each pixel. This allows us to increase the rate of convergence and reduce ghosting. You can read more about it in [**[ReBLUR, 2020]**](https://developer.download.nvidia.com/video/gputechconf/gtc/2020/presentations/s22699-fast-denoising-with-self-stabilizing-recurrent-blurs.pdf) page 25
-* We use variance clipping instead of AABB clamping. This results in slightly better quality, more detailed description can be found here [**[Marco Salvi, 2016]**](https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf). We perform variance clipping in the YCoCg space, as it helps to eliminate the artifact of a purple hue appearing on some surfaces [**[Brian Karis, 2014]**](https://de45xmedrsdbp.cloudfront.net/Resources/files/TemporalAA_small-59732822.pdf) page 35.
+* TAA uses variance clipping [**[Marco Salvi, 2016]**](https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf). Clipping uses RGB by default. Enabling YCoCg can reduce purple fringes on some surfaces [**[Brian Karis, 2014]**](https://de45xmedrsdbp.cloudfront.net/Resources/files/TemporalAA_small-59732822.pdf) page 35.
 * We use dynamic variance gamma based on pixel velocity, which helps to reduce flickering on static frames.
 * During cubic filtering from the history buffer, we use the approach from [**[Jorge Jimenez, 2016]**](https://de45xmedrsdbp.cloudfront.net/Resources/files/TemporalAA_small-59732822.pdf) slide 77. This allows a slight performance improvement.
 

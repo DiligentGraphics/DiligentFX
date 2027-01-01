@@ -54,21 +54,26 @@ TemporalContext MakeContext()
     return Context;
 }
 
-float4 ResolveCenter(TemporalContext Context)
+float4 ResolvePixel(TemporalContext Context, float2 Position)
 {
     TemporalContext.FullScreenTriangleVSOutput Input = (TemporalContext.FullScreenTriangleVSOutput)0;
-    Input.f4PixelPos = float4(1.5, 1.5, 0, 1);
+    Input.f4PixelPos = float4(Position, 0, 1);
     return Context.ComputeTemporalAccumulationPS(Input);
 }
 
-// Resolve the center of a stationary 3x3 neighborhood with matching depth and uniform history.
-export __extern_cpp float3 Resolve(float3 Current, float3 Neighbor, float3 History)
+// Resolve a stationary 3x3 image with matching depth and uniform history.
+export __extern_cpp float3 ResolveAt(float2 Position, float3 Center, float3 Neighbor, float3 History)
 {
     TemporalContext Context = MakeContext();
-    Context.g_TextureCurrColor = {Current, Neighbor};
+    Context.g_TextureCurrColor = {Center, Neighbor};
     float4 PrevColor = float4(History, 15.0 / 16.0);
     Context.g_TexturePrevColor = {PrevColor, PrevColor};
-    return ResolveCenter(Context).rgb;
+    return ResolvePixel(Context, Position).rgb;
+}
+
+export __extern_cpp float3 Resolve(float3 Current, float3 Neighbor, float3 History)
+{
+    return ResolveAt(float2(1.5, 1.5), Current, Neighbor, History);
 }
 
 export __extern_cpp float DepthMatch(float2 Position, float Center, float Neighbor)
@@ -106,5 +111,5 @@ export __extern_cpp float4 ResolveFastMotion(bool SkipRejection)
     Context.g_TexturePrevColor = {PrevColor, PrevColor};
     Context.g_TAAAttribs.TemporalStabilityFactor = 0.25;
     Context.g_TAAAttribs.SkipRejection = SkipRejection;
-    return ResolveCenter(Context);
+    return ResolvePixel(Context, float2(1.5, 1.5));
 }

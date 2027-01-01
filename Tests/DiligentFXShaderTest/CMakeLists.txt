@@ -141,12 +141,23 @@ add_cpu_shader(SSRHalfResolution shaders/SSRHalfResolution.slang
     DEFINES SSR_OPTION_INVERTED_DEPTH=0 SSR_OPTION_HALF_RESOLUTION=1
 )
 
+set(TAA_INCLUDE_DIRS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/Common/private"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/TemporalAntiAliasing/public"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/TemporalAntiAliasing/private"
+)
+set(TAA_DEFINES TAA_OPTION_GAUSSIAN_WEIGHTING=0 TAA_OPTION_YCOCG_COLOR_SPACE=0)
 add_cpu_shader(TAA shaders/TAA.slang
-    INCLUDE_DIRS
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/Common/private"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/TemporalAntiAliasing/public"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PostProcess/TemporalAntiAliasing/private"
-    DEFINES TAA_OPTION_BICUBIC_FILTER=1 TAA_OPTION_GAUSSIAN_WEIGHTING=0 TAA_OPTION_YCOCG_COLOR_SPACE=0
+    INCLUDE_DIRS ${TAA_INCLUDE_DIRS}
+    DEFINES ${TAA_DEFINES} TAA_OPTION_BICUBIC_FILTER=1 TAA_OPTION_FIVE_TAP_NEIGHBORHOOD=0
+)
+add_cpu_shader(TAABalanced shaders/TAA.slang
+    INCLUDE_DIRS ${TAA_INCLUDE_DIRS}
+    DEFINES ${TAA_DEFINES} TAA_OPTION_BICUBIC_FILTER=1 TAA_OPTION_FIVE_TAP_NEIGHBORHOOD=1
+)
+add_cpu_shader(TAAPerformance shaders/TAA.slang
+    INCLUDE_DIRS ${TAA_INCLUDE_DIRS}
+    DEFINES ${TAA_DEFINES} TAA_OPTION_BICUBIC_FILTER=0 TAA_OPTION_FIVE_TAP_NEIGHBORHOOD=1
 )
 
 set(PBR_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Shaders/PBR/public")

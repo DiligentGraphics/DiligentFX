@@ -216,21 +216,26 @@ PixelStatistic ComputePixelStatisticYCoCgSDR(int2 PixelCoord, float3 CenterColor
         [unroll]
         for (int y = -StatisticRadius; y <= StatisticRadius; y++)
         {
-            float3 SDRColor = CenterColor;
-            if (x != 0 || y != 0)
+#if TAA_OPTION_FIVE_TAP_NEIGHBORHOOD
+            if (x == 0 || y == 0)
+#endif
             {
-                int2 Location = ClampScreenCoord(PixelCoord + int2(x, y), int2(g_CurrCamera.f4ViewportSize.xy));
-                SDRColor = RGBToYCoCg(HDRToSDR(SampleCurrColor(Location)));
-            }
+                float3 SDRColor = CenterColor;
+                if (x != 0 || y != 0)
+                {
+                    int2 Location = ClampScreenCoord(PixelCoord + int2(x, y), int2(g_CurrCamera.f4ViewportSize.xy));
+                    SDRColor = RGBToYCoCg(HDRToSDR(SampleCurrColor(Location)));
+                }
 #if TAA_OPTION_GAUSSIAN_WEIGHTING
-            float Weight = exp(-3.0 * float(x * x + y * y) / ((float(StatisticRadius) + 1.0) * (float(StatisticRadius) + 1.0)));
+                float Weight = exp(-3.0 * float(x * x + y * y) / ((float(StatisticRadius) + 1.0) * (float(StatisticRadius) + 1.0)));
 #else
-            float Weight = 1.0;
+                float Weight = 1.0;
 #endif
 
-            M1 += SDRColor * Weight;
-            M2 += SDRColor * SDRColor * Weight;
-            WeightSum += Weight;
+                M1 += SDRColor * Weight;
+                M2 += SDRColor * SDRColor * Weight;
+                WeightSum += Weight;
+            }
         }
     }
 

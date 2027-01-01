@@ -38,6 +38,7 @@
 #include "../../../../DiligentCore/Common/interface/BasicMath.hpp"
 
 #include "PostProcess/Common/interface/PostFXContext.hpp"
+#include "PostProcess/Common/interface/PostFXQualityProfile.hpp"
 #include "PostProcess/Common/interface/PostFXRenderTechnique.hpp"
 
 namespace Diligent
@@ -69,8 +70,15 @@ public:
         FEATURE_FLAG_BICUBIC_FILTER = 1u << 1u,
 
         // Use YCoCg color space for color clipping.
-        FEATURE_FLAG_YCOCG_COLOR_SPACE = 1u << 2u
+        FEATURE_FLAG_YCOCG_COLOR_SPACE = 1u << 2u,
+
+        // Use the center and four axial neighbors for variance clipping.
+        FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD = 1u << 3u
     };
+
+    /// Selects the history filter and color clipping neighborhood, preserving other flags.
+    /// Apply the profile before calling PrepareResources().
+    static void ApplyQualitySettings(POST_FX_QUALITY_PROFILE Profile, FEATURE_FLAGS& FeatureFlags);
 
     /// Shared inputs to request from PostFXContext.
     static constexpr PostFXContext::RESOURCE_FLAGS GetRequiredResources(bool UseExternalPreviousDepth = false)

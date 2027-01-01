@@ -60,6 +60,25 @@ TemporalAntiAliasing::TemporalAntiAliasing(IRenderDevice* pDevice, const CreateI
 
 TemporalAntiAliasing::~TemporalAntiAliasing() = default;
 
+void TemporalAntiAliasing::ApplyQualitySettings(POST_FX_QUALITY_PROFILE Profile, FEATURE_FLAGS& FeatureFlags)
+{
+    FeatureFlags &= ~(FEATURE_FLAG_BICUBIC_FILTER | FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD);
+    switch (Profile)
+    {
+        case POST_FX_QUALITY_PROFILE::PERFORMANCE:
+            FeatureFlags |= FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD;
+            break;
+        case POST_FX_QUALITY_PROFILE::BALANCED:
+            FeatureFlags |= FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD | FEATURE_FLAG_BICUBIC_FILTER;
+            break;
+        case POST_FX_QUALITY_PROFILE::QUALITY:
+        case POST_FX_QUALITY_PROFILE::ULTRA:
+        default:
+            FeatureFlags |= FEATURE_FLAG_BICUBIC_FILTER;
+            break;
+    }
+}
+
 void TemporalAntiAliasing::ReleaseBindings()
 {
     for (auto& Entry : m_AccumulationBuffers)
@@ -87,13 +106,18 @@ float2 TemporalAntiAliasing::GetJitterOffset(Uint32 AccumulationBufferIdx) const
 
 void TemporalAntiAliasing::AccumulationBufferInfo::Prepare(PostFXContext* pPostFXContext, IDeviceContext* pCtx, Uint32 _Width, Uint32 _Height, Uint32 _CurrFrameIdx, FEATURE_FLAGS _FeatureFlags)
 {
-    FeatureFlags    = _FeatureFlags;
     CurrentFrameIdx = _CurrFrameIdx;
 
-    if (Width == _Width && Height == _Height)
+    const bool Resize = Width != _Width || Height != _Height;
+    if (!Resize && FeatureFlags == _FeatureFlags)
         return;
 
+    FeatureFlags = _FeatureFlags;
+    LastFrameIdx = ~0u;
     SRB.Release();
+    if (!Resize)
+        return;
+
     Width  = _Width;
     Height = _Height;
 
@@ -189,11 +213,10 @@ POST_FX_EXECUTION_STATUS TemporalAntiAliasing::Execute(const RenderAttributes& R
 
     ScopedDebugGroup DebugGroup{RenderAttribs.pDeviceContext, "TemporalAccumulation"};
 
-    AccBuffer.UpdateConstantBuffer(RenderAttribs.pDeviceContext, *RenderAttribs.pTAAAttribs);
-
     const bool AllPSOsReady = m_AllPSOsReady && RenderAttribs.pPostFXContext->IsPSOsReady();
     if (AllPSOsReady)
     {
+        AccBuffer.UpdateConstantBuffer(RenderAttribs.pDeviceContext, *RenderAttribs.pTAAAttribs);
         ComputeTemporalAccumulation(RenderAttribs, AccBuffer);
     }
     else
@@ -246,6 +269,7 @@ void TemporalAntiAliasing::PrepareShadersAndPSO(const PostFXContext& PostFX, FEA
         Macros.Add("TAA_OPTION_GAUSSIAN_WEIGHTING", (FeatureFlags & FEATURE_FLAG_GAUSSIAN_WEIGHTING) != 0);
         Macros.Add("TAA_OPTION_BICUBIC_FILTER", (FeatureFlags & FEATURE_FLAG_BICUBIC_FILTER) != 0);
         Macros.Add("TAA_OPTION_YCOCG_COLOR_SPACE", (FeatureFlags & FEATURE_FLAG_YCOCG_COLOR_SPACE) != 0);
+        Macros.Add("TAA_OPTION_FIVE_TAP_NEIGHBORHOOD", (FeatureFlags & FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD) != 0);
 
         RefCntAutoPtr<IShader> VS = PostFXRenderTechnique::CreateShader(
             pDevice, pStateCache,
@@ -306,9 +330,10 @@ void TemporalAntiAliasing::ComputePlaceholderTexture(const RenderAttributes& Ren
 
 bool TemporalAntiAliasing::UpdateUI(HLSL::TemporalAntiAliasingAttribs& TAAAttribs, FEATURE_FLAGS& FeatureFlags)
 {
-    bool FeatureBicubicFiltering = FeatureFlags & FEATURE_FLAG_BICUBIC_FILTER;
-    bool FeatureGaussWeighting   = FeatureFlags & FEATURE_FLAG_GAUSSIAN_WEIGHTING;
-    bool FeatureYCoCgColorSpace  = FeatureFlags & FEATURE_FLAG_YCOCG_COLOR_SPACE;
+    bool FeatureBicubicFiltering    = FeatureFlags & FEATURE_FLAG_BICUBIC_FILTER;
+    bool FeatureFiveTapNeighborhood = FeatureFlags & FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD;
+    bool FeatureGaussWeighting      = FeatureFlags & FEATURE_FLAG_GAUSSIAN_WEIGHTING;
+    bool FeatureYCoCgColorSpace     = FeatureFlags & FEATURE_FLAG_YCOCG_COLOR_SPACE;
 
     bool AttribsChanged = false;
 
@@ -319,6 +344,10 @@ bool TemporalAntiAliasing::UpdateUI(HLSL::TemporalAntiAliasingAttribs& TAAAttrib
     if (ImGui::Checkbox("Enable Bicubic Filtering", &FeatureBicubicFiltering))
         AttribsChanged = true;
     ImGui::HelpMarker("Use bicubic filtering instead of the bilinear filtering from history buffer");
+
+    if (ImGui::Checkbox("Use five-tap neighborhood", &FeatureFiveTapNeighborhood))
+        AttribsChanged = true;
+    ImGui::HelpMarker("Exclude diagonal neighbors from color clipping.");
 
     if (ImGui::Checkbox("Enable Gauss Weighting", &FeatureGaussWeighting))
         AttribsChanged = true;
@@ -337,6 +366,7 @@ bool TemporalAntiAliasing::UpdateUI(HLSL::TemporalAntiAliasingAttribs& TAAAttrib
     };
 
     ResetStateFeatureMask(FeatureFlags, FEATURE_FLAG_BICUBIC_FILTER, FeatureBicubicFiltering);
+    ResetStateFeatureMask(FeatureFlags, FEATURE_FLAG_FIVE_TAP_NEIGHBORHOOD, FeatureFiveTapNeighborhood);
     ResetStateFeatureMask(FeatureFlags, FEATURE_FLAG_GAUSSIAN_WEIGHTING, FeatureGaussWeighting);
     ResetStateFeatureMask(FeatureFlags, FEATURE_FLAG_YCOCG_COLOR_SPACE, FeatureYCoCgColorSpace);
 

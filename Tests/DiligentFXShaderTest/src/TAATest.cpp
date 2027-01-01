@@ -36,6 +36,16 @@ namespace TAA
 #include <TAA.inc>
 }
 
+namespace TAABalanced
+{
+#include <TAABalanced.inc>
+}
+
+namespace TAAPerformance
+{
+#include <TAAPerformance.inc>
+}
+
 TEST(TAA, ClipHistoryAlongColorSegment)
 {
     // Red enters the box at 1/3 of the segment and green at 2/3. Blue is constant.
@@ -68,19 +78,44 @@ TEST(TAA, PreserveIsolatedHighlight)
     ExpectNear(TAA::Resolve(Highlight, {0, 0, 0}, {4, 2, 9}), Highlight, 1e-5f);
 }
 
-TEST(TAA, ReprojectedDepthNeighborhood)
+TEST(TAA, ColorClippingNeighborhood)
 {
-    // At depth 0.5, a 10% difference passes the exponential threshold, but 12% fails.
-    // Only the image center matches. Move the footprint so each tap is the sole match in turn.
+    // A single white texel lets gray history survive at adjacent black pixels.
+    // Only the full neighborhood also sees that texel from the corners.
+    const float3 White{1, 1, 1};
+    const float3 Black{0, 0, 0};
+    const float3 History{0.5f, 0.5f, 0.5f};
     for (float Y : {0.5f, 1.5f, 2.5f})
     {
         for (float X : {0.5f, 1.5f, 2.5f})
         {
-            EXPECT_EQ(TAA::DepthMatch({X, Y}, 0.45f, 0.44f), 1.f) << "Position (" << X << ", " << Y << ")";
+            if (X == 1.5f && Y == 1.5f)
+                continue;
+            SCOPED_TRACE(::testing::Message() << "Position (" << X << ", " << Y << ")");
+            const float Cross = (X == 1.5f || Y == 1.5f) ? 5.f / 11.f : 0.f;
+            EXPECT_NEAR(TAA::ResolveAt({X, Y}, White, Black, History).x, 5.f / 11.f, 1e-6f);
+            EXPECT_NEAR(TAABalanced::ResolveAt({X, Y}, White, Black, History).x, Cross, 1e-6f);
+            EXPECT_NEAR(TAAPerformance::ResolveAt({X, Y}, White, Black, History).x, Cross, 1e-6f);
         }
     }
-    EXPECT_EQ(TAA::DepthMatch({1.5f, 1.5f}, 0.44f, 0.45f), 1.f);
-    EXPECT_EQ(TAA::DepthMatch({1.5f, 1.5f}, 0.44f, 0.44f), 0.f);
+}
+
+TEST(TAA, ReprojectedDepthNeighborhood)
+{
+    // At depth 0.5, a 10% difference passes the exponential threshold, but 12% fails.
+    // Only the image center matches. Move the footprint so each tap is the sole match in turn.
+    const auto Check = [](auto DepthMatch) {
+        for (float Y : {0.5f, 1.5f, 2.5f})
+        {
+            for (float X : {0.5f, 1.5f, 2.5f})
+                EXPECT_EQ(DepthMatch({X, Y}, 0.45f, 0.44f), 1.f) << "Position (" << X << ", " << Y << ")";
+        }
+        EXPECT_EQ(DepthMatch({1.5f, 1.5f}, 0.44f, 0.45f), 1.f);
+        EXPECT_EQ(DepthMatch({1.5f, 1.5f}, 0.44f, 0.44f), 0.f);
+    };
+    Check(TAA::DepthMatch);
+    Check(TAABalanced::DepthMatch);
+    Check(TAAPerformance::DepthMatch);
 }
 
 TEST(TAA, NearPlaneChange)
@@ -102,11 +137,15 @@ TEST(TAA, NearPlaneChange)
 
 TEST(TAA, ReprojectedHistoryFilter)
 {
-    // A single white texel has Catmull-Rom weight 9/16 at a half-pixel offset.
+    // At a half-pixel offset, a white texel has weight 9/16 with Catmull-Rom and 1/2 with bilinear filtering.
     EXPECT_FLOAT_EQ(TAA::SampleHistory({1.5f, 1.5f}), 1.f);
     EXPECT_FLOAT_EQ(TAA::SampleHistory({0.5f, 1.5f}), 0.f);
-    EXPECT_NEAR(TAA::SampleHistory({1.f, 1.5f}), 9.f / 16.f, 1e-6f);
-    EXPECT_NEAR(TAA::SampleHistory({1.5f, 2.f}), 9.f / 16.f, 1e-6f);
+    for (float2 Position : {float2{1.f, 1.5f}, float2{1.5f, 2.f}})
+    {
+        EXPECT_NEAR(TAA::SampleHistory(Position), 9.f / 16.f, 1e-6f);
+        EXPECT_NEAR(TAABalanced::SampleHistory(Position), 9.f / 16.f, 1e-6f);
+        EXPECT_NEAR(TAAPerformance::SampleHistory(Position), 0.5f, 1e-6f);
+    }
 }
 
 TEST(TAA, FastMotionRejection)
