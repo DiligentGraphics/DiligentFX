@@ -1,5 +1,5 @@
 /*
- *  Copyright 2019-2026 Diligent Graphics LLC
+ *  Copyright 2019-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -1030,7 +1030,7 @@ void PBR_Renderer::PrecomputeCubemaps(IDeviceContext*                  pCtx,
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_EnvironmentMap", Sam_LinearClamp);
             if (IsCharlie)
             {
-                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SheenSampling", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+                ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, "g_SheenSampling", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
             }
             PSODesc.ResourceLayout = ResourceLayout;
 

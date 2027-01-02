@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -125,12 +125,19 @@ void PBR_Renderer::PrecomputeSheenSampling(IDeviceContext* pCtx)
         if (pPS == nullptr)
             LOG_ERROR_AND_THROW("Failed to create ", Name, " shader");
 
+        PipelineResourceLayoutDescX ResourceLayout;
+        ResourceLayout.SetDefaultVariableType(SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+        if (pInput != nullptr)
+        {
+            ResourceLayout.AddVariable(SHADER_TYPE_PIXEL, InputName, SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
+        }
+
         GraphicsPipelineStateCreateInfo PSOCI;
-        PSOCI.PSODesc.Name                               = Name;
-        PSOCI.PSODesc.PipelineType                       = PIPELINE_TYPE_GRAPHICS;
-        PSOCI.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE;
-        PSOCI.pVS                                        = pVS;
-        PSOCI.pPS                                        = pPS;
+        PSOCI.PSODesc.Name           = Name;
+        PSOCI.PSODesc.PipelineType   = PIPELINE_TYPE_GRAPHICS;
+        PSOCI.PSODesc.ResourceLayout = ResourceLayout;
+        PSOCI.pVS                    = pVS;
+        PSOCI.pPS                    = pPS;
 
         GraphicsPipelineDesc& Graphics        = PSOCI.GraphicsPipeline;
         Graphics.NumRenderTargets             = 1;

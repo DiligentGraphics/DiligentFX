@@ -1,5 +1,5 @@
 /*
- *  Copyright 2024-2026 Diligent Graphics LLC
+ *  Copyright 2024-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -550,7 +550,7 @@ bool DepthOfField::PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLA
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCoC", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureGaussKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureGaussKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
             RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeCircleOfConfusionBlurX",
                                      VS, PS, ResourceLayout,
@@ -584,7 +584,7 @@ bool DepthOfField::PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLA
             PipelineResourceLayoutDescX ResourceLayout;
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureCoC", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureGaussKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE);
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureGaussKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU);
 
             RenderTech.InitializePSO(pDevice, pStateCache, "DepthOfField::ComputeCircleOfConfusionBlurY",
                                      VS, PS, ResourceLayout,
@@ -654,7 +654,7 @@ bool DepthOfField::PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLA
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "cbDepthOfFieldAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureBokehKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureBokehKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureColorCoCNear", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureColorCoCFar", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureColorCoCNear", Sam_LinearClamp)
@@ -698,7 +698,7 @@ bool DepthOfField::PrepareShadersAndPSO(const PostFXContext& PostFX, FEATURE_FLA
             ResourceLayout
                 .AddVariable(SHADER_TYPE_PIXEL, "cbCameraAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
                 .AddVariable(SHADER_TYPE_PIXEL, "cbDepthOfFieldAttribs", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
-                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureBokehKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE)
+                .AddVariable(SHADER_TYPE_PIXEL, "g_TextureBokehKernel", SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE, SHADER_VARIABLE_FLAG_UNFILTERABLE_FLOAT_TEXTURE_WEBGPU)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureColorCoCNear", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddVariable(SHADER_TYPE_PIXEL, "g_TextureColorCoCFar", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC)
                 .AddImmutableSampler(SHADER_TYPE_PIXEL, "g_TextureColorCoCNear", Sam_LinearClamp)
