@@ -69,6 +69,7 @@ set(SOURCE
     src/Render/Tessera/Passes/RadientTesseraOITAttenuationPass.cpp
     src/Render/Tessera/Passes/RadientTesseraSkyboxPass.cpp
     src/Render/Tessera/Passes/RadientTesseraSurfaceFXPipeline.cpp
+    src/Render/Tessera/Passes/RadientTesseraTransmissionBackgroundPass.cpp
     src/Render/Tessera/RadientTesseraDrawableCache.cpp
     src/Render/Tessera/RadientTesseraFrameHistory.cpp
     src/Render/Tessera/RadientTesseraGeometryRenderer.cpp
@@ -169,6 +170,7 @@ set(INCLUDE
     include/Render/Tessera/Passes/RadientTesseraOITAttenuationPass.hpp
     include/Render/Tessera/Passes/RadientTesseraSkyboxPass.hpp
     include/Render/Tessera/Passes/RadientTesseraSurfaceFXPipeline.hpp
+    include/Render/Tessera/Passes/RadientTesseraTransmissionBackgroundPass.hpp
     include/Render/Tessera/RadientTesseraDrawableCache.hpp
     include/Render/Tessera/RadientTesseraFrameHistory.hpp
     include/Render/Tessera/RadientTesseraGeometryRenderer.hpp

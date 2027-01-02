@@ -21,7 +21,7 @@ intentional language-specific checks and fixture loading.
 | `morph_tests.mjs` | Blob-backed target creation/reflection; every weights method; mesh weight factory; scene morph component and removal |
 | `animation_tests.mjs` | Clip creation/reflection, binding creation/evaluation, every registry method, scene/material/pose/morph destinations, quaternion helpers |
 | `import_tests.mjs` | Scene loading and clip reflection; importer creation, ImportScene, InstantiateScene, ProcessPendingImports; GLTF/OBJ files, relative MTL dependencies and imported animation |
-| `renderer_tests.mjs` | Renderer/view creation and descriptions, render-target size, all view setters, retained scene/target snapshots, texture preview arguments, frame calls, SSAO, SSR and TAA quality profiles and manual overrides |
+| `renderer_tests.mjs` | Renderer/view creation and descriptions, render-target size, all view setters, retained scene/target snapshots, texture preview arguments, frame calls, transmission filtering, SSAO, SSR and TAA quality profiles and manual overrides |
 | `browser/bootstrap_tests.mjs` | Canvas-free WebGPU device attachment with custom resource capacities, worker sizing and preloading, immediate disposal after canvas failure, GPU resource updates before renderer creation, canvas registration and exclusive ownership through final release, texture preview upload outside a frame, headless, single-canvas and multi-canvas presentation, invalid batches, resize, shutdown, and failed-initialization cleanup |
 
 Native callbacks, externally supplied thread pools, importer implementations,

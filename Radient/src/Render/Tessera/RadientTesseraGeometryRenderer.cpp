@@ -630,7 +630,7 @@ RADIENT_STATUS RadientTesseraGeometryRenderer::BeginView(IRenderDevice*         
                          FrameAttribs.DebugView,
                          *pFrameAttribs);
 
-        // CaptureTransmissionBackground generates every mip in the bound view.
+        // Both transmission filters generate every mip in the bound view.
         const ITextureView* pTransmissionBackgroundSRV = Targets.GetTransmissionBackgroundSRV();
         pFrameAttribs->Renderer.TransmissionBufferLastMip =
             pTransmissionBackgroundSRV != nullptr ? static_cast<float>(pTransmissionBackgroundSRV->GetDesc().NumMipLevels - 1) : 0.f;

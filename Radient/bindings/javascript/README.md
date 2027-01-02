@@ -250,6 +250,21 @@ discovered by CMake and run unchanged in Node and a browser. They check public A
 selection, metadata, marshalling, ownership, and a few connected scene operations;
 native tests remain responsible for exhaustive scene behavior.
 
+## Transmission filtering
+
+Views use high-quality filtering by default to reduce shimmer through rough
+glass as the camera moves. For lower GPU cost, select standard filtering with
+`Transmission.Filter` when creating a view or call `SetTransmission` on an
+existing view.
+
+```js
+view.SetTransmission({
+    Filter: api.RADIENT_TRANSMISSION_FILTER.RADIENT_TRANSMISSION_FILTER_STANDARD,
+});
+```
+
+Call `view.SetTransmission({})` to restore the default settings.
+
 ## Post-processing quality profiles
 
 `ApplyRadientSSAOQualitySettings`, `ApplyRadientSSRQualitySettings` and

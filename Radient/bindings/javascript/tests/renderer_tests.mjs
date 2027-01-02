@@ -108,6 +108,20 @@ export function registerTests({test, assert, api, constants, testData, assets}) 
         }
     });
 
+    test("transmission filtering defaults to high quality and can be reset", t => {
+        const {view, snapshot} = fixture(t);
+        const filter = constants.RADIENT_TRANSMISSION_FILTER;
+        const standard = {Filter: filter.RADIENT_TRANSMISSION_FILTER_STANDARD};
+        assert.equal(snapshot().Transmission.Filter, filter.RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY);
+        assert.equal(view.SetTransmission(standard), OK);
+        assert.deepEqual(snapshot().Transmission, standard);
+        assert.equal(view.SetTransmission(standard), NO_CHANGE);
+        assert.equal(view.SetTransmission({Filter: filter.RADIENT_TRANSMISSION_FILTER_COUNT}), INVALID_ARGUMENT);
+        assert.deepEqual(snapshot().Transmission, standard);
+        assert.equal(view.SetTransmission({}), OK);
+        assert.equal(snapshot().Transmission.Filter, filter.RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY);
+    });
+
     test("SSAO quality settings return a copy that supports manual overrides", t => {
         const {view, snapshot} = fixture(t);
         const input = {Enabled: true, EffectRadius: 2, HalfResolution: false};

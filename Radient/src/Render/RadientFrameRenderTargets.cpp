@@ -189,42 +189,48 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientFrameRenderTargets::PrepareTransmissionBackground(IRenderDevice* pDevice)
+RADIENT_STATUS RadientFrameRenderTargets::PrepareTransmissionBackground(IRenderDevice* pDevice, RADIENT_TRANSMISSION_FILTER Filter)
 {
-    if (m_pTransmissionBackground != nullptr)
-        return RADIENT_STATUS_OK;
-
     if (pDevice == nullptr || m_GBuffer[GBUFFER_TARGET_SCENE_COLOR] == nullptr)
         return RADIENT_STATUS_INVALID_OPERATION;
 
-    TextureDesc Desc = m_GBuffer[GBUFFER_TARGET_SCENE_COLOR]->GetDesc();
-    Desc.Name        = "Radient transmission background";
-    Desc.MipLevels   = 0;
-    Desc.MiscFlags   = MISC_TEXTURE_FLAG_GENERATE_MIPS;
-    RefCntAutoPtr<ITexture> pTexture;
-    pDevice->CreateTexture(Desc, nullptr, &pTexture);
-    if (pTexture == nullptr || pTexture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) == nullptr)
-        return RADIENT_STATUS_FAILED;
+    if (!m_pTransmissionBackground)
+    {
+        // Both filters use the same texture and full-chain SRV, even when switching at runtime.
+        TextureDesc Desc = m_GBuffer[GBUFFER_TARGET_SCENE_COLOR]->GetDesc();
+        Desc.Name        = "Radient transmission background";
+        Desc.MipLevels   = 0;
+        Desc.MiscFlags   = MISC_TEXTURE_FLAG_GENERATE_MIPS;
+        RefCntAutoPtr<ITexture> pTexture;
+        pDevice->CreateTexture(Desc, nullptr, &pTexture);
+        if (!pTexture || !pTexture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE))
+            return RADIENT_STATUS_FAILED;
 
-    m_pTransmissionBackground = std::move(pTexture);
+        m_pTransmissionBackground = std::make_unique<PostFXMipChain>(pTexture, nullptr, 0);
+    }
+
+    PostFXMipChain& Background = *m_pTransmissionBackground;
+    const Uint32    MipLevels  = Background.pTexture->GetDesc().MipLevels;
+    if (Filter == RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY && MipLevels > 1 && Background.RTVs.empty())
+    {
+        if (!pDevice->GetDeviceInfo().Features.TextureSubresourceViews)
+        {
+            TextureDesc Desc = Background.pTexture->GetDesc();
+            Desc.Name        = "Radient transmission mip input";
+            Desc.MiscFlags   = MISC_TEXTURE_FLAG_NONE;
+            Desc.BindFlags   = BIND_SHADER_RESOURCE;
+            pDevice->CreateTexture(Desc, nullptr, &Background.pIntermediate);
+            if (!Background.pIntermediate)
+                return RADIENT_STATUS_FAILED;
+        }
+        Background.PrepareViews(MipLevels);
+    }
     return RADIENT_STATUS_OK;
 }
 
 ITextureView* RadientFrameRenderTargets::GetTransmissionBackgroundSRV() const
 {
-    return m_pTransmissionBackground != nullptr ? m_pTransmissionBackground->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) : nullptr;
-}
-
-void RadientFrameRenderTargets::CaptureTransmissionBackground(IDeviceContext* pContext, ITextureView* pColorRTV) const
-{
-    VERIFY_EXPR(pContext != nullptr && pColorRTV != nullptr && m_pTransmissionBackground != nullptr);
-    pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    pContext->CopyTexture(CopyTextureAttribs{pColorRTV->GetTexture(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
-                                             m_pTransmissionBackground, RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
-    if (m_pTransmissionBackground->GetDesc().MipLevels > 1)
-    {
-        pContext->GenerateMips(GetTransmissionBackgroundSRV());
-    }
+    return m_pTransmissionBackground ? m_pTransmissionBackground->GetSRV() : nullptr;
 }
 
 RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const RadientPBRRenderer& Renderer)

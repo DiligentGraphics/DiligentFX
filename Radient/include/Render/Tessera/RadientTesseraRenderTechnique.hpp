@@ -29,6 +29,7 @@
 #include "Render/Tessera/Passes/RadientTesseraGeometryPass.hpp"
 #include "Render/Tessera/Passes/RadientTesseraOITAttenuationPass.hpp"
 #include "Render/Tessera/Passes/RadientTesseraSkyboxPass.hpp"
+#include "Render/Tessera/Passes/RadientTesseraTransmissionBackgroundPass.hpp"
 #include "Render/RadientRenderTechnique.hpp"
 #include "Render/Tessera/RadientTesseraDrawableCache.hpp"
 #include "Render/Tessera/RadientTesseraGeometryRenderer.hpp"
@@ -121,10 +122,11 @@ private:
     RefCntAutoPtr<IThreadPool>             m_pThreadPool;
     RefCntAutoPtr<RadientAssetManagerImpl> m_pAssetManager;
 
-    RadientTesseraGeometryRenderer          m_GeometryRenderer;
-    RadientTesseraSkyboxPass                m_SkyboxPass;
-    RadientTesseraOITAttenuationPass        m_OITAttenuationPass;
-    RadientTesseraCompositionPass::PSOCache m_CompositionPSOs;
+    RadientTesseraGeometryRenderer           m_GeometryRenderer;
+    RadientTesseraSkyboxPass                 m_SkyboxPass;
+    RadientTesseraOITAttenuationPass         m_OITAttenuationPass;
+    RadientTesseraTransmissionBackgroundPass m_TransmissionBackgroundPass;
+    RadientTesseraCompositionPass::PSOCache  m_CompositionPSOs;
 
     bool  m_EnableAsyncPipelineCompilation = true;
     float m_PostFXTransitionDuration       = 1.f;

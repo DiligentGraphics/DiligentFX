@@ -166,6 +166,19 @@ DILIGENT_TYPED_ENUM(RADIENT_SSAO_ALGORITHM, Uint8)
     RADIENT_SSAO_ALGORITHM_COUNT
 };
 
+/// Filtering applied to the scene seen through transmissive materials.
+DILIGENT_TYPED_ENUM(RADIENT_TRANSMISSION_FILTER, Uint8)
+{
+    /// Standard filtering for lower GPU cost.
+    RADIENT_TRANSMISSION_FILTER_STANDARD = 0,
+
+    /// Reduces shimmer through rough transmissive surfaces during camera motion.
+    RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY,
+
+    /// Number of selectable transmission filters.
+    RADIENT_TRANSMISSION_FILTER_COUNT
+};
+
 /// Skybox source.
 DILIGENT_TYPED_ENUM(RADIENT_SKYBOX_SOURCE, Uint8)
 {
@@ -567,6 +580,26 @@ struct RadientDepthOfFieldDesc
 };
 typedef struct RadientDepthOfFieldDesc RadientDepthOfFieldDesc;
 
+/// Per-view transmission settings.
+struct RadientTransmissionDesc
+{
+    /// Controls how the background is filtered for rough transmission.
+    RADIENT_TRANSMISSION_FILTER Filter DEFAULT_INITIALIZER(RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY);
+
+#if DILIGENT_CPP_INTERFACE
+    constexpr bool operator==(const RadientTransmissionDesc& Rhs) const
+    {
+        return Filter == Rhs.Filter;
+    }
+
+    constexpr bool operator!=(const RadientTransmissionDesc& Rhs) const
+    {
+        return !(*this == Rhs);
+    }
+#endif
+};
+typedef struct RadientTransmissionDesc RadientTransmissionDesc;
+
 /// Skybox description.
 struct RadientSkyboxDesc
 {
@@ -783,6 +816,9 @@ struct RadientViewDesc
     /// Depth-of-field settings.
     RadientDepthOfFieldDesc DepthOfField DEFAULT_INITIALIZER({});
 
+    /// Transmission settings.
+    RadientTransmissionDesc Transmission DEFAULT_INITIALIZER({});
+
     /// Coordinate grid settings.
     RadientGridDesc Grid DEFAULT_INITIALIZER({});
 
@@ -872,6 +908,10 @@ DILIGENT_BEGIN_INTERFACE(IRadientView, IObject)
     VIRTUAL RADIENT_STATUS METHOD(SetDepthOfField)(THIS_
                                                    const RadientDepthOfFieldDesc REF DepthOfField) PURE;
 
+    /// Replaces the transmission settings for this view.
+    VIRTUAL RADIENT_STATUS METHOD(SetTransmission)(THIS_
+                                                   const RadientTransmissionDesc REF Transmission) PURE;
+
     /// Replaces the coordinate grid settings for this view.
     VIRTUAL RADIENT_STATUS METHOD(SetGrid)(THIS_
                                            const RadientGridDesc REF Grid) PURE;
@@ -928,6 +968,7 @@ DILIGENT_END_INTERFACE
 #    define IRadientView_SetSSAO(This, ...)           CALL_IFACE_METHOD(RadientView, SetSSAO,         This, __VA_ARGS__)
 #    define IRadientView_SetSSR(This, ...)            CALL_IFACE_METHOD(RadientView, SetSSR,          This, __VA_ARGS__)
 #    define IRadientView_SetDepthOfField(This, ...)   CALL_IFACE_METHOD(RadientView, SetDepthOfField, This, __VA_ARGS__)
+#    define IRadientView_SetTransmission(This, ...)   CALL_IFACE_METHOD(RadientView, SetTransmission, This, __VA_ARGS__)
 #    define IRadientView_SetGrid(This, ...)           CALL_IFACE_METHOD(RadientView, SetGrid,         This, __VA_ARGS__)
 
 #endif

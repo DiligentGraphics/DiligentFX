@@ -133,6 +133,19 @@ public final class RendererTest {
             }
         });
 
+        run("transmission filtering defaults to high quality and can be reset", () -> {
+            try (RendererFixture f = new RendererFixture()) {
+                RadientTransmissionDesc transmission = new RadientTransmissionDesc();
+                equal(RADIENT_TRANSMISSION_FILTER.RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY, transmission.Filter);
+                descriptorEqual(transmission, f.snapshot().Transmission);
+                transmission.Filter = RADIENT_TRANSMISSION_FILTER.RADIENT_TRANSMISSION_FILTER_STANDARD;
+                effect(transmission, f.view::SetTransmission,
+                    () -> descriptorEqual(transmission, f.snapshot().Transmission));
+                ok(f.view.SetTransmission(new RadientTransmissionDesc()));
+                equal(RADIENT_TRANSMISSION_FILTER.RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY, f.snapshot().Transmission.Filter);
+            }
+        });
+
         run("SSAO quality settings return a copy that supports manual overrides", () -> {
             try (RendererFixture f = new RendererFixture()) {
                 RadientSSAODesc input = new RadientSSAODesc();

@@ -28,10 +28,13 @@
 
 #include "RadientRenderTarget.h"
 #include "RadientTypes.h"
+#include "RadientView.h"
 #include "PBR_Renderer.hpp"
+#include "PostFXMipChain.hpp"
 #include "RefCntAutoPtr.hpp"
 
 #include <array>
+#include <memory>
 
 namespace Diligent
 {
@@ -61,13 +64,10 @@ public:
     RADIENT_STATUS Prepare(IRenderDevice* pDevice, IRadientRenderTarget& Target);
 
     /// Allocates the mipmapped HDR background on demand after Prepare().
-    RADIENT_STATUS PrepareTransmissionBackground(IRenderDevice* pDevice);
-    void           ReleaseTransmissionBackground() { m_pTransmissionBackground.Release(); }
-    ITextureView*  GetTransmissionBackgroundSRV() const;
-
-    /// Capture the active HDR target after surface effects and before drawing glass.
-    /// Leaves the render targets unbound.
-    void CaptureTransmissionBackground(IDeviceContext* pContext, ITextureView* pColorRTV) const;
+    RADIENT_STATUS        PrepareTransmissionBackground(IRenderDevice* pDevice, RADIENT_TRANSMISSION_FILTER Filter);
+    void                  ReleaseTransmissionBackground() { m_pTransmissionBackground.reset(); }
+    const PostFXMipChain* GetTransmissionBackground() const { return m_pTransmissionBackground.get(); }
+    ITextureView*         GetTransmissionBackgroundSRV() const;
 
     /// Allocates OIT resources on demand after Prepare(), using the view's PBR renderer.
     RADIENT_STATUS                    PrepareOIT(const RadientPBRRenderer& Renderer);
@@ -102,7 +102,7 @@ private:
 
     std::array<RefCntAutoPtr<ITexture>, GBUFFER_TARGET_COUNT> m_GBuffer;
     std::array<RefCntAutoPtr<ITexture>, 2>                    m_Depth;
-    RefCntAutoPtr<ITexture>                                   m_pTransmissionBackground;
+    std::unique_ptr<PostFXMipChain>                           m_pTransmissionBackground;
 
     PBR_Renderer::OITResources                           m_OIT;
     RefCntAutoPtr<IShaderResourceBinding>                m_pClearOITLayersSRB;

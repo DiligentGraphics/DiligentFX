@@ -1,0 +1,28 @@
+#include "FullScreenTriangleVSOutput.fxh"
+#include "PostFX_Common.fxh"
+
+Texture2D<float4> g_Background;
+SamplerState      g_Background_sampler;
+
+float4 DownsampleTransmissionPS(in FullScreenTriangleVSOutput VSOut) : SV_Target
+{
+    int2 Dimensions;
+    g_Background.GetDimensions(Dimensions.x, Dimensions.y);
+
+#if SUPPORTED_SHADER_SRV
+    int Mip = 0;
+#else
+    // Without per-mip views, the full chain is bound and the vertex ID selects the source level.
+    int Mip    = int(VSOut.uInstID);
+    Dimensions = GetMipDimensions(Dimensions, Mip);
+#endif
+    float2 UV = NormalizedDeviceXYToTexUV(VSOut.f2NormalizedXY);
+
+    // At 2:1 reduction, bilinear samples at +/-0.75 texels give [1, 3, 3, 1] / 8
+    // along each axis, suppressing shimmer as fine details move across the mip grid.
+    float2 Offset = 0.75 / float2(Dimensions);
+    return 0.25 * (g_Background.SampleLevel(g_Background_sampler, UV + Offset, Mip) +
+                   g_Background.SampleLevel(g_Background_sampler, UV - Offset, Mip) +
+                   g_Background.SampleLevel(g_Background_sampler, UV + float2(Offset.x, -Offset.y), Mip) +
+                   g_Background.SampleLevel(g_Background_sampler, UV + float2(-Offset.x, Offset.y), Mip));
+}

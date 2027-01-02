@@ -1,5 +1,5 @@
 ﻿/*
- *  Copyright 2024-2026 Diligent Graphics LLC
+ *  Copyright 2024-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -136,6 +136,16 @@ void main()
 } // namespace GLSL
 
 
+PostFXContext::SupportedDeviceFeatures PostFXContext::QuerySupportedFeatures(const RenderDeviceInfo& DeviceInfo)
+{
+    SupportedDeviceFeatures Features;
+    Features.TransitionSubresources  = DeviceInfo.Type == RENDER_DEVICE_TYPE_D3D12 || DeviceInfo.Type == RENDER_DEVICE_TYPE_VULKAN;
+    Features.TextureSubresourceViews = DeviceInfo.Features.TextureSubresourceViews;
+    Features.CopyDepthToColor        = DeviceInfo.IsD3DDevice();
+    Features.ShaderBaseVertexOffset  = !DeviceInfo.IsD3DDevice();
+    return Features;
+}
+
 PostFXContext::PostFXContext(const CreateInfo& CI) :
     m_pDevice{CI.pDevice},
     m_pStateCache{CI.pStateCache},
@@ -148,10 +158,7 @@ PostFXContext::PostFXContext(const CreateInfo& CI) :
     DEV_CHECK_ERR(m_pDevice != nullptr, "CI.pDevice must not be null");
     const RenderDeviceInfo& DeviceInfo = m_pDevice->GetDeviceInfo();
 
-    m_SupportedFeatures.TransitionSubresources  = DeviceInfo.Type == RENDER_DEVICE_TYPE_D3D12 || DeviceInfo.Type == RENDER_DEVICE_TYPE_VULKAN;
-    m_SupportedFeatures.TextureSubresourceViews = DeviceInfo.Features.TextureSubresourceViews;
-    m_SupportedFeatures.CopyDepthToColor        = DeviceInfo.IsD3DDevice();
-    m_SupportedFeatures.ShaderBaseVertexOffset  = !DeviceInfo.IsD3DDevice();
+    m_SupportedFeatures = QuerySupportedFeatures(DeviceInfo);
 
     const RenderDeviceWithCache_N Device{m_pDevice, m_pStateCache};
     const bool                    IsGL = DeviceInfo.IsGLDevice();

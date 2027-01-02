@@ -240,9 +240,11 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         RadientPBRRenderer::UsesTransmissionBackground(DebugView) && pSceneState->DrawableCache.HasVisibleTransmission();
     if (ViewState.CaptureTransmissionBackground)
     {
-        const RADIENT_STATUS Status = ViewState.FrameTargets.PrepareTransmissionBackground(Context.pDevice);
-        if (Status != RADIENT_STATUS_OK)
+        const RADIENT_STATUS Status = m_TransmissionBackgroundPass.Prepare(
+            Context, ViewState.FrameTargets, ViewDesc.Transmission.Filter, m_EnableAsyncPipelineCompilation);
+        if (RADIENT_FAILED(Status))
             return Status;
+        FrameStatus = CombineDependencyStatus(FrameStatus, Status);
     }
     else if (!pSceneState->DrawableCache.HasTransmission() && ViewState.FrameTargets.GetTransmissionBackgroundSRV() != nullptr)
     {
@@ -467,7 +469,11 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
             pColorRTV = ViewState.FrameTargets.GetSceneColorRTV();
         }
         if (ViewState.CaptureTransmissionBackground)
-            ViewState.FrameTargets.CaptureTransmissionBackground(Context.pContext, pColorRTV);
+        {
+            m_TransmissionBackgroundPass.Execute(Context.pContext, pColorRTV,
+                                                 *ViewState.FrameTargets.GetTransmissionBackground(),
+                                                 pView->GetDesc().Transmission.Filter);
+        }
     }
 
     bool DepthAndMotionChanged = false;

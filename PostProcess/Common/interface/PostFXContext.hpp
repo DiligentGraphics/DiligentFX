@@ -1,5 +1,5 @@
 /*
- *  Copyright 2024-2026 Diligent Graphics LLC
+ *  Copyright 2024-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -195,6 +195,9 @@ public:
 
     /// Returns the shared shader and pipeline cache, or null if caching is disabled.
     IRenderStateCache* GetStateCache() const { return m_pStateCache; }
+
+    /// Returns the features available to passes that run independently of a PostFX context.
+    static SupportedDeviceFeatures QuerySupportedFeatures(const RenderDeviceInfo& DeviceInfo);
 
     const SupportedDeviceFeatures& GetSupportedFeatures() const
     {

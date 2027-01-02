@@ -31,6 +31,7 @@ void RadientViewHeader_C_TestMacros(IRadientView* pView)
     const RadientViewDesc*          pDesc                = IRadientView_GetDesc(pView);
     RadientFloat4                   ClearColor           = {0};
     RadientEnvironmentDesc          Environment          = {0};
+    RadientTransmissionDesc         Transmission         = {RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY};
     RadientToneMappingDesc          ToneMapping          = {0};
     RadientBloomDesc                Bloom                = {0};
     RadientTemporalAntiAliasingDesc TemporalAntiAliasing = {0};
@@ -47,6 +48,7 @@ void RadientViewHeader_C_TestMacros(IRadientView* pView)
     Status = IRadientView_SetDebugVisualization(pView, RADIENT_DEBUG_VISUALIZATION_BASE_COLOR);
     Status = IRadientView_SetIBLEnabled(pView, True);
     Status = IRadientView_SetEnvironment(pView, &Environment);
+    Status = IRadientView_SetTransmission(pView, &Transmission);
     Status = IRadientView_SetToneMapping(pView, &ToneMapping);
     Status = IRadientView_SetBloom(pView, &Bloom);
     Status = Diligent_ApplyRadientTAAQualitySettings(RADIENT_QUALITY_PROFILE_BALANCED, &TemporalAntiAliasing);

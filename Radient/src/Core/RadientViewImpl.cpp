@@ -145,6 +145,11 @@ bool IsValidDepthOfField(const RadientDepthOfFieldDesc& DepthOfField)
         DepthOfField.BokehKernelRingDensity <= 7;
 }
 
+bool IsValidTransmission(const RadientTransmissionDesc& Transmission)
+{
+    return Transmission.Filter < RADIENT_TRANSMISSION_FILTER_COUNT;
+}
+
 bool IsValidGrid(const RadientGridDesc& Grid)
 {
     // Even disabled settings must compare equal when resubmitted to SetGrid().
@@ -211,6 +216,7 @@ RefCntAutoPtr<IRadientView> RadientViewImpl::Create(const RadientViewDesc& Desc,
         !IsValidSSAO(Desc.SSAO) ||
         !IsValidSSR(Desc.SSR) ||
         !IsValidDepthOfField(Desc.DepthOfField) ||
+        !IsValidTransmission(Desc.Transmission) ||
         !IsValidGrid(Desc.Grid) ||
         !IsValidSelectionOutline(Desc.SelectionOutline))
         return {};
@@ -382,6 +388,18 @@ RADIENT_STATUS RadientViewImpl::SetDepthOfField(const RadientDepthOfFieldDesc& D
         return RADIENT_STATUS_NO_CHANGE;
 
     m_Desc.DepthOfField = DepthOfField;
+    return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientViewImpl::SetTransmission(const RadientTransmissionDesc& Transmission)
+{
+    if (!IsValidTransmission(Transmission))
+        return RADIENT_STATUS_INVALID_ARGUMENT;
+
+    if (m_Desc.Transmission == Transmission)
+        return RADIENT_STATUS_NO_CHANGE;
+
+    m_Desc.Transmission = Transmission;
     return RADIENT_STATUS_OK;
 }
 

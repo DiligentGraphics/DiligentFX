@@ -159,6 +159,20 @@ if (antiAliasing.returnValue == RADIENT_STATUS.RADIENT_STATUS_OK) {
 }
 ```
 
+## Transmission filtering
+
+Views use high-quality filtering by default to reduce shimmer through rough
+glass as the camera moves. To use standard filtering, set `Transmission.Filter`
+when creating a view or call `SetTransmission` on an existing view.
+
+```java
+var transmission = new RadientTransmissionDesc();
+transmission.Filter = RADIENT_TRANSMISSION_FILTER.RADIENT_TRANSMISSION_FILTER_STANDARD;
+view.SetTransmission(transmission);
+```
+
+Call `view.SetTransmission(new RadientTransmissionDesc())` to restore the default settings.
+
 ## Scene instantiation
 
 `ImportSceneWithInfo()` and `InstantiateSceneWithInfo()` return an owned

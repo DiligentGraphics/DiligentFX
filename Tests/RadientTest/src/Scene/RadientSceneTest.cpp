@@ -2133,6 +2133,43 @@ TEST(RadientRendererTest, CreateView)
     EXPECT_EQ(pView->SetDepthOfField(DepthOfField), RADIENT_STATUS_NO_CHANGE);
 }
 
+TEST(RadientRendererTest, ViewTransmissionFilter)
+{
+    RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();
+    ASSERT_NE(pEngine, nullptr);
+
+    RefCntAutoPtr<IRadientRenderer> pRenderer = CreateTestRenderer(*pEngine);
+    ASSERT_NE(pRenderer, nullptr);
+
+    RefCntAutoPtr<IRadientView> pView;
+    ASSERT_EQ(pRenderer->CreateView({}, &pView), RADIENT_STATUS_OK);
+    ASSERT_NE(pView, nullptr);
+    EXPECT_EQ(pView->GetDesc().Transmission.Filter, RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY);
+
+    RadientViewDesc Desc{};
+    Desc.Transmission.Filter = RADIENT_TRANSMISSION_FILTER_STANDARD;
+    RefCntAutoPtr<IRadientView> pOtherView;
+    ASSERT_EQ(pRenderer->CreateView(Desc, &pOtherView), RADIENT_STATUS_OK);
+    ASSERT_NE(pOtherView, nullptr);
+    EXPECT_EQ(pOtherView->GetDesc().Transmission.Filter, RADIENT_TRANSMISSION_FILTER_STANDARD);
+
+    EXPECT_EQ(pView->SetTransmission(Desc.Transmission), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().Transmission.Filter, RADIENT_TRANSMISSION_FILTER_STANDARD);
+    EXPECT_EQ(pView->SetTransmission(Desc.Transmission), RADIENT_STATUS_NO_CHANGE);
+
+    Desc.Transmission.Filter = RADIENT_TRANSMISSION_FILTER_COUNT;
+    EXPECT_EQ(pView->SetTransmission(Desc.Transmission), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pView->GetDesc().Transmission.Filter, RADIENT_TRANSMISSION_FILTER_STANDARD);
+
+    RefCntAutoPtr<IRadientView> pInvalidView;
+    EXPECT_EQ(pRenderer->CreateView(Desc, &pInvalidView), RADIENT_STATUS_INVALID_ARGUMENT);
+    EXPECT_EQ(pInvalidView, nullptr);
+
+    EXPECT_EQ(pView->SetTransmission({}), RADIENT_STATUS_OK);
+    EXPECT_EQ(pView->GetDesc().Transmission.Filter, RADIENT_TRANSMISSION_FILTER_HIGH_QUALITY);
+    EXPECT_EQ(pOtherView->GetDesc().Transmission.Filter, RADIENT_TRANSMISSION_FILTER_STANDARD);
+}
+
 TEST(RadientRendererTest, RejectsInvalidDebugVisualization)
 {
     RefCntAutoPtr<IRadientEngine> pEngine = CreateTestEngine();

@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -85,12 +85,10 @@ void GenerateMips(IDeviceContext*                               pContext,
                   Uint32                                        MipLevels,
                   const MipTarget (&Targets)[NumTargets])
 {
-    bool ReuseMipZero = false;
     for (const MipTarget& Target : Targets)
     {
         VERIFY_EXPR(Target.pSource != nullptr);
         MipLevels = std::min(MipLevels, static_cast<Uint32>(Target.Chain.RTVs.size()));
-        ReuseMipZero |= Target.ReuseMipZero;
     }
     if (MipLevels == 0)
         return;
@@ -136,8 +134,9 @@ void GenerateMips(IDeviceContext*                               pContext,
             Detail::TransitionMips(pContext, Targets, RESOURCE_STATE_RENDER_TARGET, RESOURCE_STATE_SHADER_RESOURCE, Mip - 1, 1);
         }
 
-        // On D3D11 the skipped mip-zero copy would have unbound the full-pyramid SRV.
-        const bool UnbindSRV = ReuseMipZero && Mip == 1 && !Features.TransitionSubresources;
+        // On D3D11, copying mip zero can leave a full-chain SRV bound. Unbind it
+        // before the first draw, then rely on the non-overlapping per-mip views.
+        const bool UnbindSRV = Mip == 1 && !Features.TransitionSubresources;
         pContext->SetRenderTargets(NumTargets, pRTVs, nullptr, UnbindSRV ? RESOURCE_STATE_TRANSITION_MODE_TRANSITION : TransitionMode);
         pContext->SetPipelineState(Filter.PSO);
         pContext->CommitShaderResources(Filter.SRB, TransitionMode);
