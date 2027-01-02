@@ -230,7 +230,8 @@ public:
         return m_DrawLists.GetDrawList(Type);
     }
 
-    bool HasVisibleTransmission() const noexcept;
+    bool HasTransmission() const noexcept { return !m_TransmissiveDrawables.empty(); }
+    bool HasVisibleTransmission() const noexcept { return m_HasVisibleTransmission; }
 
     /// Changes accumulate across scene and material synchronization until consumed.
     const std::vector<RadientDrawableChange>& GetDrawableChanges() const
@@ -421,6 +422,7 @@ private:
     void RemoveDrawableFromDrawList(RadientDrawableID DrawableID);
     void AttachDrawableMaterial(RadientDrawableID DrawableID);
     void DetachDrawableMaterial(RadientDrawableID DrawableID);
+    bool FindVisibleTransmission() const noexcept;
     void RemoveRenderableDrawables(RenderableRecord& Record);
     void AddPendingResolution(RadientEntityID Entity, RenderableRecord& Record);
     void RecordDrawableChange(RadientDrawableID DrawableID, RadientDrawableChangeType Type);
@@ -470,9 +472,10 @@ private:
     MaterialDrawablesMap m_MaterialDrawables;
     Uint64               m_MaterialRenderStateRevision = 0;
 
-    // Transmission can be used with any alpha mode. Track only its candidates
-    // so visibility changes don't require scanning every draw list.
+    // Membership determines resource lifetime. Visibility determines whether to capture this frame.
     absl::flat_hash_set<const RadientDrawableSlot*> m_TransmissiveDrawables;
+    bool                                            m_TransmissionMembershipChanged = false;
+    bool                                            m_HasVisibleTransmission        = false;
 
     // Geometry passes cache pointers to drawable slots; deque keeps existing slot
     // addresses stable when new drawable IDs append more slots.

@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -101,6 +101,7 @@ private:
         RadientFrameRenderTargets   FrameTargets;
         RadientTesseraFrameHistory  FrameHistory;
         RadientTesseraPostFX        PostFX;
+        bool                        CaptureTransmissionBackground = false;
     };
 
     SceneRenderState* FindSceneRenderState(const IRadientScene* pScene);

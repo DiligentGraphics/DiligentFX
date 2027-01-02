@@ -3480,27 +3480,66 @@ TEST(RadientTesseraDrawableCacheTest, TransmissionBackgroundFollowsVisibleMateri
         ASSERT_EQ(MeshProvider.SyncScene(Cache, *pScene), RADIENT_STATUS_OK);
         pScene->ClearPendingRenderChanges();
     };
-    const RadientEntityID Entity = AddRenderableEntity(*pWriter, pMesh);
+    const RadientEntityID Parent = AddRenderableEntity(*pWriter, pMesh);
+    const RadientEntityID Child  = AddRenderableEntity(*pWriter, pMesh, Parent);
     Sync();
+    EXPECT_FALSE(Cache.HasTransmission());
     EXPECT_FALSE(Cache.HasVisibleTransmission());
 
     const RadientMaterialBinding Binding{0, pGlass};
-    ASSERT_EQ(pWriter->SetMaterialBindings(Entity, {&Binding, 1}), RADIENT_STATUS_OK);
+    MeshProvider.SetMeshStatus(pMesh, RADIENT_STATUS_PENDING);
+    ASSERT_EQ(pWriter->SetMaterialBindings(Child, {&Binding, 1}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_FALSE(Cache.HasTransmission());
+    EXPECT_FALSE(Cache.HasVisibleTransmission());
+
+    // The pending binding can become ready without another scene edit.
+    MeshProvider.SetMeshStatus(pMesh, RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_TRUE(Cache.HasTransmission());
+    EXPECT_TRUE(Cache.HasVisibleTransmission());
+
+    // Visibility inherited from a parent can change without rebuilding the draw lists.
+    for (const Bool Visible : {False, True, False, True})
+    {
+        ASSERT_EQ(pWriter->SetEntityOwnVisibility(Parent, Visible), RADIENT_STATUS_OK);
+        ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+        Sync();
+        EXPECT_TRUE(Cache.HasTransmission());
+        EXPECT_EQ(Cache.HasVisibleTransmission(), Visible);
+    }
+
+    ASSERT_EQ(pWriter->SetEntityOwnVisibility(Child, False), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_TRUE(Cache.HasTransmission());
+    EXPECT_FALSE(Cache.HasVisibleTransmission());
+
+    // Moving the same material to a visible entity preserves the count and visibility revision.
+    ASSERT_EQ(pWriter->SetMaterialBindings(Child, {}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMaterialBindings(Parent, {&Binding, 1}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_TRUE(Cache.HasTransmission());
+    EXPECT_TRUE(Cache.HasVisibleTransmission());
+
+    // Removing the visible instance must leave the hidden instance of the same material tracked.
+    ASSERT_EQ(pWriter->SetMaterialBindings(Child, {&Binding, 1}), RADIENT_STATUS_OK);
     ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
     Sync();
     EXPECT_TRUE(Cache.HasVisibleTransmission());
 
-    for (const Bool Visible : {False, True})
-    {
-        ASSERT_EQ(pWriter->SetEntityOwnVisibility(Entity, Visible), RADIENT_STATUS_OK);
-        ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
-        Sync();
-        EXPECT_EQ(Cache.HasVisibleTransmission(), Visible);
-    }
-
-    ASSERT_EQ(pWriter->SetMaterialBindings(Entity, {}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->SetMaterialBindings(Parent, {}), RADIENT_STATUS_OK);
     ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
     Sync();
+    EXPECT_TRUE(Cache.HasTransmission());
+    EXPECT_FALSE(Cache.HasVisibleTransmission());
+
+    ASSERT_EQ(pWriter->DestroyEntity(Child), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_FALSE(Cache.HasTransmission());
     EXPECT_FALSE(Cache.HasVisibleTransmission());
 }
 

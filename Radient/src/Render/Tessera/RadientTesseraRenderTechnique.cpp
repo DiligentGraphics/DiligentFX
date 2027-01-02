@@ -234,16 +234,17 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         FrameStatus = CombineDependencyStatus(FrameStatus, ViewStatus);
     }
 
-    const PBR_Renderer::DebugViewType DebugView                   = RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization);
-    const bool                        NeedsTransmissionBackground = pPBRRenderer->GetSettings().EnableTransmission &&
+    // Capture only for visible glass, but keep the texture and frame SRBs while it is hidden.
+    const PBR_Renderer::DebugViewType DebugView = RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization);
+    ViewState.CaptureTransmissionBackground     = pPBRRenderer->GetSettings().EnableTransmission &&
         RadientPBRRenderer::UsesTransmissionBackground(DebugView) && pSceneState->DrawableCache.HasVisibleTransmission();
-    if (NeedsTransmissionBackground)
+    if (ViewState.CaptureTransmissionBackground)
     {
         const RADIENT_STATUS Status = ViewState.FrameTargets.PrepareTransmissionBackground(Context.pDevice);
         if (Status != RADIENT_STATUS_OK)
             return Status;
     }
-    else if (ViewState.FrameTargets.GetTransmissionBackgroundSRV() != nullptr)
+    else if (!pSceneState->DrawableCache.HasTransmission() && ViewState.FrameTargets.GetTransmissionBackgroundSRV() != nullptr)
     {
         pPBRRenderer->RemoveFrameSRBs(pView->GetIBLResources());
         ViewState.FrameTargets.ReleaseTransmissionBackground();
@@ -257,7 +258,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         *pPBRRenderer,
         ViewState.FrameHistory.GetFrameIndex(),
         m_PostFXTransitionDuration,
-        HasTransparentDrawables || NeedsTransmissionBackground);
+        HasTransparentDrawables || ViewState.CaptureTransmissionBackground);
     if (RADIENT_FAILED(PostFXStatus))
         return PostFXStatus;
     FrameStatus = CombineDependencyStatus(FrameStatus, PostFXStatus);
@@ -453,20 +454,18 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return FrameStatus;
 
-    const bool    HasTransparentDrawables       = !SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
-    const bool    CaptureTransmissionBackground = ViewState.FrameTargets.GetTransmissionBackgroundSRV() != nullptr;
-    ITextureView* pColorRTV                     = nullptr;
-    if (CaptureTransmissionBackground || HasTransparentDrawables)
+    const bool    HasTransparentDrawables = !SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
+    ITextureView* pColorRTV               = nullptr;
+    if (ViewState.CaptureTransmissionBackground || HasTransparentDrawables)
     {
         pColorRTV = ViewState.PostFX.GetComposedColorRTV();
         if (pColorRTV == nullptr)
         {
             pColorRTV = ViewState.FrameTargets.GetSceneColorRTV();
         }
+        if (ViewState.CaptureTransmissionBackground)
+            ViewState.FrameTargets.CaptureTransmissionBackground(Context.pContext, pColorRTV);
     }
-
-    if (CaptureTransmissionBackground)
-        ViewState.FrameTargets.CaptureTransmissionBackground(Context.pContext, pColorRTV);
 
     bool DepthAndMotionChanged = false;
     if (HasTransparentDrawables)

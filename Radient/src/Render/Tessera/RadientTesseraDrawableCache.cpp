@@ -49,6 +49,11 @@ size_t RadientTesseraDrawableCache::SkinDataKey::Hasher::operator()(const SkinDa
 namespace
 {
 
+bool UsesTransmission(const RadientTesseraMaterialData& Material) noexcept
+{
+    return (Material.GetMaterialPSOFlags() & PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION) != 0;
+}
+
 RadientDrawListType GetDrawListType(const RadientTesseraMaterialData& Material) noexcept
 {
     switch (Material.GetSurfaceMode())
@@ -234,11 +239,17 @@ RADIENT_STATUS RadientTesseraDrawableCache::SyncScene(
             });
     }
 
-    // A pending mesh can acquire its first morph state without a scene edit.
-    if (m_DeformationAttachmentsChanged || m_SceneRevisions.Visibility != SceneRevisions.Visibility)
+    // Pending meshes can become drawable without a scene edit.
+    const bool VisibilityChanged = m_SceneRevisions.Visibility != SceneRevisions.Visibility;
+    if (m_DeformationAttachmentsChanged || VisibilityChanged)
     {
         RebuildVisibleDeformationDataLists();
         m_DeformationAttachmentsChanged = false;
+    }
+    if (m_TransmissionMembershipChanged || VisibilityChanged)
+    {
+        m_HasVisibleTransmission        = HasTransmission() && FindVisibleTransmission();
+        m_TransmissionMembershipChanged = false;
     }
 
     m_SceneRevisions = SceneRevisions;
@@ -897,7 +908,7 @@ void RadientTesseraDrawableCache::RemoveDrawableFromDrawList(RadientDrawableID D
     Slot.DrawListIndex = RadientDrawableSlot::InvalidDrawListIndex;
 }
 
-bool RadientTesseraDrawableCache::HasVisibleTransmission() const noexcept
+bool RadientTesseraDrawableCache::FindVisibleTransmission() const noexcept
 {
     return std::any_of(m_TransmissiveDrawables.begin(), m_TransmissiveDrawables.end(), [](const RadientDrawableSlot* pSlot) {
         return pSlot->pWorldMatrix != nullptr && pSlot->pEffectiveVisible != nullptr && *pSlot->pEffectiveVisible && pSlot->ElementCount != 0;
@@ -913,15 +924,21 @@ void RadientTesseraDrawableCache::AttachDrawableMaterial(RadientDrawableID Drawa
     Slot.MaterialDrawableIndex = Dependents.DrawableIDs.size();
     Dependents.DrawableIDs.push_back(DrawableID);
 
-    if (Slot.MaterialData->GetMaterialPSOFlags() & PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION)
+    if (UsesTransmission(*Slot.MaterialData))
+    {
         m_TransmissiveDrawables.insert(&Slot);
+        m_TransmissionMembershipChanged = true;
+    }
 }
 
 void RadientTesseraDrawableCache::DetachDrawableMaterial(RadientDrawableID DrawableID)
 {
     RadientDrawableSlot& Slot = m_DrawableSlots[DrawableID];
-    if (Slot.MaterialData->GetMaterialPSOFlags() & PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION)
+    if (UsesTransmission(*Slot.MaterialData))
+    {
         m_TransmissiveDrawables.erase(&Slot);
+        m_TransmissionMembershipChanged = true;
+    }
 
     const auto Entry = m_MaterialDrawables.find(Slot.MaterialData.Get());
     VERIFY_EXPR(Entry != m_MaterialDrawables.end());

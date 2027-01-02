@@ -147,7 +147,10 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     else
     {
         m_SurfaceCompositionPass.ReleaseBindings();
-        m_SurfaceCompositionPass.ReleaseHDRTarget();
+
+        // Keep the HDR target across visibility changes while the transmission background is retained.
+        if (!m_SurfacePipeline.IsEnabled() || FrameTargets.GetTransmissionBackgroundSRV() == nullptr)
+            m_SurfaceCompositionPass.ReleaseHDRTarget();
     }
 
     if (pImageColorSRV != nullptr)
