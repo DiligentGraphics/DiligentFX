@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -34,13 +34,14 @@ namespace Diligent
 // Shared by standard-material shader-data packing and Tessera's shader settings.
 // These capabilities are fixed for all Radient renderers. Definitions retain all
 // declared parameters, but only supported features and textures are packed.
-// Transmission and volume are ignored until Tessera supports their rendering.
 static constexpr PBR_Renderer::PSO_FLAGS RadientMaterialPSOFlags =
     PBR_Renderer::PSO_FLAG_DEFAULT_TEXTURES |
     PBR_Renderer::PSO_FLAG_ALL_CLEAR_COAT |
     PBR_Renderer::PSO_FLAG_ALL_SHEEN |
     PBR_Renderer::PSO_FLAG_ALL_SPECULAR |
     PBR_Renderer::PSO_FLAG_ALL_ANISOTROPY |
-    PBR_Renderer::PSO_FLAG_ALL_IRIDESCENCE;
+    PBR_Renderer::PSO_FLAG_ALL_IRIDESCENCE |
+    PBR_Renderer::PSO_FLAG_ALL_TRANSMISSION |
+    PBR_Renderer::PSO_FLAG_ALL_VOLUME;
 
 } // namespace Diligent

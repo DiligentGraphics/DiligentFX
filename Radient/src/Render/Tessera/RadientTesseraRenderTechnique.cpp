@@ -258,7 +258,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         *pPBRRenderer,
         ViewState.FrameHistory.GetFrameIndex(),
         m_PostFXTransitionDuration,
-        HasTransparentDrawables || ViewState.CaptureTransmissionBackground);
+        HasTransparentDrawables || pSceneState->DrawableCache.HasVisibleTransmission());
     if (RADIENT_FAILED(PostFXStatus))
         return PostFXStatus;
     FrameStatus = CombineDependencyStatus(FrameStatus, PostFXStatus);
@@ -454,9 +454,12 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return FrameStatus;
 
-    const bool    HasTransparentDrawables = !SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
-    ITextureView* pColorRTV               = nullptr;
-    if (ViewState.CaptureTransmissionBackground || HasTransparentDrawables)
+    const bool HasTransparentDrawables  = !SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
+    const bool HasTransmissiveDrawables = SceneState.DrawableCache.HasVisibleTransmission() &&
+        (!SceneState.DrawableCache.GetDrawList(RadientDrawListType::TransmissiveOpaque).IsEmpty() ||
+         !SceneState.DrawableCache.GetDrawList(RadientDrawListType::TransmissiveMasked).IsEmpty());
+    ITextureView* pColorRTV = nullptr;
+    if (HasTransmissiveDrawables || HasTransparentDrawables)
     {
         pColorRTV = ViewState.PostFX.GetComposedColorRTV();
         if (pColorRTV == nullptr)
@@ -468,6 +471,19 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
     }
 
     bool DepthAndMotionChanged = false;
+    // Glass writes foreground depth before alpha blending or OIT layer collection.
+    // Debug views still draw these surfaces even when they skip the background capture.
+    if (HasTransmissiveDrawables)
+    {
+        const RADIENT_STATUS Status = ViewState.FrameTargets.BindColorAndDepth(Context.pContext, pColorRTV, true);
+        if (Status != RADIENT_STATUS_OK)
+            return CombineDependencyStatus(FrameStatus, Status);
+
+        const auto Result = ExecuteGeometryPass(
+            SceneState.GeometryPass, {RadientDrawListType::TransmissiveOpaque, RadientDrawListType::TransmissiveMasked}, m_pFrameSRB);
+        DepthAndMotionChanged = Result.RenderedDrawables;
+    }
+
     if (HasTransparentDrawables)
     {
         const RadientPBRRenderer& Renderer          = *m_GeometryRenderer.GetRenderer();
@@ -490,14 +506,14 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
         const bool WriteMotionVectors = Renderer.GetSettings().OITLayerCount == 0;
         if (TransparentStatus == RADIENT_STATUS_OK)
         {
-            TransparentStatus = ViewState.FrameTargets.BindTransparent(Context.pContext, pColorRTV, WriteMotionVectors);
+            TransparentStatus = ViewState.FrameTargets.BindColorAndDepth(Context.pContext, pColorRTV, WriteMotionVectors);
         }
         FrameStatus = CombineDependencyStatus(FrameStatus, TransparentStatus);
         if (TransparentStatus == RADIENT_STATUS_OK)
         {
             const RadientTesseraGeometryPass::ExecutionResult Result = ExecuteGeometryPass(
                 SceneState.GeometryPass, {RadientDrawListType::Transparent}, SceneState.UseOIT ? m_pTransparentFrameSRB : m_pFrameSRB);
-            DepthAndMotionChanged = WriteMotionVectors && Result.RenderedDrawables;
+            DepthAndMotionChanged |= WriteMotionVectors && Result.RenderedDrawables;
         }
     }
 

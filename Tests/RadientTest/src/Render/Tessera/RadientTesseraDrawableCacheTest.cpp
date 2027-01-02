@@ -38,6 +38,7 @@
 #include "Math/RadientMath.hpp"
 #include "RadientMaterialTestHelpers.hpp"
 #include "RadientMathTestHelpers.hpp"
+#include "RadientStandardMaterialParameters.h"
 #include "RadientTestAssetHelpers.hpp"
 #include "ThreadPool.hpp"
 
@@ -388,6 +389,21 @@ void InitSinglePrimitiveTestModel(GLTF::Model& Model, Uint32 FirstIndex = 0)
     Model.Materials.resize(1);
     Model.Meshes.resize(1);
     Model.Meshes[0].Primitives.emplace_back(MakePrimitive(FirstIndex, 3, 0, 0, 0));
+}
+
+RefCntAutoPtr<IRadientMaterialAsset> RegisterMeshWithGlassOverride(TestDrawableMeshProvider& MeshProvider, IRadientMeshAsset* pMesh)
+{
+    GLTF::Model Model;
+    InitSinglePrimitiveTestModel(Model);
+    MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
+
+    RadientMaterialAssetManagerSharedPtr        pManager = RadientMaterialAssetManager::Create();
+    RadientStandardMaterialDefinitionCreateInfo DefinitionCI;
+    DefinitionCI.Features = RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_TRANSMISSION;
+    RefCntAutoPtr<IRadientMaterialAsset> pGlass;
+    EXPECT_EQ(CreateStandardMaterialAsset(*pManager, DefinitionCI, &pGlass), RADIENT_STATUS_OK);
+    MeshProvider.Meshes.at(pMesh).Materials.push_back(pGlass);
+    return pGlass;
 }
 
 void InitAlternateTestModel(GLTF::Model& Model)
@@ -3458,6 +3474,63 @@ TEST(RadientTesseraDrawableCacheTest, LightWorldMatrixPointerTracksHierarchyWith
     ExpectMatrixNear(*pWorldMatrix, RadientMath::TransformToMatrix(MakeTranslation(0.f, 0.f, 0.f)));
 }
 
+TEST(RadientTesseraDrawableCacheTest, TransmissionDrawListMembership)
+{
+    TestDrawableMeshProvider           MeshProvider{PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION};
+    RadientTesseraDrawableCache        Cache{MeshProvider.GetJointBuffer(), &MeshProvider};
+    RefCntAutoPtr<RadientSceneImpl>    pScene  = RadientSceneImpl::Create();
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
+
+    RefCntAutoPtr<IRadientMeshAsset>     pMesh  = MakeTestMeshAsset("mesh://transmission", 1);
+    RefCntAutoPtr<IRadientMaterialAsset> pGlass = RegisterMeshWithGlassOverride(MeshProvider, pMesh);
+    ASSERT_NE(pGlass, nullptr);
+    const RadientEntityID Entity = AddRenderableEntity(*pWriter, pMesh);
+    ASSERT_EQ(MeshProvider.SyncScene(Cache, *pScene), RADIENT_STATUS_OK);
+    pScene->ClearPendingRenderChanges();
+    ASSERT_EQ(Cache.GetDrawList(RadientDrawListType::Opaque).GetItemCount(), 1u);
+    const RadientDrawableID ID = Cache.GetDrawList(RadientDrawListType::Opaque).GetItems().front().DrawableID;
+
+    const auto CheckList = [&](RadientDrawListType Type) {
+        EXPECT_EQ(GetDrawableSlotsForEntity(Cache, Entity).size(), 1u);
+        ASSERT_EQ(Cache.GetDrawList(Type).GetItemCount(), 1u);
+        EXPECT_EQ(Cache.GetDrawList(Type).GetItems().front().DrawableID, ID);
+        EXPECT_TRUE(Cache.HasVisibleTransmission());
+    };
+
+    // The override changes the render order even though both materials are opaque.
+    const RadientMaterialBinding Binding{0, pGlass};
+    ASSERT_EQ(pWriter->SetMaterialBindings(Entity, {&Binding, 1}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    ASSERT_EQ(MeshProvider.SyncScene(Cache, *pScene), RADIENT_STATUS_OK);
+    pScene->ClearPendingRenderChanges();
+    CheckList(RadientDrawListType::TransmissiveOpaque);
+
+    // Animating the factor through zero must not rebuild geometry batches.
+    RefCntAutoPtr<IRadientMaterialWriter> pMaterialWriter;
+    ASSERT_EQ(pGlass->CreateWriter(&pMaterialWriter), RADIENT_STATUS_OK);
+    for (const float Factor : {1.f, 0.f})
+    {
+        ASSERT_EQ(SetMaterialParameter(*pGlass->GetDefinition(), *pMaterialWriter, RadientStandardMaterialTransmissionFactorName, Factor), RADIENT_STATUS_OK);
+        ASSERT_EQ(pMaterialWriter->Commit(), RADIENT_STATUS_OK);
+        EXPECT_EQ(MeshProvider.SyncScene(Cache, *pScene), RADIENT_STATUS_NO_CHANGE);
+        EXPECT_TRUE(Cache.GetDrawableChanges().empty());
+        CheckList(RadientDrawListType::TransmissiveOpaque);
+    }
+
+    RefCntAutoPtr<IRadientSurfaceMaterialWriter> pSurfaceWriter{pMaterialWriter, IID_RadientSurfaceMaterialWriter};
+    ASSERT_NE(pSurfaceWriter, nullptr);
+    const auto SetMode = [&](RADIENT_MATERIAL_SURFACE_MODE Mode, RadientDrawListType ExpectedList) {
+        ASSERT_EQ(pSurfaceWriter->SetSurfaceMode(Mode), RADIENT_STATUS_OK);
+        ASSERT_EQ(pSurfaceWriter->Commit(), RADIENT_STATUS_OK);
+        ASSERT_EQ(MeshProvider.SyncScene(Cache, *pScene), RADIENT_STATUS_OK);
+        ExpectDrawableChangeCounts(Cache, 0u, 0u, 1u);
+        CheckList(ExpectedList);
+    };
+    SetMode(RADIENT_MATERIAL_SURFACE_MODE_MASKED, RadientDrawListType::TransmissiveMasked);
+    SetMode(RADIENT_MATERIAL_SURFACE_MODE_TRANSPARENT, RadientDrawListType::Transparent);
+    SetMode(RADIENT_MATERIAL_SURFACE_MODE_OPAQUE, RadientDrawListType::TransmissiveOpaque);
+}
+
 TEST(RadientTesseraDrawableCacheTest, TransmissionBackgroundFollowsVisibleMaterials)
 {
     TestDrawableMeshProvider           MeshProvider{PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION};
@@ -3465,16 +3538,9 @@ TEST(RadientTesseraDrawableCacheTest, TransmissionBackgroundFollowsVisibleMateri
     RefCntAutoPtr<RadientSceneImpl>    pScene  = RadientSceneImpl::Create();
     RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
 
-    GLTF::Model Model;
-    InitSinglePrimitiveTestModel(Model);
-    RefCntAutoPtr<IRadientMeshAsset> pMesh = MakeTestMeshAsset("mesh://transmission", 1);
-    MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
-    RadientMaterialAssetManagerSharedPtr        pManager = RadientMaterialAssetManager::Create();
-    RadientStandardMaterialDefinitionCreateInfo DefinitionCI;
-    DefinitionCI.Features = RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_TRANSMISSION;
-    RefCntAutoPtr<IRadientMaterialAsset> pGlass;
-    ASSERT_EQ(CreateStandardMaterialAsset(*pManager, DefinitionCI, &pGlass), RADIENT_STATUS_OK);
-    MeshProvider.Meshes.at(pMesh).Materials.push_back(pGlass);
+    RefCntAutoPtr<IRadientMeshAsset>     pMesh  = MakeTestMeshAsset("mesh://transmission", 1);
+    RefCntAutoPtr<IRadientMaterialAsset> pGlass = RegisterMeshWithGlassOverride(MeshProvider, pMesh);
+    ASSERT_NE(pGlass, nullptr);
 
     const auto Sync = [&]() {
         ASSERT_EQ(MeshProvider.SyncScene(Cache, *pScene), RADIENT_STATUS_OK);
@@ -3497,6 +3563,7 @@ TEST(RadientTesseraDrawableCacheTest, TransmissionBackgroundFollowsVisibleMateri
     // The pending binding can become ready without another scene edit.
     MeshProvider.SetMeshStatus(pMesh, RADIENT_STATUS_OK);
     Sync();
+    EXPECT_EQ(Cache.GetDrawList(RadientDrawListType::TransmissiveOpaque).GetItemCount(), 1u);
     EXPECT_TRUE(Cache.HasTransmission());
     EXPECT_TRUE(Cache.HasVisibleTransmission());
 
@@ -3539,6 +3606,7 @@ TEST(RadientTesseraDrawableCacheTest, TransmissionBackgroundFollowsVisibleMateri
     ASSERT_EQ(pWriter->DestroyEntity(Child), RADIENT_STATUS_OK);
     ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
     Sync();
+    EXPECT_TRUE(Cache.GetDrawList(RadientDrawListType::TransmissiveOpaque).IsEmpty());
     EXPECT_FALSE(Cache.HasTransmission());
     EXPECT_FALSE(Cache.HasVisibleTransmission());
 }

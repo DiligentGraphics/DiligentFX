@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -159,9 +159,8 @@ TEST(RadientMaterialUpdatesGPUTest, IridescenceUsesSpecularColorAndWeight)
     EXPECT_NEAR(Colors[3][2], Colors[0][2], 2);
 }
 
-// Tessera disables transmission and volume. Their presence in the definition
-// must not shift texture metadata in the uploaded shader layout, even after edits.
-TEST(RadientMaterialUpdatesGPUTest, RendersAndUpdatesMaterialsWithDisabledFeatures)
+// Base color and texture coordinates must agree across the different material layouts.
+TEST(RadientMaterialUpdatesGPUTest, UpdatesBaseColorWithTransmissionAndVolume)
 {
     GPUTestingEnvironment::ScopedReset AutoReset;
     QuadSetups                         Setups;
@@ -193,8 +192,7 @@ TEST(RadientMaterialUpdatesGPUTest, RendersAndUpdatesMaterialsWithDisabledFeatur
         ExpectSameColor(InitialColors[Index], InitialColors[0]);
     }
 
-    // Supported scalar and texture parameters must continue rendering correctly
-    // after edits when the definition also contains unsupported features.
+    // Edit both the color factor and the texture transform.
     for (RefCntAutoPtr<IRadientMaterialAsset>& pMaterial : Scene.Materials)
     {
         IRadientMaterialDefinitionAsset&      Definition = *pMaterial->GetDefinition();

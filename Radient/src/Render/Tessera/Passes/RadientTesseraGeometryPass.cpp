@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -925,9 +925,7 @@ void RadientTesseraGeometryPass::AddDrawablePassData(RadientTesseraGeometryRende
     {
         PSOAlphaMode = PBR_Renderer::ALPHA_MODE_OPAQUE;
     }
-    const PipelineConfig& Pipeline = m_PassType == PBR_Renderer::RenderPassType::Main && AlphaMode == PBR_Renderer::ALPHA_MODE_BLEND ?
-        m_TransparentPipeline :
-        m_DefaultPipeline;
+    const PipelineConfig& Pipeline = GetPipeline(Drawable.DrawListType);
     PSOFlags |=
         PBR_Renderer::PSO_FLAG_USE_TEXTURE_ATLAS |
         PBR_Renderer::PSO_FLAG_ENABLE_TEXCOORD_TRANSFORM |
@@ -1159,6 +1157,18 @@ void RadientTesseraGeometryPass::RemoveDrawableFromBatch(RadientDrawableID Drawa
     }
 }
 
+const RadientTesseraGeometryPass::PipelineConfig& RadientTesseraGeometryPass::GetPipeline(RadientDrawListType Type) const noexcept
+{
+    if (m_PassType == PBR_Renderer::RenderPassType::Main)
+    {
+        if (Type == RadientDrawListType::TransmissiveOpaque || Type == RadientDrawListType::TransmissiveMasked)
+            return m_TransmissivePipeline;
+        if (Type == RadientDrawListType::Transparent)
+            return m_TransparentPipeline;
+    }
+    return m_DefaultPipeline;
+}
+
 void RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&                    Renderer,
                                                  PBR_Renderer::PSO_FLAGS          BaseRenderFlags,
                                                  absl::Span<const TEXTURE_FORMAT> RTVFormats,
@@ -1192,21 +1202,23 @@ void RadientTesseraGeometryPass::CreatePsoCaches(PBR_Renderer&                  
     if (!IsMainPass)
         return;
 
-    // Conventional blending writes foreground depth and motion. OIT accumulates color only.
+    // After surface effects, glass and conventional blending write color, depth and motion.
+    // OIT uses the same foreground depth for testing and accumulates color only.
     static_assert(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR == 0 && RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR == 1);
-    const bool           UseOIT    = Renderer.GetSettings().OITLayerCount > 0;
-    GraphicsPipelineDesc BlendDesc = GraphicsDesc;
-    BlendDesc.NumRenderTargets     = UseOIT ? 1 : 2;
-    for (Uint32 Index = BlendDesc.NumRenderTargets; Index < GraphicsDesc.NumRenderTargets; ++Index)
-    {
-        BlendDesc.RTVFormats[Index] = TEX_FORMAT_UNKNOWN;
-    }
-    PBR_Renderer::PSO_FLAGS BlendOutputs = RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR);
-    if (!UseOIT)
-    {
-        BlendOutputs |= RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
-    }
-    m_TransparentPipeline = {Renderer.GetPsoCacheAccessor(BlendDesc), m_OutputFlags & BlendOutputs};
+    const auto GetColorPipeline = [&](bool WriteMotionVectors) {
+        GraphicsPipelineDesc Desc = GraphicsDesc;
+        Desc.NumRenderTargets     = WriteMotionVectors ? 2 : 1;
+        for (Uint32 Index = Desc.NumRenderTargets; Index < GraphicsDesc.NumRenderTargets; ++Index)
+        {
+            Desc.RTVFormats[Index] = TEX_FORMAT_UNKNOWN;
+        }
+        PBR_Renderer::PSO_FLAGS Outputs = RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_SCENE_COLOR);
+        if (WriteMotionVectors)
+            Outputs |= RadientTesseraGeometryRenderer::GetOutputFlag(RadientFrameRenderTargets::GBUFFER_TARGET_MOTION_VECTOR);
+        return PipelineConfig{Renderer.GetPsoCacheAccessor(Desc), m_OutputFlags & Outputs};
+    };
+    m_TransmissivePipeline = GetColorPipeline(true);
+    m_TransparentPipeline  = Renderer.GetSettings().OITLayerCount > 0 ? GetColorPipeline(false) : m_TransmissivePipeline;
 
     GraphicsDesc.RasterizerDesc.FillMode = FILL_MODE_WIREFRAME;
     m_WireframePSOCache                  = Renderer.GetPsoCacheAccessor(GraphicsDesc);

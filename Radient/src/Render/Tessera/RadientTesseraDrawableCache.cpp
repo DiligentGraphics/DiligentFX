@@ -59,9 +59,9 @@ RadientDrawListType GetDrawListType(const RadientTesseraMaterialData& Material) 
     switch (Material.GetSurfaceMode())
     {
         case RADIENT_MATERIAL_SURFACE_MODE_OPAQUE:
-            return RadientDrawListType::Opaque;
+            return UsesTransmission(Material) ? RadientDrawListType::TransmissiveOpaque : RadientDrawListType::Opaque;
         case RADIENT_MATERIAL_SURFACE_MODE_MASKED:
-            return RadientDrawListType::Masked;
+            return UsesTransmission(Material) ? RadientDrawListType::TransmissiveMasked : RadientDrawListType::Masked;
         case RADIENT_MATERIAL_SURFACE_MODE_TRANSPARENT:
             return RadientDrawListType::Transparent;
         default:

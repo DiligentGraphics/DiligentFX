@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -99,11 +99,14 @@ private:
 };
 
 
-/// Identifies the draw list used to schedule a drawable independently of its PBR pipeline.
+/// Opaque and masked glass write depth after the transmission background is captured.
+/// All alpha-blended surfaces share the transparent draw list.
 enum class RadientDrawListType : Uint8
 {
     Opaque,
     Masked,
+    TransmissiveOpaque,
+    TransmissiveMasked,
     Transparent,
     Count,
 

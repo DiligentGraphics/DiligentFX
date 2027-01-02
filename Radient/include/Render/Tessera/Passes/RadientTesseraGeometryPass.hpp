@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -255,8 +255,11 @@ private:
         PBR_Renderer::PSO_FLAGS        OutputFlags = PBR_Renderer::PSO_FLAG_NONE;
     };
 
+    const PipelineConfig& GetPipeline(RadientDrawListType Type) const noexcept;
+
     const PBR_Renderer::PSO_FLAGS  m_OutputFlags;
     PipelineConfig                 m_DefaultPipeline;
+    PipelineConfig                 m_TransmissivePipeline;
     PipelineConfig                 m_TransparentPipeline;
     PBR_Renderer::PsoCacheAccessor m_WireframePSOCache;
 

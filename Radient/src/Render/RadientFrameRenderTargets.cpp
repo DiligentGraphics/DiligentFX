@@ -367,7 +367,7 @@ RADIENT_STATUS RadientFrameRenderTargets::BindAndClearOITLayers(IDeviceContext* 
     return RADIENT_STATUS_OK;
 }
 
-RADIENT_STATUS RadientFrameRenderTargets::BindTransparent(IDeviceContext* pContext, ITextureView* pColorRTV, bool WriteMotionVectors) const
+RADIENT_STATUS RadientFrameRenderTargets::BindColorAndDepth(IDeviceContext* pContext, ITextureView* pColorRTV, bool WriteMotionVectors) const
 {
     if (pContext == nullptr || pColorRTV == nullptr)
         return RADIENT_STATUS_INVALID_ARGUMENT;

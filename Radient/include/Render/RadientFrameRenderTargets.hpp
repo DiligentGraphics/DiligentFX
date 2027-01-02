@@ -77,7 +77,7 @@ public:
 
     RADIENT_STATUS BindAndClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const;
     RADIENT_STATUS BindAndClearOITLayers(IDeviceContext* pContext, const PBR_Renderer& Renderer) const;
-    RADIENT_STATUS BindTransparent(IDeviceContext* pContext, ITextureView* pColorRTV, bool WriteMotionVectors) const;
+    RADIENT_STATUS BindColorAndDepth(IDeviceContext* pContext, ITextureView* pColorRTV, bool WriteMotionVectors) const;
     void           CommitFrame() noexcept;
 
     const RadientExtent2D& GetSize() const;
