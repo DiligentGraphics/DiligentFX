@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -38,6 +38,7 @@
 #include "RefCntAutoPtr.hpp"
 
 #include "Utilities/RadientAbseilFlatHashMap.hpp"
+#include "Utilities/RadientAbseilFlatHashSet.hpp"
 
 #include <deque>
 #include <memory>
@@ -228,6 +229,8 @@ public:
     {
         return m_DrawLists.GetDrawList(Type);
     }
+
+    bool HasVisibleTransmission() const noexcept;
 
     /// Changes accumulate across scene and material synchronization until consumed.
     const std::vector<RadientDrawableChange>& GetDrawableChanges() const
@@ -466,6 +469,10 @@ private:
     using MaterialDrawablesMap = absl::flat_hash_map<const RadientTesseraMaterialData*, MaterialDrawables>;
     MaterialDrawablesMap m_MaterialDrawables;
     Uint64               m_MaterialRenderStateRevision = 0;
+
+    // Transmission can be used with any alpha mode. Track only its candidates
+    // so visibility changes don't require scanning every draw list.
+    absl::flat_hash_set<const RadientDrawableSlot*> m_TransmissiveDrawables;
 
     // Geometry passes cache pointers to drawable slots; deque keeps existing slot
     // addresses stable when new drawable IDs append more slots.

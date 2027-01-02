@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -38,7 +38,7 @@ namespace Diligent
 
 class RadientPBRRenderer;
 
-/// Owns the view's G-buffer, shader-readable depth history, and optional OIT resources.
+/// Owns the view's G-buffer, depth history, and optional transmission and OIT resources.
 /// References the external output target supplied by the view.
 class RadientFrameRenderTargets
 {
@@ -59,6 +59,15 @@ public:
     static const Char*    GetGBufferName(GBufferTarget Target) noexcept;
 
     RADIENT_STATUS Prepare(IRenderDevice* pDevice, IRadientRenderTarget& Target);
+
+    /// Allocates the mipmapped HDR background on demand after Prepare().
+    RADIENT_STATUS PrepareTransmissionBackground(IRenderDevice* pDevice);
+    void           ReleaseTransmissionBackground() { m_pTransmissionBackground.Release(); }
+    ITextureView*  GetTransmissionBackgroundSRV() const;
+
+    /// Capture the active HDR target after surface effects and before drawing glass.
+    /// Leaves the render targets unbound.
+    void CaptureTransmissionBackground(IDeviceContext* pContext, ITextureView* pColorRTV) const;
 
     /// Allocates OIT resources on demand after Prepare(), using the view's PBR renderer.
     RADIENT_STATUS                    PrepareOIT(const RadientPBRRenderer& Renderer);
@@ -86,11 +95,14 @@ public:
     ITextureView* GetPreviousDepthSRV() const;
 
 private:
+    void ReleaseOITResources();
+
     RadientExtent2D m_Size;
     Uint32          m_Version = 0;
 
     std::array<RefCntAutoPtr<ITexture>, GBUFFER_TARGET_COUNT> m_GBuffer;
     std::array<RefCntAutoPtr<ITexture>, 2>                    m_Depth;
+    RefCntAutoPtr<ITexture>                                   m_pTransmissionBackground;
 
     PBR_Renderer::OITResources                           m_OIT;
     RefCntAutoPtr<IShaderResourceBinding>                m_pClearOITLayersSRB;

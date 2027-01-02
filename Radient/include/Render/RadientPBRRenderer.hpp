@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -34,14 +34,15 @@
 namespace Diligent
 {
 
-/// Renderer-wide resources captured by an immutable frame SRB.
+/// Resources captured by an immutable frame SRB.
 /// Advance each version whenever the corresponding buffer object is replaced.
 struct RadientPBRFrameResources
 {
-    IBuffer* pJointsBuffer            = nullptr;
-    Uint32   JointsBufferVersion      = 0;
-    IBuffer* pMorphTargetBuffer       = nullptr;
-    Uint32   MorphTargetBufferVersion = 0;
+    IBuffer*      pJointsBuffer              = nullptr;
+    Uint32        JointsBufferVersion        = 0;
+    IBuffer*      pMorphTargetBuffer         = nullptr;
+    Uint32        MorphTargetBufferVersion   = 0;
+    ITextureView* pTransmissionBackgroundSRV = nullptr;
 };
 
 /// PBR renderer specialization that separates frame/global resources from
@@ -58,6 +59,11 @@ public:
     /// corresponding PBR renderer debug view.
     static DebugViewType GetDebugViewType(RADIENT_DEBUG_VISUALIZATION DebugVisualization) noexcept;
 
+    static bool UsesTransmissionBackground(DebugViewType DebugView) noexcept
+    {
+        return DebugView == DebugViewType::None || DebugView == DebugViewType::WhiteBaseColor;
+    }
+
     /// Returns the cached frame SRB for passes that do not sample OIT layers,
     /// creating it if necessary.
     RefCntAutoPtr<IShaderResourceBinding> GetOrCreateFrameSRB(RadientIBLResources*            pIBLResources,
@@ -68,8 +74,8 @@ public:
                                                                          const RadientPBRFrameResources& FrameResources,
                                                                          const OITResources&             OITResources);
 
-    /// Release the cached binding before resizing the view's OIT resources.
-    void InvalidateTransparentFrameSRB(const RadientIBLResources* pIBLResources) noexcept;
+    /// Release the view's cached bindings before replacing its render targets.
+    void RemoveFrameSRBs(const RadientIBLResources* pIBLResources) noexcept;
 
     /// Initializes common material resources and binds the primitive and shared
     /// material attribute buffers so passes can select records through dynamic offsets.

@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -162,15 +162,15 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
 
     ViewRenderState& ViewState = GetOrCreateViewRenderState(pView);
 
-    if (ViewState.FrameTargets.GetOITResources())
+    if (ViewState.FrameTargets.GetTransmissionBackgroundSRV() != nullptr || ViewState.FrameTargets.GetOITResources())
     {
-        // Drop the cached reference before Prepare() replaces the view's OIT storage.
+        // Release cached views before allocating replacement render targets.
         RadientExtent2D Size;
         ViewDesc.pRenderTarget->GetSize(Size);
         RadientPBRRenderer* const pRenderer = m_GeometryRenderer.GetRenderer();
         if (pRenderer != nullptr && Size != ViewState.FrameTargets.GetSize())
         {
-            pRenderer->InvalidateTransparentFrameSRB(pView->GetIBLResources());
+            pRenderer->RemoveFrameSRBs(pView->GetIBLResources());
         }
     }
 
@@ -234,6 +234,21 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         FrameStatus = CombineDependencyStatus(FrameStatus, ViewStatus);
     }
 
+    const PBR_Renderer::DebugViewType DebugView                   = RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization);
+    const bool                        NeedsTransmissionBackground = pPBRRenderer->GetSettings().EnableTransmission &&
+        RadientPBRRenderer::UsesTransmissionBackground(DebugView) && pSceneState->DrawableCache.HasVisibleTransmission();
+    if (NeedsTransmissionBackground)
+    {
+        const RADIENT_STATUS Status = ViewState.FrameTargets.PrepareTransmissionBackground(Context.pDevice);
+        if (Status != RADIENT_STATUS_OK)
+            return Status;
+    }
+    else if (ViewState.FrameTargets.GetTransmissionBackgroundSRV() != nullptr)
+    {
+        pPBRRenderer->RemoveFrameSRBs(pView->GetIBLResources());
+        ViewState.FrameTargets.ReleaseTransmissionBackground();
+    }
+
     const bool           HasTransparentDrawables = !pSceneState->DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
     const RADIENT_STATUS PostFXStatus            = ViewState.PostFX.Prepare(
         Context,
@@ -242,13 +257,12 @@ RADIENT_STATUS RadientTesseraRenderTechnique::PrepareFrame(const RadientRenderCo
         *pPBRRenderer,
         ViewState.FrameHistory.GetFrameIndex(),
         m_PostFXTransitionDuration,
-        HasTransparentDrawables);
+        HasTransparentDrawables || NeedsTransmissionBackground);
     if (RADIENT_FAILED(PostFXStatus))
         return PostFXStatus;
     FrameStatus = CombineDependencyStatus(FrameStatus, PostFXStatus);
 
-    const PBR_Renderer::DebugViewType DebugView = RadientPBRRenderer::GetDebugViewType(ViewDesc.DebugVisualization);
-    const bool                        UseOIT    = HasTransparentDrawables && pPBRRenderer->GetSettings().OITLayerCount > 0 &&
+    const bool UseOIT = HasTransparentDrawables && pPBRRenderer->GetSettings().OITLayerCount > 0 &&
         !RadientTesseraGeometryPass::ShouldBypassOIT(DebugView);
     const auto PrepareGeometryPass = [&](RadientTesseraGeometryPass& Pass) {
         return Pass.Prepare(m_GeometryRenderer,
@@ -338,6 +352,7 @@ RADIENT_STATUS RadientTesseraRenderTechnique::BeginView(const RadientRenderConte
         RadientPBRFrameResources FrameResources;
         FrameResources.pJointsBuffer       = JointBuffer.GetBuffer();
         FrameResources.JointsBufferVersion = JointBuffer.GetVersion();
+        FrameResources.pTransmissionBackgroundSRV = pViewState->FrameTargets.GetTransmissionBackgroundSRV();
         if (pResourceManager != nullptr)
         {
             FrameResources.pMorphTargetBuffer       = pResourceManager->GetMorphTargetBuffer();
@@ -438,15 +453,24 @@ RADIENT_STATUS RadientTesseraRenderTechnique::Render(const RadientRenderContext&
     if (RADIENT_FAILED(SurfaceFXStatus) || SurfaceFXStatus == RADIENT_STATUS_OUT_OF_DATE)
         return FrameStatus;
 
-    bool DepthAndMotionChanged = false;
-    if (!SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty())
+    const bool    HasTransparentDrawables       = !SceneState.DrawableCache.GetDrawList(RadientDrawListType::Transparent).IsEmpty();
+    const bool    CaptureTransmissionBackground = ViewState.FrameTargets.GetTransmissionBackgroundSRV() != nullptr;
+    ITextureView* pColorRTV                     = nullptr;
+    if (CaptureTransmissionBackground || HasTransparentDrawables)
     {
-        ITextureView* pColorRTV = ViewState.PostFX.GetComposedColorRTV();
+        pColorRTV = ViewState.PostFX.GetComposedColorRTV();
         if (pColorRTV == nullptr)
         {
             pColorRTV = ViewState.FrameTargets.GetSceneColorRTV();
         }
+    }
 
+    if (CaptureTransmissionBackground)
+        ViewState.FrameTargets.CaptureTransmissionBackground(Context.pContext, pColorRTV);
+
+    bool DepthAndMotionChanged = false;
+    if (HasTransparentDrawables)
+    {
         const RadientPBRRenderer& Renderer          = *m_GeometryRenderer.GetRenderer();
         RADIENT_STATUS            TransparentStatus = RADIENT_STATUS_OK;
         if (SceneState.UseOIT)

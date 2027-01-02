@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -40,7 +40,7 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     const RadientPBRRenderer&        Renderer,
     Uint32                           FrameIndex,
     float                            TransitionDuration,
-    bool                             HasTransparentDrawables)
+    bool                             NeedsOpaqueColor)
 {
     const RADIENT_STATUS ContextStatus = PrepareContext(
         Context, Renderer.GetFrameAttribsCB(), View, FrameTargets, FrameIndex, TransitionDuration);
@@ -59,7 +59,7 @@ RADIENT_STATUS RadientTesseraPostFX::Prepare(
     if (RADIENT_FAILED(ImageFXStatus))
         return ImageFXStatus;
 
-    const RADIENT_STATUS CompositionStatus = PrepareComposition(Context, FrameTargets, View, Renderer, HasTransparentDrawables);
+    const RADIENT_STATUS CompositionStatus = PrepareComposition(Context, FrameTargets, View, Renderer, NeedsOpaqueColor);
     return CombineDependencyStatus(ContextStatus, CompositionStatus);
 }
 
@@ -122,7 +122,7 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     const RadientFrameRenderTargets& FrameTargets,
     const RadientViewDesc&           View,
     const RadientPBRRenderer&        Renderer,
-    bool                             HasTransparentDrawables)
+    bool                             NeedsOpaqueColor)
 {
     RadientTesseraCompositionPass::PrepareInfo Info{FrameTargets, View};
     Info.pStateCache      = Context.pStateCache;
@@ -131,9 +131,9 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     Info.Surface.pSSRSRV  = m_SurfacePipeline.GetSSRRadianceSRV();
     Info.Surface.pSSAOSRV = m_SurfacePipeline.GetAmbientOcclusionSRV();
 
-    // Fuse surface effects with final output unless transparency or image effects need the HDR result first.
+    // Fuse surface effects with final output unless later geometry or image effects need the HDR result first.
     ITextureView* const pImageColorSRV = m_ImagePipeline.GetOutputSRV();
-    m_UseIntermediateColor             = m_SurfacePipeline.IsEnabled() && (HasTransparentDrawables || pImageColorSRV != nullptr);
+    m_UseIntermediateColor             = m_SurfacePipeline.IsEnabled() && (NeedsOpaqueColor || pImageColorSRV != nullptr);
     if (m_UseIntermediateColor)
     {
         Info.pTextureCache          = &m_pContext->GetTextureCache();

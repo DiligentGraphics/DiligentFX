@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -55,7 +55,7 @@ public:
                            const RadientPBRRenderer&        Renderer,
                            Uint32                           FrameIndex,
                            float                            TransitionDuration,
-                           bool                             HasTransparentDrawables);
+                           bool                             NeedsOpaqueColor);
 
     RADIENT_STATUS ExecuteSurfaceFX(IDeviceContext*                  pDeviceContext,
                                     const RadientFrameRenderTargets& FrameTargets,
@@ -66,7 +66,7 @@ public:
                                   bool                             ResetTemporalHistory,
                                   bool                             DepthAndMotionChanged);
 
-    /// Transparent geometry blends directly into the HDR result of surface composition.
+    /// Returns the HDR target after surface composition, or null when scene color is used directly.
     ITextureView* GetComposedColorRTV() const
     {
         return m_UseIntermediateColor ? m_SurfaceCompositionPass.GetComposedColorRTV() : nullptr;
@@ -86,7 +86,7 @@ private:
                                       const RadientFrameRenderTargets& FrameTargets,
                                       const RadientViewDesc&           View,
                                       const RadientPBRRenderer&        Renderer,
-                                      bool                             HasTransparentDrawables);
+                                      bool                             NeedsOpaqueColor);
 
     void EnsureResources(IDeviceContext*                  pDeviceContext,
                          const RadientFrameRenderTargets& FrameTargets,

@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -629,6 +629,11 @@ RADIENT_STATUS RadientTesseraGeometryRenderer::BeginView(IRenderDevice*         
                          FrameAttribs.pPrefilteredEnvMapSRV,
                          FrameAttribs.DebugView,
                          *pFrameAttribs);
+
+        // CaptureTransmissionBackground generates every mip in the bound view.
+        const ITextureView* pTransmissionBackgroundSRV = Targets.GetTransmissionBackgroundSRV();
+        pFrameAttribs->Renderer.TransmissionBufferLastMip =
+            pTransmissionBackgroundSRV != nullptr ? static_cast<float>(pTransmissionBackgroundSRV->GetDesc().NumMipLevels - 1) : 0.f;
     }
 
     if (pResourceManager == nullptr)

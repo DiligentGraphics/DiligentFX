@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -48,16 +48,19 @@ struct RadientFrameSRBOITKey
     explicit operator bool() const noexcept { return pLayers != nullptr; }
 };
 
-/// Versions of renderer-wide buffers captured by an immutable frame SRB.
+/// Resources shared by the regular and OIT frame SRBs. The cached bindings
+/// keep the transmission view alive while its address is used as a key.
 struct RadientFrameSRBResourceVersions
 {
-    Uint32 JointsBuffer      = 0;
-    Uint32 MorphTargetBuffer = 0;
+    Uint32              JointsBuffer               = 0;
+    Uint32              MorphTargetBuffer          = 0;
+    const ITextureView* pTransmissionBackgroundSRV = nullptr;
 
     bool operator==(const RadientFrameSRBResourceVersions& Rhs) const noexcept
     {
         return JointsBuffer == Rhs.JointsBuffer &&
-            MorphTargetBuffer == Rhs.MorphTargetBuffer;
+            MorphTargetBuffer == Rhs.MorphTargetBuffer &&
+            pTransmissionBackgroundSRV == Rhs.pTransmissionBackgroundSRV;
     }
 
     bool operator!=(const RadientFrameSRBResourceVersions& Rhs) const noexcept
@@ -126,7 +129,7 @@ public:
     RadientFrameSRBCache& operator=(RadientFrameSRBCache&&)      = delete;
     // clang-format on
 
-    /// Changing either shared buffer version invalidates both bindings.
+    /// Changing a shared resource invalidates both bindings.
     void Add(RadientIBLResources*                   pResources,
              IShaderResourceBinding*                pSRB,
              const RadientFrameSRBResourceVersions& ResourceVersions = {},
@@ -138,7 +141,8 @@ public:
                                               const RadientFrameSRBResourceVersions& ResourceVersions = {},
                                               RadientFrameSRBOITKey                  OIT              = {}) const noexcept;
 
-    void InvalidateTransparentSRB(const RadientIBLResources* pResources) noexcept;
+    /// Removes both the regular and transparent bindings for this view.
+    void Remove(const RadientIBLResources* pResources) noexcept;
 
     size_t GetSize() const noexcept;
 

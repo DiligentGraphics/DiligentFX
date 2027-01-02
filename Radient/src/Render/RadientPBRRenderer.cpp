@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -175,9 +175,9 @@ RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateTransparent
     return GetOrCreateFrameSRBImpl(pIBLResources, FrameResources, &OITResources);
 }
 
-void RadientPBRRenderer::InvalidateTransparentFrameSRB(const RadientIBLResources* pIBLResources) noexcept
+void RadientPBRRenderer::RemoveFrameSRBs(const RadientIBLResources* pIBLResources) noexcept
 {
-    m_FrameSRBCache.InvalidateTransparentSRB(pIBLResources);
+    m_FrameSRBCache.Remove(pIBLResources);
 }
 
 RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateFrameSRBImpl(
@@ -191,6 +191,7 @@ RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateFrameSRBImp
     const RadientFrameSRBResourceVersions ResourceVersions{
         FrameResources.JointsBufferVersion,
         FrameResources.MorphTargetBufferVersion,
+        FrameResources.pTransmissionBackgroundSRV,
     };
     RadientFrameSRBOITKey OITKey;
     if (pOITResources != nullptr)
@@ -226,6 +227,19 @@ RefCntAutoPtr<IShaderResourceBinding> RadientPBRRenderer::GetOrCreateFrameSRBImp
                         pIBLResources->GetPrefilteredSheenEnvMapSRV());
     // Layer collection writes the real OIT resources, so the regular frame SRB must not read them.
     SetOITResources(pFrameSRB, pOITResources != nullptr ? *pOITResources : m_DummyOITResources);
+    if (m_Settings.EnableTransmission)
+    {
+        // WebGPU requires a populated binding even for variants that never sample it.
+        // Reuse Tessera's 2D BRDF lookup texture until this view needs a snapshot.
+        ITextureView* const            pBackground = FrameResources.pTransmissionBackgroundSRV != nullptr ? FrameResources.pTransmissionBackgroundSRV : GetPreintegratedGGX_SRV();
+        IShaderResourceVariable* const pVariable   = pFrameSRB->GetVariableByName(SHADER_TYPE_PIXEL, "g_TransmissionBuffer");
+        if (pVariable == nullptr || pBackground == nullptr)
+        {
+            UNEXPECTED("Transmission background binding is not initialized");
+            return {};
+        }
+        pVariable->Set(pBackground);
+    }
 
     m_FrameSRBCache.Add(pIBLResources, pFrameSRB, ResourceVersions, OITKey);
     return pFrameSRB;
@@ -242,6 +256,7 @@ void RadientPBRRenderer::CreateCustomSignature(PipelineResourceSignatureDescX&& 
     FrameResources.emplace("g_PrefilteredEnvMap");
     FrameResources.emplace("g_PrefilteredSheenEnvMap");
     FrameResources.emplace("g_PreintegratedSheen");
+    FrameResources.emplace("g_TransmissionBuffer");
     FrameResources.emplace("g_ShadowMap");
     FrameResources.emplace("g_ShadowMap_sampler");
     if (m_Settings.MaxJointCount > 0)
@@ -264,6 +279,7 @@ void RadientPBRRenderer::CreateCustomSignature(PipelineResourceSignatureDescX&& 
     FrameResources.emplace("g_AnisotropyMap_sampler");
     FrameResources.emplace("g_Iridescence_sampler");
     FrameResources.emplace("g_TransmissionMap_sampler");
+    FrameResources.emplace("g_ThicknessMap_sampler");
     static_assert(TEXTURE_ATTRIB_ID_COUNT == 19, "Did you add a new texture? Don't forget to update the sampler list above");
 
     FrameResources.emplace("g_OITLayers");

@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -514,24 +514,26 @@ TEST_F(RadientPBRRendererOITGPUTest, RefreshesBothFrameSRBsWhenRendererBuffersCh
     CheckBuffers(pRegularWithMorphs);
 }
 
-TEST_F(RadientPBRRendererOITGPUTest, InvalidatesOnlyTransparentFrameSRB)
+TEST_F(RadientPBRRendererOITGPUTest, RemovesBothFrameSRBsForOneView)
 {
-    const RefCntAutoPtr<IShaderResourceBinding> pRegular = GetRegularSRB();
-    ASSERT_NE(pRegular, nullptr);
     RadientIBLResources                         OtherView{nullptr, nullptr, nullptr};
     const RefCntAutoPtr<IShaderResourceBinding> pOther = pRenderer->GetOrCreateTransparentFrameSRB(&OtherView, Frame, OIT);
     ASSERT_NE(pOther, nullptr);
 
-    // Only the cache should own this binding when the view starts resizing.
+    // Only the cache should own these bindings when the view starts resizing.
+    RefCntWeakPtr<IShaderResourceBinding> WeakRegular{GetRegularSRB()};
     RefCntWeakPtr<IShaderResourceBinding> WeakTransparent{GetTransparentSRB()};
+    ASSERT_NE(WeakRegular.Lock(), nullptr);
     ASSERT_NE(WeakTransparent.Lock(), nullptr);
-    pRenderer->InvalidateTransparentFrameSRB(&IBL);
+    pRenderer->RemoveFrameSRBs(&IBL);
+    EXPECT_EQ(WeakRegular.Lock(), nullptr);
     EXPECT_EQ(WeakTransparent.Lock(), nullptr);
-    EXPECT_EQ(GetRegularSRB(), pRegular);
     EXPECT_EQ(pRenderer->GetOrCreateTransparentFrameSRB(&OtherView, Frame, OIT), pOther);
 
     OIT = pRenderer->CreateOITResources(8, 8);
     ASSERT_TRUE(OIT);
+    const RefCntAutoPtr<IShaderResourceBinding> pRegular = GetRegularSRB();
+    ASSERT_NE(pRegular, nullptr);
     CheckTransparentSRB(GetTransparentSRB());
     EXPECT_EQ(GetRegularSRB(), pRegular);
 }

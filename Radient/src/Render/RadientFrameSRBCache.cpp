@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -80,22 +80,6 @@ public:
         if (Cached.OIT.pLayers != OIT.pLayers || Cached.OIT.pTail != OIT.pTail)
             return {};
         return Cached.pTransparentSRB;
-    }
-
-    void InvalidateTransparentSRB(const RadientIBLResources* pResources) noexcept
-    {
-        RefCntAutoPtr<IShaderResourceBinding> pRemovedSRB;
-        std::lock_guard<std::mutex>           Lock{m_Mutex};
-        const auto                            It = m_SRBs.find(pResources);
-        if (It == m_SRBs.end())
-            return;
-
-        pRemovedSRB    = std::move(It->second.pTransparentSRB);
-        It->second.OIT = {};
-        if (It->second.pSRB == nullptr)
-        {
-            m_SRBs.erase(It);
-        }
     }
 
     void Remove(const RadientIBLResources* pResources) noexcept
@@ -184,9 +168,9 @@ RefCntAutoPtr<IShaderResourceBinding> RadientFrameSRBCache::Get(const RadientIBL
     return pResources != nullptr ? m_pState->Get(pResources, ResourceVersions, OIT) : RefCntAutoPtr<IShaderResourceBinding>{};
 }
 
-void RadientFrameSRBCache::InvalidateTransparentSRB(const RadientIBLResources* pResources) noexcept
+void RadientFrameSRBCache::Remove(const RadientIBLResources* pResources) noexcept
 {
-    m_pState->InvalidateTransparentSRB(pResources);
+    m_pState->Remove(pResources);
 }
 
 size_t RadientFrameSRBCache::GetSize() const noexcept

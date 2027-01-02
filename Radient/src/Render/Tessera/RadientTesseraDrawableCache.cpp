@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -897,6 +897,13 @@ void RadientTesseraDrawableCache::RemoveDrawableFromDrawList(RadientDrawableID D
     Slot.DrawListIndex = RadientDrawableSlot::InvalidDrawListIndex;
 }
 
+bool RadientTesseraDrawableCache::HasVisibleTransmission() const noexcept
+{
+    return std::any_of(m_TransmissiveDrawables.begin(), m_TransmissiveDrawables.end(), [](const RadientDrawableSlot* pSlot) {
+        return pSlot->pWorldMatrix != nullptr && pSlot->pEffectiveVisible != nullptr && *pSlot->pEffectiveVisible && pSlot->ElementCount != 0;
+    });
+}
+
 void RadientTesseraDrawableCache::AttachDrawableMaterial(RadientDrawableID DrawableID)
 {
     RadientDrawableSlot& Slot       = m_DrawableSlots[DrawableID];
@@ -905,12 +912,18 @@ void RadientTesseraDrawableCache::AttachDrawableMaterial(RadientDrawableID Drawa
         Dependents.RenderStateRevision = Slot.MaterialData->GetRenderStateRevision();
     Slot.MaterialDrawableIndex = Dependents.DrawableIDs.size();
     Dependents.DrawableIDs.push_back(DrawableID);
+
+    if (Slot.MaterialData->GetMaterialPSOFlags() & PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION)
+        m_TransmissiveDrawables.insert(&Slot);
 }
 
 void RadientTesseraDrawableCache::DetachDrawableMaterial(RadientDrawableID DrawableID)
 {
-    RadientDrawableSlot& Slot  = m_DrawableSlots[DrawableID];
-    const auto           Entry = m_MaterialDrawables.find(Slot.MaterialData.Get());
+    RadientDrawableSlot& Slot = m_DrawableSlots[DrawableID];
+    if (Slot.MaterialData->GetMaterialPSOFlags() & PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION)
+        m_TransmissiveDrawables.erase(&Slot);
+
+    const auto Entry = m_MaterialDrawables.find(Slot.MaterialData.Get());
     VERIFY_EXPR(Entry != m_MaterialDrawables.end());
     std::vector<RadientDrawableID>& DrawableIDs = Entry->second.DrawableIDs;
     VERIFY_EXPR(Slot.MaterialDrawableIndex < DrawableIDs.size());

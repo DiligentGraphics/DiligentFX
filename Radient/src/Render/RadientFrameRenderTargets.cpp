@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -122,11 +122,9 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
     const bool UpdateTargets            = RecreateGPUTextures || SizeChangedWithoutDevice;
     if (UpdateTargets)
     {
-        // Free optional OIT storage before allocating replacement G-buffer and depth textures.
-        m_pClearOITLayersSRB.Release();
-        m_pOITAttenuationSRB.Release();
-        m_RWOITLayersSRBs = {};
-        m_OIT             = {};
+        // Free optional storage before allocating replacement G-buffer and depth textures.
+        ReleaseTransmissionBackground();
+        ReleaseOITResources();
     }
 
     if (RecreateGPUTextures)
@@ -189,6 +187,44 @@ RADIENT_STATUS RadientFrameRenderTargets::Prepare(IRenderDevice* pDevice, IRadie
     m_Size = Size;
 
     return RADIENT_STATUS_OK;
+}
+
+RADIENT_STATUS RadientFrameRenderTargets::PrepareTransmissionBackground(IRenderDevice* pDevice)
+{
+    if (m_pTransmissionBackground != nullptr)
+        return RADIENT_STATUS_OK;
+
+    if (pDevice == nullptr || m_GBuffer[GBUFFER_TARGET_SCENE_COLOR] == nullptr)
+        return RADIENT_STATUS_INVALID_OPERATION;
+
+    TextureDesc Desc = m_GBuffer[GBUFFER_TARGET_SCENE_COLOR]->GetDesc();
+    Desc.Name        = "Radient transmission background";
+    Desc.MipLevels   = 0;
+    Desc.MiscFlags   = MISC_TEXTURE_FLAG_GENERATE_MIPS;
+    RefCntAutoPtr<ITexture> pTexture;
+    pDevice->CreateTexture(Desc, nullptr, &pTexture);
+    if (pTexture == nullptr || pTexture->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) == nullptr)
+        return RADIENT_STATUS_FAILED;
+
+    m_pTransmissionBackground = std::move(pTexture);
+    return RADIENT_STATUS_OK;
+}
+
+ITextureView* RadientFrameRenderTargets::GetTransmissionBackgroundSRV() const
+{
+    return m_pTransmissionBackground != nullptr ? m_pTransmissionBackground->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) : nullptr;
+}
+
+void RadientFrameRenderTargets::CaptureTransmissionBackground(IDeviceContext* pContext, ITextureView* pColorRTV) const
+{
+    VERIFY_EXPR(pContext != nullptr && pColorRTV != nullptr && m_pTransmissionBackground != nullptr);
+    pContext->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    pContext->CopyTexture(CopyTextureAttribs{pColorRTV->GetTexture(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
+                                             m_pTransmissionBackground, RESOURCE_STATE_TRANSITION_MODE_TRANSITION});
+    if (m_pTransmissionBackground->GetDesc().MipLevels > 1)
+    {
+        pContext->GenerateMips(GetTransmissionBackgroundSRV());
+    }
 }
 
 RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const RadientPBRRenderer& Renderer)
@@ -257,6 +293,15 @@ RADIENT_STATUS RadientFrameRenderTargets::PrepareOIT(const RadientPBRRenderer& R
     m_RWOITLayersSRBs    = std::move(Bindings);
     m_SampleOITDepth     = SampleOITDepth;
     return RADIENT_STATUS_OK;
+}
+
+void RadientFrameRenderTargets::ReleaseOITResources()
+{
+    m_pClearOITLayersSRB.Release();
+    m_pOITAttenuationSRB.Release();
+    m_RWOITLayersSRBs = {};
+    m_OIT             = {};
+    m_SampleOITDepth  = false;
 }
 
 RADIENT_STATUS RadientFrameRenderTargets::BindAndClearGBuffer(IDeviceContext* pContext, const RadientFloat4& ClearColor) const

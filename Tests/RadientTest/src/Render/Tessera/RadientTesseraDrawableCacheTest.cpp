@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -58,7 +58,7 @@ namespace
 
 IVertexPool* const TestVertexPool = reinterpret_cast<IVertexPool*>(size_t{1});
 
-std::unique_ptr<RadientTesseraMaterialCache> MakeDrawableMaterialCache();
+std::unique_ptr<RadientTesseraMaterialCache> MakeDrawableMaterialCache(PBR_Renderer::PSO_FLAGS EnabledFlags = PBR_Renderer::PSO_FLAG_NONE);
 RADIENT_STATUS                               PrepareDrawableMaterialCache(RadientTesseraMaterialCache& Cache);
 
 RefCntAutoPtr<IRadientMaterialAsset> MakeSurfaceMaterialAsset(
@@ -131,9 +131,9 @@ public:
         RADIENT_STATUS                                          Status = RADIENT_STATUS_INVALID_OPERATION;
     };
 
-    TestDrawableMeshProvider() :
+    explicit TestDrawableMeshProvider(PBR_Renderer::PSO_FLAGS EnabledFlags = PBR_Renderer::PSO_FLAG_NONE) :
         m_pThreadPool{CreateThreadPool(ThreadPoolCreateInfo{0})},
-        m_pMaterialCache{MakeDrawableMaterialCache()}
+        m_pMaterialCache{MakeDrawableMaterialCache(EnabledFlags)}
     {}
 
     void RegisterMesh(IRadientMeshAsset*      pMesh,
@@ -829,11 +829,11 @@ RadientMaterialDefaultTextureBindings MakeMaterialDefaultTextureBindings()
     return Bindings;
 }
 
-std::unique_ptr<RadientTesseraMaterialCache> MakeDrawableMaterialCache()
+std::unique_ptr<RadientTesseraMaterialCache> MakeDrawableMaterialCache(PBR_Renderer::PSO_FLAGS EnabledFlags)
 {
     RadientTesseraMaterialCache::CreateInfo CI;
     CI.MaterialTextureSlotCount      = 8;
-    CI.EnabledMaterialPSOFlags       = PBR_Renderer::PSO_FLAG_NONE;
+    CI.EnabledMaterialPSOFlags       = EnabledFlags;
     CI.DefaultTextures               = MakeMaterialDefaultTextureBindings();
     CI.ConstantBufferOffsetAlignment = 256;
     CI.MaxMaterialAttribsSize        = 4096;
@@ -3457,6 +3457,53 @@ TEST(RadientTesseraDrawableCacheTest, LightWorldMatrixPointerTracksHierarchyWith
     EXPECT_EQ(pLightItem->pWorldMatrix, pWorldMatrix);
     ExpectMatrixNear(*pWorldMatrix, RadientMath::TransformToMatrix(MakeTranslation(0.f, 0.f, 0.f)));
 }
+
+TEST(RadientTesseraDrawableCacheTest, TransmissionBackgroundFollowsVisibleMaterials)
+{
+    TestDrawableMeshProvider           MeshProvider{PBR_Renderer::PSO_FLAG_ENABLE_TRANSMISSION};
+    RadientTesseraDrawableCache        Cache{MeshProvider.GetJointBuffer(), &MeshProvider};
+    RefCntAutoPtr<RadientSceneImpl>    pScene  = RadientSceneImpl::Create();
+    RefCntAutoPtr<IRadientSceneWriter> pWriter = RadientSceneWriterImpl::Create(pScene);
+
+    GLTF::Model Model;
+    InitSinglePrimitiveTestModel(Model);
+    RefCntAutoPtr<IRadientMeshAsset> pMesh = MakeTestMeshAsset("mesh://transmission", 1);
+    MeshProvider.RegisterMesh(pMesh, Model, RADIENT_STATUS_OK);
+    RadientMaterialAssetManagerSharedPtr        pManager = RadientMaterialAssetManager::Create();
+    RadientStandardMaterialDefinitionCreateInfo DefinitionCI;
+    DefinitionCI.Features = RADIENT_SURFACE_MATERIAL_FEATURE_FLAG_TRANSMISSION;
+    RefCntAutoPtr<IRadientMaterialAsset> pGlass;
+    ASSERT_EQ(CreateStandardMaterialAsset(*pManager, DefinitionCI, &pGlass), RADIENT_STATUS_OK);
+    MeshProvider.Meshes.at(pMesh).Materials.push_back(pGlass);
+
+    const auto Sync = [&]() {
+        ASSERT_EQ(MeshProvider.SyncScene(Cache, *pScene), RADIENT_STATUS_OK);
+        pScene->ClearPendingRenderChanges();
+    };
+    const RadientEntityID Entity = AddRenderableEntity(*pWriter, pMesh);
+    Sync();
+    EXPECT_FALSE(Cache.HasVisibleTransmission());
+
+    const RadientMaterialBinding Binding{0, pGlass};
+    ASSERT_EQ(pWriter->SetMaterialBindings(Entity, {&Binding, 1}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_TRUE(Cache.HasVisibleTransmission());
+
+    for (const Bool Visible : {False, True})
+    {
+        ASSERT_EQ(pWriter->SetEntityOwnVisibility(Entity, Visible), RADIENT_STATUS_OK);
+        ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+        Sync();
+        EXPECT_EQ(Cache.HasVisibleTransmission(), Visible);
+    }
+
+    ASSERT_EQ(pWriter->SetMaterialBindings(Entity, {}), RADIENT_STATUS_OK);
+    ASSERT_EQ(pWriter->CommitChanges(), RADIENT_STATUS_OK);
+    Sync();
+    EXPECT_FALSE(Cache.HasVisibleTransmission());
+}
+
 
 TEST(RadientTesseraDrawableCacheTest, LightVisibilityIsSkippedByGeometryPass)
 {
