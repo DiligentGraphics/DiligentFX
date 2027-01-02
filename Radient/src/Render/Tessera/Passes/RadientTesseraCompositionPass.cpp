@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -133,15 +133,20 @@ RADIENT_STATUS RadientTesseraCompositionPass::Prepare(IRenderDevice* pDevice, ID
 
 RADIENT_STATUS RadientTesseraCompositionPass::PrepareHDRTarget(const PrepareInfo& Info, TEXTURE_FORMAT Format)
 {
-    if (m_pComposedColor && m_TargetVersion == Info.Targets.GetVersion() &&
-        m_TextureCacheVersion == Info.pTextureCache->GetVersion())
-        return RADIENT_STATUS_OK;
+    const RadientExtent2D& Size = Info.Targets.GetSize();
+    if (m_pComposedColor && m_TextureCacheVersion == Info.pTextureCache->GetVersion())
+    {
+        const TextureDesc& Desc = m_pComposedColor->GetDesc();
+        if (Desc.Width == Size.Width && Desc.Height == Size.Height && Desc.Format == Format)
+            return RADIENT_STATUS_OK;
+    }
 
+    ReleaseHDRTarget();
     TextureDesc Desc;
     Desc.Name      = "Radient composed HDR color";
     Desc.Type      = RESOURCE_DIM_TEX_2D;
-    Desc.Width     = Info.Targets.GetSize().Width;
-    Desc.Height    = Info.Targets.GetSize().Height;
+    Desc.Width     = Size.Width;
+    Desc.Height    = Size.Height;
     Desc.Format    = Format;
     Desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
 
@@ -219,7 +224,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
     const RadientFrameRenderTargets& Targets         = Info.Targets;
     IBuffer* const                   pFrameAttribsCB = m_Pipeline.UsesPostProcessAttribs() ? Info.pFrameAttribsCB : nullptr;
     if (m_pSRB == nullptr ||
-        m_TargetVersion != Targets.GetVersion() ||
+        m_BoundTargetVersion != Targets.GetVersion() ||
         m_pBoundFrameAttribsCB != pFrameAttribsCB ||
         m_pBoundSSRSRV != Info.Surface.pSSRSRV ||
         m_pBoundSSAOSRV != Info.Surface.pSSAOSRV)
@@ -282,7 +287,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::PrepareBindings(const PrepareInfo&
 
         m_pSRB                 = std::move(pSRB);
         m_pColorVar            = pColorVar;
-        m_TargetVersion        = Targets.GetVersion();
+        m_BoundTargetVersion   = Targets.GetVersion();
         m_pBoundFrameAttribsCB = pFrameAttribsCB;
         m_pBoundSSRSRV         = Info.Surface.pSSRSRV;
         m_pBoundSSAOSRV        = Info.Surface.pSSAOSRV;
@@ -387,7 +392,7 @@ RADIENT_STATUS RadientTesseraCompositionPass::Execute(IDeviceContext* pContext, 
         return RADIENT_STATUS_OK;
 
     if (m_pPSO == nullptr || m_pSRB == nullptr ||
-        m_TargetVersion != Targets.GetVersion() || m_pColorVar->Get() != pColorSRV)
+        m_BoundTargetVersion != Targets.GetVersion() || m_pColorVar->Get() != pColorSRV)
     {
         return RADIENT_STATUS_OUT_OF_DATE;
     }

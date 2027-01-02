@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -85,12 +85,15 @@ public:
     ITextureView* GetComposedColorSRV() const;
     ITextureView* GetComposedColorRTV() const;
 
-    /// Release inactive inputs and the shared HDR target.
+    /// Release shader inputs while retaining the intermediate HDR target.
     void ReleaseBindings()
     {
         m_pColorVar = nullptr;
         m_pSRB.Release();
-        m_pPSO.Release();
+    }
+
+    void ReleaseHDRTarget()
+    {
         m_pComposedColor.Release();
     }
 
@@ -142,7 +145,7 @@ private:
     RefCntAutoPtr<IPipelineState>         m_pPSO;
     RefCntAutoPtr<IShaderResourceBinding> m_pSRB;
     IShaderResourceVariable*              m_pColorVar            = nullptr; // Owned by m_pSRB.
-    Uint32                                m_TargetVersion        = ~Uint32{0};
+    Uint32                                m_BoundTargetVersion   = ~Uint32{0};
     IBuffer*                              m_pBoundFrameAttribsCB = nullptr;
     ITextureView*                         m_pBoundSSRSRV         = nullptr;
     ITextureView*                         m_pBoundSSAOSRV        = nullptr;

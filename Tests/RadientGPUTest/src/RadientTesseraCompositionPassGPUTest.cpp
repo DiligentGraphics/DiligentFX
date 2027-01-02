@@ -1,5 +1,5 @@
 /*
- *  Copyright 2026 Diligent Graphics LLC
+ *  Copyright 2026-2027 Diligent Graphics LLC
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -94,12 +94,22 @@ TEST_F(RadientTesseraCompositionPassGPUTest, SharesSSRIntermediate)
     PostFX.PrepareResources({2, Size.Width, Size.Height}, PostFXContext::FEATURE_FLAG_NONE, ScreenSpaceReflection::GetRequiredResources());
     ASSERT_EQ(Pass.Prepare(pDevice, pContext, Info), RADIENT_STATUS_OK);
     ASSERT_TRUE(First.IsValid());
+    ASSERT_NE(Pass.GetComposedColorSRV(), nullptr);
     EXPECT_NE(Pass.GetComposedColorSRV()->GetTexture(), pFirst);
+
+    // Only the pass owns the replacement until SSR refreshes its resources.
+    // Switching shader variants and releasing bindings must preserve that texture.
+    const RefCntWeakPtr<ITexture> Second{Pass.GetComposedColorSRV()->GetTexture()};
+    Info.Surface.pSSRSRV = SSR.GetSSRRadianceSRV();
+    ASSERT_EQ(Pass.Prepare(pDevice, pContext, Info), RADIENT_STATUS_OK);
+    Pass.ReleaseBindings();
+    ASSERT_NE(Pass.GetComposedColorSRV(), nullptr);
+    EXPECT_EQ(Pass.GetComposedColorSRV()->GetTexture(), Second.Lock());
+
     SSR.PrepareResources(pContext, &PostFX, ScreenSpaceReflection::FEATURE_FLAG_NONE);
     EXPECT_FALSE(First.IsValid());
-
-    const RefCntWeakPtr<ITexture> Second{Pass.GetComposedColorSRV()->GetTexture()};
-    Pass.ReleaseBindings();
+    Pass.ReleaseHDRTarget();
+    EXPECT_EQ(Pass.GetComposedColorSRV(), nullptr);
     EXPECT_TRUE(Second.IsValid());
     SSR.ReleaseBindings();
     EXPECT_FALSE(Second.IsValid());

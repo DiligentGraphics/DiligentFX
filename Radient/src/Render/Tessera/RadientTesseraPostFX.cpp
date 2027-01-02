@@ -147,6 +147,7 @@ RADIENT_STATUS RadientTesseraPostFX::PrepareComposition(
     else
     {
         m_SurfaceCompositionPass.ReleaseBindings();
+        m_SurfaceCompositionPass.ReleaseHDRTarget();
     }
 
     if (pImageColorSRV != nullptr)
